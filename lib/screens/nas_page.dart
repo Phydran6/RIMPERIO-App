@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.27.21.00.00
+// Version:      2026.11.29.02.00.00
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -10,12 +10,14 @@
 //               Quelle: /api/nas. Einrichten geht in der Weboberfläche.
 //               NAS an einem anderen Standort: der Weg über den Agent dort
 //               (via_agent, ab Server 0.5.0) steht an Liste und Detail.
+//               Läuft der Agent als Paket auf dem NAS selbst: Shell darüber.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
+import 'console_page.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -271,6 +273,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
                         '${(d['via_agent'] as Map)['ready'] == true ? '' : ' – Agent nicht verbunden'}' : ''}'),
                 isThreeLine: true,
               ),
+              ..._shell(context, d),
               if (d['last_error'] != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -402,6 +405,39 @@ class _NasDetailPageState extends State<NasDetailPage> {
       ),
     );
   }
+}
+
+/// Shell auf dem NAS über den RIMPERIO-Agent, der dort als Paket läuft.
+/// Ohne Paket bei einem Synology-NAS: Hinweis, wie es dazu kommt.
+List<Widget> _shell(BuildContext context, Map<String, dynamic> d) {
+  final s = context.session;
+  if (!s.isAdmin || !s.hasCapability('remote-console')) return const [];
+  final a = d['via_agent'];
+  final uid = a is Map && a['on_nas'] == true ? a['agent_uid'] as String? : null;
+  if (uid != null && uid.isNotEmpty) {
+    final host = '${a['hostname'] ?? d['name']}';
+    return [
+      ListTile(
+        leading: const Icon(Icons.terminal_rounded),
+        title: const Text('Shell auf dem NAS'),
+        subtitle: Text(a['ready'] == true
+            ? 'über den RIMPERIO-Agent auf dem NAS (Paketbenutzer, kein root)'
+            : 'Agent gerade nicht verbunden – Befehle warten, bis er sich meldet'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => AgentConsolePage.open(context, uid: uid, host: host, windows: false, nas: true),
+      ),
+    ];
+  }
+  if (d['vendor'] != 'synology') return const [];
+  return [
+    ListTile(
+      dense: true,
+      leading: Icon(Icons.terminal_rounded, color: context.cs.outline),
+      title: const Text('Shell auf dem NAS'),
+      subtitle: const Text('Dafür das RIMPERIO-Paket aufs NAS legen und das NAS über diesen Agent anbinden '
+          '(Weboberfläche: Geräte → NAS).'),
+    ),
+  ];
 }
 
 /// "über Agent pc-empfang" bzw. "über Agent auf dem NAS" – mit Standort.

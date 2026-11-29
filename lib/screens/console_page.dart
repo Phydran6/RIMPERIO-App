@@ -2,13 +2,14 @@
 // Datei:        lib/screens/console_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.11.29.02.00.00
 //
 // Beschreibung: Fernzugriff aus der App.
 //                 * AgentConsolePage: Befehle auf einem Rechner mit
 //                   RIMPERIO-Agent — Linux als Dienstkonto „rimperio“,
 //                   Windows in PowerShell. Jeder Befehl läuft für sich, das
 //                   Arbeitsverzeichnis wandert mit (cd bleibt erhalten).
+//                   Auch für den Agent als Paket auf einem Synology-NAS.
 //                 * PveConsolePage: echte Konsole über Proxmox (termproxy) —
 //                   Shell des Knotens, Konsole eines LXC-Containers, serielle
 //                   Konsole einer VM. WebSocket mit Ticket (60 s gültig).
@@ -36,11 +37,15 @@ class AgentConsolePage extends StatefulWidget {
   final String agentUid;
   final String host;
   final bool windows;
-  const AgentConsolePage({super.key, required this.agentUid, required this.host, required this.windows});
+  /// Agent läuft als Paket auf einem Synology-NAS (Paketbenutzer statt „rimperio“).
+  final bool nas;
+  const AgentConsolePage(
+      {super.key, required this.agentUid, required this.host, required this.windows, this.nas = false});
 
-  static Future<void> open(BuildContext context, {required String uid, required String host, required bool windows}) =>
+  static Future<void> open(BuildContext context,
+          {required String uid, required String host, required bool windows, bool nas = false}) =>
       Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => AgentConsolePage(agentUid: uid, host: host, windows: windows)));
+          builder: (_) => AgentConsolePage(agentUid: uid, host: host, windows: windows, nas: nas)));
 
   @override
   State<AgentConsolePage> createState() => _AgentConsolePageState();
@@ -137,7 +142,9 @@ class _AgentConsolePageState extends State<AgentConsolePage> {
   @override
   Widget build(BuildContext context) {
     final cs = context.cs;
-    final prompt = widget.windows ? 'PS ${_cwd.isEmpty ? '' : _cwd}>' : 'rimperio@${widget.host}:${_cwd.isEmpty ? '~' : _cwd}\$';
+    final prompt = widget.windows
+        ? 'PS ${_cwd.isEmpty ? '' : _cwd}>'
+        : '${widget.nas ? '' : 'rimperio@'}${widget.host}:${_cwd.isEmpty ? '~' : _cwd}\$';
     return Scaffold(
       appBar: AppBar(title: Text(widget.host), actions: [
         IconButton(
@@ -157,7 +164,11 @@ class _AgentConsolePageState extends State<AgentConsolePage> {
           child: Text(
               widget.windows
                   ? 'PowerShell über den Agent (SYSTEM). Jeder Befehl läuft für sich; Programme mit eigener Oberfläche gehen nicht.'
-                  : 'Shell als Dienstkonto „rimperio“ über den Agent. Jeder Befehl läuft für sich (cd bleibt erhalten); '
+                  : widget.nas
+                      ? 'Shell über den RIMPERIO-Agent auf dem NAS – als Paketbenutzer, ohne root und sudo. Jeder Befehl '
+                          'läuft für sich (cd bleibt erhalten); interaktive Programme (vim, top) gehen nicht. '
+                          'DSM- und Paket-Updates laufen über die NAS-Seite.'
+                      : 'Shell als Dienstkonto „rimperio“ über den Agent. Jeder Befehl läuft für sich (cd bleibt erhalten); '
                       'interaktive Programme (vim, top) gehen nicht.',
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ),

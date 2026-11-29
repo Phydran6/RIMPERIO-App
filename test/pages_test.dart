@@ -2,7 +2,7 @@
 // Datei:        test/pages_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.26.22.00.00
+// Version:      2026.11.29.02.00.00
 //
 // Beschreibung: Die neuen Bereiche gegen einen simulierten Server: Logs
 //               ansehen (ohne Info/Hinweis, Filter ohne „ab“), Logs suchen
@@ -150,7 +150,8 @@ Object? _route(http.Request r) {
       ];
     case '/api/nas/1':
       return {
-        'id': 1, 'name': 'DS920+', 'vendor_label': 'Synology DSM', 'status': 'warning', 'url': 'https://10.0.0.5:5001',
+        'id': 1, 'name': 'DS920+', 'vendor': 'synology', 'vendor_label': 'Synology DSM', 'status': 'warning',
+        'url': 'https://10.0.0.5:5001',
         'busy': false, 'snmp_device_id': 3, 'last_error': null,
         'problems': [{'level': 'warning', 'what': 'volfull:v1', 'text': 'Volume /volume1 zu 86 % belegt'}],
         'state': {
@@ -169,6 +170,16 @@ Object? _route(http.Request r) {
           {'id': 2, 'kind': 'package_update', 'status': 'done', 'started_at': '2026-11-26T19:58:30Z', 'error': null,
            'log': [{'at': '2026-11-26T19:58:30Z', 'text': 'Docker: ok'}]},
         ],
+      };
+    case '/api/nas/2':
+      return {
+        'id': 2, 'name': 'DS224-Filiale', 'vendor': 'synology', 'vendor_label': 'Synology DSM', 'status': 'ok',
+        'url': 'https://127.0.0.1:5001', 'busy': false, 'last_error': null, 'problems': [], 'jobs': [],
+        'state': {'system': {'model': 'DS224+', 'firmware': 'DSM 7.2.2-72806'}},
+        'updates': {'dsm': {'available': false}, 'packages': []},
+        'via_agent_id': 9,
+        'via_agent': {'id': 9, 'agent_uid': 'nas-uid-9', 'hostname': 'DS224-Filiale', 'site': 'Filiale',
+                      'on_nas': true, 'ready': true},
       };
     case '/api/backups/overview':
       return {'jobs': 2, 'enabled': 2, 'ok': 1, 'failed': 1, 'overdue': 0, 'targets': 1, 'stored_bytes': 20480,
@@ -345,6 +356,34 @@ void main() {
     expect(find.text('Alle 1 Pakete aktualisieren'), findsOneWidget);
     expect(find.text('USB-Sicherung'), findsOneWidget);
     expect(requests.any((u) => u.path == '/api/nas/1'), isTrue);
+    // Kein Agent auf dem NAS: nur der Hinweis, kein Knopf
+    expect(find.textContaining('RIMPERIO-Paket aufs NAS'), findsOneWidget);
+  });
+
+  testWidgets('NAS: Shell über den Agent auf dem NAS', (t) async {
+    t.view.physicalSize = const Size(1080, 3200);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(_wrap(_session(), const NasDetailPage(id: 2)));
+    await t.pumpAndSettle();
+    expect(find.text('Shell auf dem NAS'), findsOneWidget);
+    expect(find.textContaining('RIMPERIO-Paket aufs NAS'), findsNothing);
+    await t.tap(find.text('Shell auf dem NAS'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('als Paketbenutzer, ohne root'), findsOneWidget);
+    expect(find.textContaining('rimperio@'), findsNothing);
+  });
+
+  testWidgets('NAS: ohne Konsolen-Recht kein Shell-Knopf', (t) async {
+    t.view.physicalSize = const Size(1080, 3200);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+    final s = _session();
+    s.bootstrap!['user'] = {'username': 'leser', 'is_admin': false, 'role': 'viewer'};
+    await t.pumpWidget(_wrap(s, const NasDetailPage(id: 2)));
+    await t.pumpAndSettle();
+    expect(find.text('DS224-Filiale'), findsOneWidget);
+    expect(find.text('Shell auf dem NAS'), findsNothing);
   });
 
   testWidgets('Backup: Aufträge und Verlauf', (t) async {
