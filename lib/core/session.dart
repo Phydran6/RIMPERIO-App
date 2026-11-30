@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'api.dart';
 import 'biometrics.dart';
 import 'notifications.dart';
+import 'rdp_tunnel.dart';
 import 'server_address.dart';
 import 'storage.dart';
 
@@ -107,6 +108,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> changeServer() async {
+    await RdpTunnel.stopCurrent();
     await Notifications.schedule(false);
     await Notifications.unregisterDevice(api);
     await Storage.clearAll();
@@ -175,6 +177,7 @@ class Session extends ChangeNotifier {
   bool get canRememberPassword => _lastPassword != null || hasStoredPassword;
 
   Future<void> logout() async {
+    await RdpTunnel.stopCurrent();
     await Notifications.schedule(false);
     await Notifications.unregisterDevice(api);
     await Storage.clearSession();

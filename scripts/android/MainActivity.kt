@@ -18,6 +18,10 @@
 //                 und spielt nur ein, was mit demselben Schlüssel signiert
 //                 ist wie die installierte App.
 //
+//               * Kanal "de.phytech.rimperio/tunnel": Vordergrunddienst
+//                 für den RDP-Tunnel ein/aus (TunnelService.kt) und
+//                 rdp://-Adresse an die RDP-App („openRdp“).
+//
 //               Die Berechtigung REQUEST_INSTALL_PACKAGES kommt nur in die
 //               APK (scripts/self_update_permission.sh) — das Play-Store-
 //               Bundle hat sie nicht, dort meldet "info" declared=false und
@@ -27,6 +31,7 @@ package __PACKAGE__
 
 import android.Manifest
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -41,6 +46,7 @@ import java.security.MessageDigest
 
 class MainActivity : FlutterFragmentActivity() {
     private var updater: MethodChannel? = null
+    private var tunnel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -71,11 +77,49 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        val tunnelChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TUNNEL_CHANNEL)
+        tunnel = tunnelChannel
+        tunnelChannel.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "start" -> {
+                        TunnelService.start(this, call.argument<String>("title"), call.argument<String>("text"))
+                        result.success(null)
+                    }
+                    "stop" -> {
+                        TunnelService.stop(this)
+                        result.success(null)
+                    }
+                    // rdp://full%20address=s:127.0.0.1:13389 – unverändert an die
+                    // RDP-App (Dart kann diese Form nicht als Uri lesen).
+                    "openRdp" -> {
+                        val raw = call.argument<String>("uri")
+                        if (raw == null || !raw.startsWith("rdp://")) {
+                            result.error("args", "rdp://-Adresse fehlt", null)
+                        } else {
+                            try {
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(raw)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                result.success(true)
+                            } catch (e: ActivityNotFoundException) {
+                                result.success(false)
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("tunnel", e.message ?: e.javaClass.simpleName, null)
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         updater?.setMethodCallHandler(null)
         updater = null
+        tunnel?.setMethodCallHandler(null)
+        tunnel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -209,6 +253,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL = "de.phytech.rimperio/updater"
+        private const val TUNNEL_CHANNEL = "de.phytech.rimperio/tunnel"
         private const val ACTION_INSTALL_STATUS = "de.phytech.rimperio.INSTALL_STATUS"
     }
 }

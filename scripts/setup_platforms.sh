@@ -9,6 +9,7 @@
 #               für RIMPERIO ein: App-Name, Berechtigungen (Internet, Kamera
 #               für den QR-Code, Benachrichtigungen, Biometrie),
 #               MainActivity (FragmentActivity für local_auth, App-Update),
+#               Vordergrunddienst für den RDP-Tunnel (TunnelService),
 #               Selbst-Update-Berechtigung (abschaltbar), Desugaring für
 #               flutter_local_notifications, App-Symbol. Läuft lokal (Linux,
 #               macOS, Git Bash unter Windows) und in der CI gleich.
@@ -53,7 +54,10 @@ sedi "s/android:label=\"[^\"]*\"/android:label=\"${APP_NAME}\"/" "$MANIFEST"
 # Release-APK könnte den Server sonst gar nicht erreichen. Kamera (QR-Code),
 # Benachrichtigungen (Android 13+) und Biometrie bringen die Plugins zwar
 # meist selbst mit; ausdrücklich steht es hier trotzdem.
-for perm in INTERNET CAMERA POST_NOTIFICATIONS USE_BIOMETRIC RECEIVE_BOOT_COMPLETED; do
+# FOREGROUND_SERVICE(_SPECIAL_USE): RDP-Tunnel bleibt wach, während die
+# RDP-App vorne ist (scripts/android/TunnelService.kt).
+for perm in INTERNET CAMERA POST_NOTIFICATIONS USE_BIOMETRIC RECEIVE_BOOT_COMPLETED \
+            FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE; do
   if ! grep -q "android.permission.${perm}\"" "$MANIFEST"; then
     echo "==> Android: Berechtigung ${perm}"
     sedi "s#<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">#&\\
@@ -92,6 +96,24 @@ if [ -n "$MAIN_ACTIVITY" ]; then
   echo "==> Android: MainActivity aus der Vorlage (Biometrie, App-Update)"
   PKG="$(sed -n 's/^package[[:space:]]*\([A-Za-z0-9_.]*\).*/\1/p' "$MAIN_ACTIVITY" | head -1)"
   sed "s/__PACKAGE__/${PKG:-de.phytech.rimperio_app}/" scripts/android/MainActivity.kt > "$MAIN_ACTIVITY"
+  # Vordergrunddienst für den RDP-Tunnel – gleiches Paket wie die MainActivity.
+  echo "==> Android: TunnelService (RDP-Tunnel im Hintergrund)"
+  sed "s/__PACKAGE__/${PKG:-de.phytech.rimperio_app}/" scripts/android/TunnelService.kt \
+    > "$(dirname "$MAIN_ACTIVITY")/TunnelService.kt"
+fi
+
+# Dienst ins Manifest (Android 14+: Art "specialUse" mit Begründung).
+if ! grep -q 'android:name=".TunnelService"' "$MANIFEST"; then
+  echo "==> Android: TunnelService im Manifest"
+  sedi 's#</application>#    <service\
+            android:name=".TunnelService"\
+            android:exported="false"\
+            android:foregroundServiceType="specialUse">\
+            <property\
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\
+                android:value="Leitet eine vom Nutzer gestartete RDP-Verbindung der Remote-Desktop-App über 127.0.0.1 durch einen verschlüsselten Tunnel zum verwalteten Windows-Rechner weiter."/>\
+        </service>\
+    </application>#' "$MANIFEST"
 fi
 
 # Selbst-Update aus dem GitHub-Release: nur mit REQUEST_INSTALL_PACKAGES.
