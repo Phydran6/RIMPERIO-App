@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.11.30.22.00.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -143,12 +143,16 @@ class Api {
     return _decode(res);
   }
 
-  Future<Map<String, dynamic>> postJson(String path, Object body) async {
-    final res = await _send(() => _http.post(
-          server.resolve(path),
-          headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        ));
+  /// [timeout]: länger als die üblichen 20 s – etwa für den Analyse-Chat,
+  /// bei dem der Server erst sammelt und dann auf die KI wartet.
+  Future<Map<String, dynamic>> postJson(String path, Object body, {Duration? timeout}) async {
+    final res = await _send(
+        () => _http.post(
+              server.resolve(path),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            ),
+        timeout: timeout);
     final data = _decode(res);
     return data is Map<String, dynamic> ? data : {'result': data};
   }
@@ -191,10 +195,11 @@ class Api {
 
   // ---- Intern -------------------------------------------------------------
 
-  Future<http.Response> _send(Future<http.Response> Function() call, {bool auth = true}) async {
+  Future<http.Response> _send(Future<http.Response> Function() call,
+      {bool auth = true, Duration? timeout}) async {
     http.Response res;
     try {
-      res = await call().timeout(_timeout);
+      res = await call().timeout(timeout ?? _timeout);
     } on TimeoutException {
       throw ApiException('Zeitüberschreitung — ${server.host} antwortet nicht.');
     } on HandshakeException {
