@@ -107,7 +107,10 @@ class _HomePageState extends State<HomePage> {
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.fingerprint_rounded, size: 36),
           title: const Text('Biometrisch anmelden?'),
-          content: Text(s.canRememberPassword
+          content: Text(s.ssoLogin
+              ? 'Künftig reicht Fingerabdruck oder Gesicht zum Öffnen der App. Ist die Sitzung '
+                  'abgelaufen, meldet die App danach selbst wieder über Microsoft an.'
+              : s.canRememberPassword
               ? 'Künftig reicht Fingerabdruck oder Gesicht zum Öffnen der App — auch wenn die '
                   'Sitzung abgelaufen ist. Das Passwort liegt dann verschlüsselt im '
                   'Schlüsselspeicher des Geräts.'

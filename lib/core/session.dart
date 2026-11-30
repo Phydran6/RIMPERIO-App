@@ -2,22 +2,27 @@
 // Datei:        lib/core/session.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.11.30.12.00.00
 //
 // Beschreibung: Zustand der App: kein Server → Einrichtung; kein gültiger
 //               Token → Anmeldung; Biometrie an → Sperrbildschirm; sonst die
 //               App. Der Server stellt 24-h-Tokens ohne Refresh aus. Ist die
 //               Biometrie an und wurde mit Passwort angemeldet, meldet die App
-//               nach dem Fingerabdruck still neu an.
+//               nach dem Fingerabdruck still neu an; wurde über Single Sign-on
+//               angemeldet, wieder über Microsoft (ohne RIMPERIO-Zweitfaktor —
+//               die MFA verlangt Microsoft).
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 
 import 'api.dart';
 import 'biometrics.dart';
 import 'notifications.dart';
 import 'server_address.dart';
+import 'sso_login.dart';
 import 'storage.dart';
 
 enum Stage { loading, setup, login, locked, ready }
@@ -30,6 +35,19 @@ class Session extends ChangeNotifier {
   String? username;
   bool biometricEnabled = false;
   bool hasStoredPassword = false;
+
+  /// Single Sign-on am Server eingeschaltet (und App-tauglich)?
+  bool ssoEnabled = false;
+  String ssoLabel = '';
+
+  /// Zuletzt über Single Sign-on angemeldet → nach Ablauf wieder so.
+  bool ssoLogin = false;
+
+  /// Lässt sich nach Ablauf der Sitzung ohne Eingabe neu anmelden?
+  bool get canRelogin => hasStoredPassword || ssoLogin;
+
+  /// Nutzer will ausdrücklich anders anmelden → Microsoft nicht von selbst öffnen.
+  bool skipAutoSso = false;
 
   /// Hinweis für den Anmeldebildschirm (z. B. „Sitzung abgelaufen“).
   String? loginNotice;
@@ -81,6 +99,7 @@ class Session extends ChangeNotifier {
     username = await Storage.getUsername();
     biometricEnabled = await Storage.getBiometric();
     hasStoredPassword = (await Storage.getPassword()) != null;
+    ssoLogin = (await Storage.getLoginMethod()) == 'sso';
     final token = await Storage.getToken();
 
     if (token != null && !_expired(token)) {
@@ -89,7 +108,7 @@ class Session extends ChangeNotifier {
       return _enter();
     }
     await Storage.setToken(null);
-    if (biometricEnabled && hasStoredPassword) return _go(Stage.locked);
+    if (biometricEnabled && canRelogin) return _go(Stage.locked);
     loginNotice = token != null ? 'Die Sitzung ist abgelaufen — bitte neu anmelden.' : null;
     _go(Stage.login);
   }
@@ -102,6 +121,8 @@ class Session extends ChangeNotifier {
     _useServer(s);
     biometricEnabled = false;
     hasStoredPassword = false;
+    ssoLogin = false;
+    ssoEnabled = false;
     loginNotice = null;
     _go(Stage.login);
   }
@@ -126,6 +147,7 @@ class Session extends ChangeNotifier {
       _pendingUser = user;
       return res.mfaToken;
     }
+    await _setMethod('password');
     await _signedIn(res.accessToken!, user: user, password: password);
     return null;
   }
@@ -134,6 +156,7 @@ class Session extends ChangeNotifier {
 
   Future<void> loginWithMfa(String mfaToken, String code) async {
     final token = await api!.loginMfa(mfaToken, code);
+    await _setMethod('password');
     // Mit Zweitfaktor lässt sich nicht still neu anmelden → Passwort nicht merken.
     await _signedIn(token, user: _pendingUser, password: null);
     _pendingUser = null;
@@ -148,7 +171,54 @@ class Session extends ChangeNotifier {
       biometricEnabled = false;
     }
     final token = await api!.exchangeQrToken(oneTimeToken);
+    await _setMethod('qr');
     await _signedIn(token, user: null, password: null);
+  }
+
+  // ---- Single Sign-on -----------------------------------------------------
+
+  /// Fragt beim Server, ob es den Microsoft-Knopf gibt. Fehler = kein Knopf.
+  Future<void> loadSso() async {
+    final a = api;
+    if (a == null) return;
+    try {
+      final st = await a.ssoStatus();
+      ssoEnabled = st.enabled;
+      ssoLabel = st.label;
+    } catch (e) {
+      debugPrint('SSO-Status nicht lesbar: $e');
+      ssoEnabled = false;
+    }
+    notifyListeners();
+  }
+
+  /// Anmeldung über Microsoft 365 im Browser des Geräts. Abbruch durch den
+  /// Nutzer wirft [ApiException] mit leerer Meldung (nichts anzeigen).
+  /// Kein RIMPERIO-Zweitfaktor: Microsoft hat die MFA schon verlangt.
+  Future<void> loginWithSso() async {
+    final flow = SsoLogin.create();
+    final String callback;
+    try {
+      callback = await FlutterWebAuth2.authenticate(
+        url: flow.startUrl(server!).toString(),
+        callbackUrlScheme: SsoLogin.callbackScheme,
+        // Gemeinsame Cookies mit dem Browser: eine bestehende Microsoft-
+        // Sitzung (und der Authenticator) greift, oft reicht ein Tipp.
+        options: const FlutterWebAuth2Options(preferEphemeral: false),
+      );
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELED') throw const ApiException('');
+      throw ApiException('Die Anmeldung im Browser ist fehlgeschlagen: ${e.message ?? e.code}');
+    }
+    final code = SsoLogin.codeFrom(callback);
+    final res = await api!.exchangeSso(code, flow.verifier);
+    await _setMethod('sso');
+    await _signedIn(res.token, user: res.username, password: null);
+  }
+
+  Future<void> _setMethod(String method) async {
+    ssoLogin = method == 'sso';
+    await Storage.setLoginMethod(method);
   }
 
   Future<void> _signedIn(String token, {String? user, String? password}) async {
@@ -166,6 +236,7 @@ class Session extends ChangeNotifier {
       _lastPassword = password;
     }
     loginNotice = null;
+    skipAutoSso = false;
     await _enter();
   }
 
@@ -181,6 +252,7 @@ class Session extends ChangeNotifier {
     api?.token = null;
     biometricEnabled = false;
     hasStoredPassword = false;
+    ssoLogin = false;
     _lastPassword = null;
     bootstrap = null;
     _go(Stage.login);
@@ -220,6 +292,16 @@ class Session extends ChangeNotifier {
       await _enter();
       return null;
     }
+    // Token abgelaufen, zuletzt über Microsoft angemeldet: dort neu anmelden.
+    // Die Microsoft-Sitzung im Browser macht das meist ohne Eingabe.
+    if (ssoLogin) {
+      try {
+        await loginWithSso();
+        return null;
+      } on ApiException catch (e) {
+        return e.message; // '' = abgebrochen → gesperrt bleiben
+      }
+    }
     // Token abgelaufen: mit den geschützten Zugangsdaten still neu anmelden.
     final user = await Storage.getUsername();
     final pw = await Storage.getPassword();
@@ -254,6 +336,7 @@ class Session extends ChangeNotifier {
   /// Ohne Biometrie entsperren (z. B. Sensor kaputt): zur Anmeldung.
   void unlockWithPassword() {
     loginNotice = null;
+    skipAutoSso = true;
     _go(Stage.login);
   }
 
@@ -315,7 +398,7 @@ class Session extends ChangeNotifier {
     if (stage != Stage.ready && stage != Stage.loading) return;
     api?.token = null;
     Storage.setToken(null);
-    if (biometricEnabled && hasStoredPassword) {
+    if (biometricEnabled && canRelogin) {
       _go(Stage.locked);
     } else {
       loginNotice = 'Die Sitzung ist abgelaufen — bitte neu anmelden.';
