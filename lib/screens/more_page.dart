@@ -6,6 +6,7 @@
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, Backup, RIMPERIO-Server, SNMP,
+//               Dienste-Status,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
 // ---------------------------------------------------------------------------
@@ -26,6 +27,7 @@ import 'patches_page.dart';
 import 'pve_page.dart';
 import 'server_page.dart';
 import 'snmp_page.dart';
+import 'status_page.dart';
 
 class MorePage extends StatefulWidget {
   const MorePage({super.key});
@@ -251,6 +253,12 @@ class _MorePageState extends State<MorePage> {
               onTap: () => ServerPage.open(context)),
         _area(caps, 'snmp-status',
             icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
+        if (s.isProvider)
+          _area(caps, 'service-status',
+              icon: Icons.monitor_heart_outlined,
+              title: 'Dienste-Status',
+              subtitle: 'Sind alle Teile des RIMPERIO-Servers online? Mit Endpunkten zum Prüfen',
+              onTap: () => StatusPage.open(context)),
         const SectionHeader('Sicherheit'),
         SwitchListTile(
           secondary: const Icon(Icons.fingerprint_rounded),
