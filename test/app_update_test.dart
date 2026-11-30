@@ -125,26 +125,71 @@ void main() {
   });
 
   group('Tägliche Prüfung', () {
-    test('fragt höchstens alle 24 h und meldet jede Version einmal', () async {
+    test('fragt höchstens alle 24 h und erinnert einmal am Tag', () async {
       _github(_release('2026.11.24', 120));
-      final t0 = DateTime.now();
+      final t0 = DateTime(2026, 11, 30, 9);
       final first = await AppUpdate.autoCheck(now: t0);
       expect(first?.version, '2026.11.24');
       expect(AppUpdate.available.value?.code, 120);
       expect(_calls, 1);
-      await AppUpdate.markNotified(first!);
+      await AppUpdate.markNotified(first!, now: t0);
 
-      // Eine Stunde später: kein neuer Abruf, nichts Neues zu melden …
+      // Eine Stunde später: kein neuer Abruf, heute schon erinnert …
       final again = await AppUpdate.autoCheck(now: t0.add(const Duration(hours: 1)));
       expect(again, isNull);
       expect(_calls, 1);
       // … aber das Abzeichen bleibt.
       expect(AppUpdate.available.value?.code, 120);
 
-      // Am nächsten Tag: neuer Abruf, wieder dieselbe Version → keine Meldung.
+      // Am nächsten Tag: neuer Abruf, Update noch offen → wieder erinnern.
       final nextDay = await AppUpdate.autoCheck(now: t0.add(const Duration(hours: 25)));
-      expect(nextDay, isNull);
+      expect(nextDay?.version, '2026.11.24');
       expect(_calls, 2);
+    });
+
+    test('neue Version wird sofort gemeldet, auch wenn heute schon erinnert', () async {
+      final t0 = DateTime(2026, 11, 30, 9);
+      _github(_release('2026.11.24', 120));
+      await AppUpdate.markNotified((await AppUpdate.autoCheck(now: t0))!, now: t0);
+
+      _github(_release('2026.11.25', 121));
+      await AppUpdate.check(now: t0.add(const Duration(hours: 1)));
+      final newer = await AppUpdate.autoCheck(now: t0.add(const Duration(hours: 2)));
+      expect(newer?.version, '2026.11.25');
+    });
+
+    test('im Hintergrund nachts keine Erinnerung, morgens schon', () async {
+      _github(_release('2026.11.24', 120));
+      final night = DateTime(2026, 11, 30, 3);
+      expect(await AppUpdate.autoCheck(now: night, quietHours: true), isNull);
+      // Das Abzeichen zeigt das Update trotzdem.
+      expect(AppUpdate.available.value?.code, 120);
+      // Im Vordergrund (App offen) zählt die Uhrzeit nicht.
+      expect(await AppUpdate.autoCheck(now: night), isNotNull);
+      final morning = DateTime(2026, 11, 30, 8, 5);
+      expect((await AppUpdate.autoCheck(now: morning, quietHours: true))?.version, '2026.11.24');
+    });
+
+    test('Erinnerung fällig: neue Version oder neuer Kalendertag', () {
+      const r = AppRelease(tag: 'v0.3.1', version: '0.3.1', code: 200, pageUrl: '');
+      final evening = DateTime(2026, 11, 30, 20, 50);
+      expect(reminderDue(latest: r, now: evening), isTrue);
+      expect(reminderDue(latest: r, now: evening, notifiedTag: 'v0.3.1'), isTrue); // alter Speicherstand
+      expect(reminderDue(latest: r, now: evening, notifiedTag: 'v0.3.0', notifiedAt: evening), isTrue);
+      expect(
+          reminderDue(
+              latest: r, now: evening, notifiedTag: 'v0.3.1', notifiedAt: DateTime(2026, 11, 30, 8, 10)),
+          isFalse);
+      expect(
+          reminderDue(
+              latest: r,
+              now: DateTime(2026, 12, 1, 8, 0),
+              notifiedTag: 'v0.3.1',
+              notifiedAt: DateTime(2026, 11, 30, 20, 50)),
+          isTrue);
+      expect(isQuietTime(DateTime(2026, 11, 30, 7, 59)), isTrue);
+      expect(isQuietTime(DateTime(2026, 11, 30, 8)), isFalse);
+      expect(isQuietTime(DateTime(2026, 11, 30, 21)), isTrue);
     });
 
     test('aktuell: nichts verfügbar', () async {
