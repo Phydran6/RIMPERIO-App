@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.29.02.00.00
+// Version:      2026.11.30.23.00.00
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -11,6 +11,9 @@
 //               NAS an einem anderen Standort: der Weg über den Agent dort
 //               (via_agent, ab Server 0.5.0) steht an Liste und Detail.
 //               Läuft der Agent als Paket auf dem NAS selbst: Shell darüber.
+//               Container (Synology Container Manager, TrueNAS-Apps, ab
+//               Server 0.8.0): Zustand, Neustart/Anhalten/Starten, neue Images
+//               einspielen; Compose-Projekte starten/anhalten.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -116,6 +119,8 @@ class _NasCard extends StatelessWidget {
                 Wrap(spacing: 6, runSpacing: 6, children: [
                   if (upd['dsm'] != null) Pill('DSM ${upd['dsm']}', color: RimTheme.gold, icon: Icons.system_update_alt_rounded),
                   if ((upd['packages'] ?? 0) as int > 0) Pill('${upd['packages']} Pakete', color: cs.primary),
+                  if ((upd['containers'] ?? 0) as int > 0)
+                    Pill('${upd['containers']} Container', color: cs.primary, icon: Icons.view_in_ar_rounded),
                   if (n['temperature'] != null) Pill('${n['temperature']} °C', color: cs.outline),
                   Pill('gelesen ${relativeTime(n['last_ok_at'] as String?)}', color: cs.outline),
                   if (n['via_agent'] is Map)
@@ -173,6 +178,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
   final _key = GlobalKey<AsyncViewState<Map<String, dynamic>>>();
   Timer? _timer;
   final Set<String> _selected = {};
+  final Set<String> _ctSelected = {};
 
   @override
   void dispose() {
@@ -232,6 +238,59 @@ class _NasDetailPageState extends State<NasDetailPage> {
     }
   }
 
+  static const _actionText = {'start': 'starten', 'stop': 'anhalten', 'restart': 'neu starten'};
+
+  Future<void> _ctAction(Map<String, dynamic> c, String action) async {
+    final label = '${c['title'] ?? c['name']}';
+    if (action != 'start') {
+      final ok = await confirmDialog(context, '„$label“ ${_actionText[action]}?',
+          action == 'stop' ? 'Der Dienst ist danach nicht mehr erreichbar, bis er wieder gestartet wird.'
+              : 'Der Dienst ist dabei kurz nicht erreichbar.',
+          action: action == 'stop' ? 'Anhalten' : 'Neu starten', danger: action == 'stop');
+      if (!ok || !mounted) return;
+    }
+    try {
+      await context.session.api!.postJson(
+          '/api/nas/${widget.id}/containers/${Uri.encodeComponent('${c['name']}')}/action', {'action': action});
+      if (mounted) showInfo(context, '$label: ${_actionText[action]} – Fortschritt unter Vorgänge.');
+      _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _containers(List<String> names) async {
+    final ok = await confirmDialog(context, '${names.length} Container aktualisieren?',
+        'Neues Image laden und den Container damit neu erzeugen – er startet dabei neu. Daten in eingebundenen Ordnern bleiben.',
+        action: 'Aktualisieren');
+    if (!ok || !mounted) return;
+    try {
+      await context.session.api!.postJson('/api/nas/${widget.id}/update', {'what': 'containers', 'containers': names});
+      if (mounted) showInfo(context, 'Container-Updates gestartet – Fortschritt unter Vorgänge.');
+      _ctSelected.clear();
+      _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _projAction(Map<String, dynamic> p, String action) async {
+    if (action != 'start') {
+      final ok = await confirmDialog(context, 'Projekt „${p['name']}“ ${_actionText[action]}?',
+          'Alle Container des Projekts sind dabei kurz weg.',
+          action: action == 'stop' ? 'Anhalten' : 'Neu starten', danger: action == 'stop');
+      if (!ok || !mounted) return;
+    }
+    try {
+      await context.session.api!.postJson(
+          '/api/nas/${widget.id}/projects/${Uri.encodeComponent('${p['id']}')}/action', {'action': action});
+      if (mounted) showInfo(context, 'Projekt ${p['name']}: ${_actionText[action]} – Fortschritt unter Vorgänge.');
+      _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
@@ -262,6 +321,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
           final problems = ((d['problems'] as List?) ?? const []).cast<Map<String, dynamic>>();
           final jobs = ((d['jobs'] as List?) ?? const []).cast<Map<String, dynamic>>();
           final tasks = ((st['backup_tasks'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          final ct = (st['containers'] as Map?) ?? const {};
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
@@ -356,6 +416,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
                     child: Text(_selected.isEmpty ? 'Alle ${pkgs.length} Pakete aktualisieren' : '${_selected.length} Paket(e) aktualisieren'),
                   ),
                 ),
+              ..._containerSection(context, d, ct, admin),
               if (tasks.isNotEmpty) ...[
                 const SectionHeader('Hyper Backup'),
                 for (final t in tasks)
@@ -385,6 +446,12 @@ class _NasDetailPageState extends State<NasDetailPage> {
                       'dsm_update' => 'DSM-Update',
                       'package_update' => 'Paket-Updates',
                       'snmp_enable' => 'SNMP einschalten',
+                      'container_update' => 'Container-Updates',
+                      'container_action' => 'Container ${(j['target'] as Map?)?['name'] ?? ''} '
+                          '${_actionText[(j['target'] as Map?)?['action']] ?? ''}',
+                      'project_action' => 'Projekt ${(j['target'] as Map?)?['project_name'] ?? ''} '
+                          '${_actionText[(j['target'] as Map?)?['action']] ?? ''}',
+                      'project_save' => 'Projekt ${(j['target'] as Map?)?['project_name'] ?? ''} geändert',
                       _ => '${j['kind']}',
                     }),
                     subtitle: Text('${relativeTime(j['started_at'] as String?)}${j['error'] != null ? ' · ${j['error']}' : ''}'),
@@ -404,6 +471,122 @@ class _NasDetailPageState extends State<NasDetailPage> {
         },
       ),
     );
+  }
+
+  /// Container (Synology Container Manager) bzw. Apps (TrueNAS): Zustand,
+  /// Neustart/Anhalten/Starten, neue Images; Projekte (Compose) starten/anhalten.
+  List<Widget> _containerSection(BuildContext context, Map<String, dynamic> d, Map ct, bool admin) {
+    if (d['vendor'] != 'synology' && d['vendor'] != 'truenas') return const [];
+    final cs = context.cs;
+    final apps = d['vendor'] == 'truenas';
+    final title = apps ? 'Apps' : 'Container';
+    if (ct['supported'] != true) {
+      return [
+        SectionHeader(title),
+        ListTile(
+          dense: true,
+          leading: Icon(Icons.view_in_ar_rounded, color: cs.outline),
+          title: Text(ct['read_at'] == null
+              ? 'Noch nicht gelesen (ab Server 0.8.0) – oben „Neu lesen“.'
+              : '${ct['reason'] ?? 'Keine Container-Verwaltung auf diesem NAS.'}'),
+        ),
+      ];
+    }
+    final items = ((ct['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final projects = ((ct['projects'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final updates = items.where((c) => c['update'] == true && c['package'] != true).toList();
+    final busy = d['busy'] == true;
+    _ctSelected.removeWhere((n) => !updates.any((c) => c['name'] == n));
+    return [
+      SectionHeader(title,
+          trailing: Text('${ct['engine'] ?? ''} · ${items.length}', style: TextStyle(color: cs.outline, fontSize: 12))),
+      if (items.isEmpty)
+        const ListTile(dense: true, title: Text('Keine Container.')),
+      for (final c in items)
+        ListTile(
+          dense: true,
+          leading: Icon(
+            c['running'] == true ? Icons.play_circle_outline_rounded : Icons.stop_circle_outlined,
+            color: c['running'] == true
+                ? const Color(0xFF30A46C)
+                : const ['dead', 'restarting', 'crashed', 'error'].contains(c['status'])
+                    ? const Color(0xFFE5484D)
+                    : cs.outline,
+          ),
+          title: Row(children: [
+            Flexible(child: Text('${c['title'] ?? c['name']}', overflow: TextOverflow.ellipsis)),
+            if (c['update'] == true) ...[
+              const SizedBox(width: 6),
+              Pill(c['available'] != null && '${c['available']}'.isNotEmpty ? '→ ${c['available']}' : 'neues Image',
+                  color: RimTheme.gold),
+            ],
+          ]),
+          subtitle: Text([
+            if ('${c['image'] ?? ''}'.isNotEmpty) '${c['image']}',
+            if (c['project'] != null) 'Projekt ${c['project']}',
+            if (c['package'] == true) 'DSM-Paket',
+            '${c['uptime'] != null && '${c['uptime']}'.isNotEmpty ? c['uptime'] : c['status'] ?? '–'}',
+          ].join(' · ')),
+          trailing: admin && c['package'] != true
+              ? PopupMenuButton<String>(
+                  enabled: !busy,
+                  onSelected: (v) {
+                    if (v == 'update') {
+                      _containers(['${c['name']}']);
+                    } else if (v == 'select') {
+                      setState(() => _ctSelected.contains(c['name']) ? _ctSelected.remove(c['name']) : _ctSelected.add('${c['name']}'));
+                    } else {
+                      _ctAction(c, v);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (c['running'] == true) const PopupMenuItem(value: 'restart', child: Text('Neu starten')),
+                    if (c['running'] == true) const PopupMenuItem(value: 'stop', child: Text('Anhalten')),
+                    if (c['running'] != true) const PopupMenuItem(value: 'start', child: Text('Starten')),
+                    if (c['update'] == true) const PopupMenuItem(value: 'update', child: Text('Aktualisieren')),
+                    if (c['update'] == true)
+                      PopupMenuItem(
+                          value: 'select',
+                          child: Text(_ctSelected.contains(c['name']) ? 'Auswahl aufheben' : 'Auswählen')),
+                  ],
+                )
+              : null,
+        ),
+      if (admin && updates.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: FilledButton.tonal(
+            onPressed: busy
+                ? null
+                : () => _containers(_ctSelected.isEmpty ? updates.map((c) => '${c['name']}').toList() : _ctSelected.toList()),
+            child: Text(_ctSelected.isEmpty
+                ? 'Alle ${updates.length} Container aktualisieren'
+                : '${_ctSelected.length} Container aktualisieren'),
+          ),
+        ),
+      if (projects.isNotEmpty) ...[
+        const SectionHeader('Projekte (Compose)'),
+        for (final p in projects)
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.layers_outlined, color: p['status'] == 'running' ? const Color(0xFF30A46C) : cs.outline),
+            title: Text('${p['name']}'),
+            subtitle: Text('${p['status'] == 'running' ? 'läuft' : p['status'] ?? '–'} · '
+                '${((p['containers'] as List?) ?? const []).join(', ')}'),
+            trailing: admin
+                ? PopupMenuButton<String>(
+                    enabled: !busy,
+                    onSelected: (v) => _projAction(p, v),
+                    itemBuilder: (_) => [
+                      if (p['status'] == 'running') const PopupMenuItem(value: 'restart', child: Text('Neu starten')),
+                      if (p['status'] == 'running') const PopupMenuItem(value: 'stop', child: Text('Anhalten')),
+                      if (p['status'] != 'running') const PopupMenuItem(value: 'start', child: Text('Starten')),
+                    ],
+                  )
+                : null,
+          ),
+      ],
+    ];
   }
 }
 
