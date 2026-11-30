@@ -268,11 +268,15 @@ Future<void> openRdp(BuildContext context, String uid, String host) async {
   if (user == null || !context.mounted) return;
   try {
     final d = await s.api!.getJson('/api/app/remote/$uid/rdp', {'username': user});
-    final uri = Uri.parse(d['uri'] as String);
+    final uri = Uri.tryParse((d['uri'] as String?) ?? '');
     var ok = false;
-    try {
-      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+    // Nur rdp:// an andere Apps weiterreichen - eine vom Server gelieferte
+    // Adresse mit anderem Schema (intent:, file:, http:) wird nicht geöffnet.
+    if (uri != null && (uri.scheme == 'rdp' || uri.scheme == 'ms-rd')) {
+      try {
+        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {}
+    }
     if (!ok && context.mounted) {
       await showDialog<void>(
         context: context,
