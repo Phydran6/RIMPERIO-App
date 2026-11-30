@@ -38,7 +38,7 @@ Unter **Mehr** liegen die Bereiche:
 | **RIMPERIO-Server** | Version, Update starten, Protokoll mitlesen, **Autopilot**: Stand und kritische Updates mit einem Tipp freigeben – auch direkt aus der Meldung (nur Betreiber-Admins) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
 | **SNMP** | Geräte und Probleme |
-| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* (im Hintergrund eine Benachrichtigung) – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
+| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
 
 **Geräte** → Rechner mit Agent: **Shell** (Linux als Dienstkonto `rimperio`), **PowerShell**
 (Windows), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.

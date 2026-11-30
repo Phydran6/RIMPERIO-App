@@ -13,9 +13,10 @@
 //                   das ist das kürzeste, was Android erlaubt.
 //               Neue Meldungen erscheinen als System-Benachrichtigung.
 //               Die Berechtigung (Android 13+, iOS) wird einmal abgefragt.
-//               Die Hintergrundabfrage prüft außerdem einmal am Tag, ob es
-//               eine neue App-Version auf GitHub gibt (lib/core/app_update.dart),
-//               und meldet sie einmal je Version.
+//               Die Abfrage prüft außerdem einmal am Tag, ob es eine neue
+//               App-Version auf GitHub gibt (lib/core/app_update.dart). Solange
+//               ein Update offen ist, kommt einmal am Tag eine Benachrichtigung
+//               (im Hintergrund nur 8–21 Uhr); Tippen öffnet Mehr → App-Update.
 // ---------------------------------------------------------------------------
 import 'dart:io';
 
@@ -32,6 +33,7 @@ const _taskName = 'rimperio.poll';
 const _channelId = 'rimperio_alerts';
 const _updateChannelId = 'rimperio_app_update';
 const _updateNotificationId = 0x52494D; // fest: neue Version ersetzt die alte Meldung
+const appUpdatePayload = 'app_update';
 
 final _plugin = FlutterLocalNotificationsPlugin();
 bool _initialized = false;
@@ -47,7 +49,7 @@ void notificationDispatcher() {
       debugPrint('Hintergrundabfrage fehlgeschlagen: $e');
     }
     try {
-      await Notifications.checkAppUpdate();
+      await Notifications.checkAppUpdate(background: true);
     } catch (e) {
       debugPrint('App-Update-Prüfung fehlgeschlagen: $e');
     }
@@ -56,9 +58,14 @@ void notificationDispatcher() {
 }
 
 class Notifications {
+  /// Payload der zuletzt angetippten Benachrichtigung (z. B. [appUpdatePayload]);
+  /// die Startseite reagiert darauf und setzt sie zurück.
+  static final opened = ValueNotifier<String?>(null);
+
   static Future<void> init() async {
     if (_initialized) return;
     await _plugin.initialize(
+      onDidReceiveNotificationResponse: (r) => opened.value = r.payload,
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         iOS: DarwinInitializationSettings(
@@ -70,6 +77,11 @@ class Notifications {
       ),
     );
     _initialized = true;
+    // App wurde über eine Benachrichtigung gestartet?
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) opened.value = launch!.notificationResponse?.payload;
+    } catch (_) {}
   }
 
   /// Fragt die Berechtigung an. `true`, wenn Benachrichtigungen erlaubt sind.
@@ -192,16 +204,34 @@ class Notifications {
     await Storage.setDevice(null, null);
   }
 
-  /// Tägliche Prüfung auf eine neue App-Version; meldet jede Version einmal.
-  static Future<void> checkAppUpdate() async {
-    if (!await Storage.getNotify()) return;
-    final r = await AppUpdate.autoCheck();
-    if (r == null) return;
+  /// Tägliche Prüfung auf eine neue App-Version. Solange ein Update offen
+  /// ist, meldet sie es einmal am Tag als Benachrichtigung (im Hintergrund
+  /// nicht nachts). Gibt das gemeldete Release zurück — die Startseite zeigt
+  /// es zusätzlich als Hinweis an. Benachrichtigungen aus: im Vordergrund nur
+  /// der Hinweis, im Hintergrund nichts.
+  static Future<AppRelease?> checkAppUpdate({bool background = false}) async {
+    final notify = await Storage.getNotify();
+    if (background && !notify) return null;
+    final r = await AppUpdate.autoCheck(quietHours: background);
+    if (r == null) return null;
+    if (notify) {
+      try {
+        await _showAppUpdate(r);
+      } catch (e) {
+        debugPrint('App-Update-Benachrichtigung fehlgeschlagen: $e');
+      }
+    }
+    await AppUpdate.markNotified(r);
+    return r;
+  }
+
+  static Future<void> _showAppUpdate(AppRelease r) async {
     await init();
     await _plugin.show(
       id: _updateNotificationId,
       title: 'RIMPERIO-App ${r.version} ist da',
-      body: 'Mehr → App-Update: per Knopfdruck installieren.',
+      body: 'Tippen und per Knopfdruck installieren.',
+      payload: appUpdatePayload,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           _updateChannelId,
@@ -213,7 +243,6 @@ class Notifications {
         iOS: DarwinNotificationDetails(),
       ),
     );
-    await AppUpdate.markNotified(r);
   }
 
   /// Prüft den ganzen Weg: Berechtigung, Anzeige auf dem Handy, Abfrage beim
