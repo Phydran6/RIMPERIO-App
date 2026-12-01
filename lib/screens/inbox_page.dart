@@ -13,6 +13,7 @@ import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'patches_page.dart';
 import 'server_page.dart';
+import 'systems_page.dart';
 
 class InboxPage extends StatefulWidget {
   final void Function(int unread)? onUnreadChanged;
@@ -115,6 +116,8 @@ class _InboxPageState extends State<InboxPage> {
                     ]),
                     trailing: n['action'] == 'rimperio_update' && n['resolved'] != true
                         ? const Icon(Icons.verified_user_outlined)
+                        : n['action'] == 'confirm_systems' && n['resolved'] != true
+                        ? const Icon(Icons.fact_check_outlined)
                         : read
                         ? null
                         : Container(
@@ -127,6 +130,12 @@ class _InboxPageState extends State<InboxPage> {
                         return;
                       }
                       if (!read) _markRead([n['id'] as int]);
+                      // Systemliste bestätigen: direkt die Liste dieses Rechners öffnen.
+                      final uid = (n['data'] as Map?)?['agent_uid'];
+                      if (n['action'] == 'confirm_systems' && uid != null) {
+                        SystemDetailPage.open(context, '$uid', host: (n['data'] as Map?)?['hostname'] as String?);
+                        return;
+                      }
                       if (n['category'] == 'patch') PatchesPage.open(context);
                       if (n['action'] == 'rimperio_update') {
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ServerPage()));

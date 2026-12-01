@@ -283,7 +283,8 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                   title: const Text('Täglich automatisch prüfen'),
                   subtitle: Text(app.fromPlayStore
                       ? 'Aus dem Play Store installiert – Updates kommen über Google Play.'
-                      : 'Beim Öffnen der App und – mit Benachrichtigungen – im Hintergrund, einmal am Tag.'),
+                      : 'Einmal am Tag. Solange ein Update offen ist, erinnert eine Benachrichtigung '
+                          'täglich daran (im Hintergrund nur 8–21 Uhr).'),
                   value: _auto && !app.fromPlayStore,
                   onChanged: app.fromPlayStore ? null : _setAuto,
                 ),

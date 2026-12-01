@@ -7,6 +7,9 @@
 // Beschreibung: App-Update aus dem GitHub-Release — wie beim Server:
 //                 * einmal täglich automatisch (beim Öffnen der App und in
 //                   der Hintergrundabfrage, die dann benachrichtigt),
+//                 * solange ein Update offen ist, erinnert die App einmal am
+//                   Tag per Benachrichtigung daran (nachts nicht, 8–21 Uhr),
+//                   eine neue Version meldet sie sofort,
 //                 * jederzeit von Hand unter Mehr → App-Update.
 //               Gefragt wird die öffentliche GitHub-API
 //               (releases/latest, ohne Anmeldung, 60 Abfragen/h je IP).
@@ -137,6 +140,25 @@ class SelfInstall {
   const SelfInstall({this.supported = false, this.allowed = false, this.cacheDir});
 }
 
+/// Erinnerungen im Hintergrund nur tagsüber (Ortszeit).
+const reminderFromHour = 8;
+const reminderUntilHour = 21;
+
+bool isQuietTime(DateTime now) => now.hour < reminderFromHour || now.hour >= reminderUntilHour;
+
+/// Ist heute eine Meldung zu [latest] fällig? Eine neue Version sofort,
+/// dieselbe Version wieder an jedem neuen Kalendertag (Ortszeit).
+bool reminderDue({
+  required AppRelease latest,
+  required DateTime now,
+  String? notifiedTag,
+  DateTime? notifiedAt,
+}) {
+  if (notifiedTag != latest.tag || notifiedAt == null) return true;
+  final a = notifiedAt.toLocal(), b = now.toLocal();
+  return a.year != b.year || a.month != b.month || a.day != b.day;
+}
+
 /// "142" aus „Versionscode **142**“ im Release-Text.
 int? parseVersionCode(String body) {
   final m = RegExp(r'Versionscode\s*\**\s*(\d+)', caseSensitive: false).firstMatch(body);
@@ -222,6 +244,7 @@ class AppUpdate {
   static const _kLatest = 'update_latest';
   static const _kAuto = 'update_auto';
   static const _kNotified = 'update_notified';
+  static const _kNotifiedAt = 'update_notified_at';
   static const _apkFile = 'rimperio-update.apk';
 
   /// Neueres Release, sobald eins bekannt ist — für Abzeichen und Hinweise.
@@ -305,9 +328,9 @@ class AppUpdate {
 
   /// Jetzt prüfen. Gibt das neueste Release zurück; `available` ist danach
   /// gesetzt, wenn es neuer ist als die installierte App.
-  static Future<AppRelease> check() async {
+  static Future<AppRelease> check({DateTime? now}) async {
     final latest = await fetchLatest();
-    await Storage.setValue(_kLastCheck, DateTime.now().toUtc().toIso8601String());
+    await Storage.setValue(_kLastCheck, (now ?? DateTime.now()).toUtc().toIso8601String());
     await Storage.setValue(_kLatest, jsonEncode(latest.toJson()));
     final app = await installed();
     available.value = isNewer(latest, app) ? latest : null;
@@ -316,9 +339,10 @@ class AppUpdate {
 
   /// Die tägliche Prüfung: nur wenn eingeschaltet, nicht aus dem Play Store
   /// und die letzte Prüfung älter als 24 h ist. Sonst gilt der gemerkte Stand.
-  /// Gibt ein neueres Release zurück, das noch nicht gemeldet wurde
-  /// (`markNotified` danach aufrufen).
-  static Future<AppRelease?> autoCheck({DateTime? now}) async {
+  /// Gibt ein neueres Release zurück, wenn heute noch nicht daran erinnert
+  /// wurde (`markNotified` danach aufrufen). Mit [quietHours] (Hintergrund)
+  /// nachts nie — die Erinnerung kommt dann am Morgen.
+  static Future<AppRelease?> autoCheck({DateTime? now, bool quietHours = false}) async {
     // Nicht doppelt laufen (Start + Minutentakt + Hintergrund).
     final running = _running;
     if (running != null) {
@@ -335,7 +359,7 @@ class AppUpdate {
       AppRelease? latest;
       if (last == null || t.difference(last) >= checkInterval || t.isBefore(last)) {
         try {
-          latest = await check();
+          latest = await check(now: t);
         } catch (e) {
           debugPrint('App-Update: Prüfung fehlgeschlagen: $e');
           latest = await cachedLatest();
@@ -348,15 +372,25 @@ class AppUpdate {
         return null;
       }
       available.value = latest;
-      final notified = await Storage.getValue(_kNotified);
-      return notified == latest.tag ? null : latest;
+      if (quietHours && isQuietTime(t)) return null;
+      final due = reminderDue(
+        latest: latest,
+        now: t,
+        notifiedTag: await Storage.getValue(_kNotified),
+        notifiedAt: DateTime.tryParse(await Storage.getValue(_kNotifiedAt) ?? ''),
+      );
+      return due ? latest : null;
     } finally {
       _running = null;
       done.complete();
     }
   }
 
-  static Future<void> markNotified(AppRelease r) => Storage.setValue(_kNotified, r.tag);
+  /// Merken, dass heute an [r] erinnert wurde.
+  static Future<void> markNotified(AppRelease r, {DateTime? now}) async {
+    await Storage.setValue(_kNotified, r.tag);
+    await Storage.setValue(_kNotifiedAt, (now ?? DateTime.now()).toUtc().toIso8601String());
+  }
 
   // --- Installieren (Android) --------------------------------------------------
 
