@@ -43,7 +43,7 @@ Unter **Mehr** liegen die Bereiche:
 **Geräte** → Rechner mit Agent: **Shell** (Linux als Dienstkonto `rimperio`), **PowerShell**
 (Windows), **RDP** mit der RDP-App des Handys und „RDP einschalten“.
 
-**RDP mit der Microsoft „Windows App“ – ohne VPN** (Android, ab Server 0.8.0): Die App öffnet
+**RDP mit der Microsoft „Windows App“ – ohne VPN** (Android, ab Server 0.9.0): Die App öffnet
 auf dem Handy `127.0.0.1:13389` und reicht jede Verbindung verschlüsselt durch den Agent-Tunnel
 an `127.0.0.1:3389` des Rechners weiter – kein VPN, kein offener Port am Rechner. „Remotedesktop
 (RDP)“ antippen → **RDP-App öffnen**; die Windows App verbindet sich mit `127.0.0.1:13389`, Benutzer

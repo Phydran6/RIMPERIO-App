@@ -2,7 +2,7 @@
 // Datei:        test/rdp_tunnel_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
 // Beschreibung: RDP-Tunnel (lib/core/rdp_tunnel.dart) mit echten Sockets:
 //               „RDP-App“ = TCP-Client auf 127.0.0.1, „Server“ = lokaler
