@@ -2,14 +2,14 @@
 // Datei:        lib/screens/status_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
 // Beschreibung: Dienste-Status — sind alle Teile des RIMPERIO-Servers online?
 //               Ampel je Dienst (API, Datenbank, Log-Eingang, Hintergrund-
 //               aufgaben, Caddy, Weboberfläche, Syslog, guacd, Agents), Befund,
 //               Endpunkte zum direkten Prüfen aus der App und der Weg zu den
 //               vollständigen Prüfschritten in der Weboberfläche.
-//               Quelle: /api/health/services (Server ab 0.8.0, Fähigkeit
+//               Quelle: /api/health/services (Server ab 0.9.0, Fähigkeit
 //               „service-status“).
 // ---------------------------------------------------------------------------
 import 'dart:async';
