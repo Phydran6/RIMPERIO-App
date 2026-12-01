@@ -44,7 +44,7 @@ class PatchesPage extends StatelessWidget {
         appBar: AppBar(
           title: Text(host == null ? 'Updates' : 'Updates · $host'),
           actions: [
-            // Ab Server 0.8.0: Updates erst nach bestätigter Systemliste.
+            // Ab Server 0.9.0: Updates erst nach bestätigter Systemliste.
             if (context.session.hasCapability('system-list'))
               IconButton(
                 tooltip: 'Systemliste',

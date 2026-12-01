@@ -12,7 +12,7 @@
 //               (via_agent, ab Server 0.5.0) steht an Liste und Detail.
 //               Läuft der Agent als Paket auf dem NAS selbst: Shell darüber.
 //               Container (Synology Container Manager, TrueNAS-Apps, ab
-//               Server 0.8.0): Zustand, Neustart/Anhalten/Starten, neue Images
+//               Server 0.9.0): Zustand, Neustart/Anhalten/Starten, neue Images
 //               einspielen; Compose-Projekte starten/anhalten.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -487,7 +487,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
           dense: true,
           leading: Icon(Icons.view_in_ar_rounded, color: cs.outline),
           title: Text(ct['read_at'] == null
-              ? 'Noch nicht gelesen (ab Server 0.8.0) – oben „Neu lesen“.'
+              ? 'Noch nicht gelesen (ab Server 0.9.0) – oben „Neu lesen“.'
               : '${ct['reason'] ?? 'Keine Container-Verwaltung auf diesem NAS.'}'),
         ),
       ];
