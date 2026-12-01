@@ -79,7 +79,7 @@ class _LockPageState extends State<LockPage> {
             const Spacer(),
             TextButton(
               onPressed: _busy ? null : s.unlockWithPassword,
-              child: const Text('Mit Passwort anmelden'),
+              child: Text(s.ssoLogin ? 'Anders anmelden' : 'Mit Passwort anmelden'),
             ),
           ]),
         ),
