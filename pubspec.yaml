@@ -32,6 +32,7 @@ dependencies:
   # Microsoft-365-Anmeldung im System-Browser (Custom Tab / ASWebAuthenticationSession)
   flutter_web_auth_2: ^5.1.0
   crypto: ^3.0.6
+  xterm: ^4.0.0
 
 dev_dependencies:
   flutter_test:
