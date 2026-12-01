@@ -28,6 +28,7 @@ class Storage {
   static const _kDeviceKey = 'device_key';
   static const _kDeviceId = 'device_id';
   static const _kTenantScope = 'tenant_scope';
+  static const _kLoginMethod = 'login_method';
 
   static Future<String?> getUrl() => _s.read(key: _kUrl);
   static Future<void> setUrl(String url) => _s.write(key: _kUrl, value: url);
@@ -72,6 +73,12 @@ class Storage {
   static Future<void> setTenantScope(String? v) =>
       (v == null || v.isEmpty) ? _s.delete(key: _kTenantScope) : _s.write(key: _kTenantScope, value: v);
 
+  /// Wie zuletzt angemeldet wurde ('sso', 'password', 'qr'). Bei 'sso' meldet
+  /// die App nach Ablauf der Sitzung wieder über Microsoft an.
+  static Future<String?> getLoginMethod() => _s.read(key: _kLoginMethod);
+  static Future<void> setLoginMethod(String? m) =>
+      m == null ? _s.delete(key: _kLoginMethod) : _s.write(key: _kLoginMethod, value: m);
+
   /// Für welche http://-Adresse der Nutzer das Risiko bestätigt hat.
   static Future<String?> getInsecureConfirmed() => _s.read(key: _kInsecureOk);
   static Future<void> setInsecureConfirmed(String? url) =>
@@ -95,6 +102,7 @@ class Storage {
     await _s.delete(key: _kDeviceKey);
     await _s.delete(key: _kDeviceId);
     await _s.delete(key: _kTenantScope);
+    await _s.delete(key: _kLoginMethod);
   }
 
   /// Server wechseln: alles weg.

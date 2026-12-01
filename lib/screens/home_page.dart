@@ -49,6 +49,8 @@ class _HomePageState extends State<HomePage> {
       await _appUpdateCheck();
     });
     AppUpdate.available.addListener(_onUpdateChanged);
+    Notifications.opened.addListener(_onNotificationOpened);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onNotificationOpened());
     _poll = Timer.periodic(const Duration(minutes: 1), (_) {
       _pollNow();
       _appUpdateCheck(); // nur alle 24 h wirklich bei GitHub
@@ -60,6 +62,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _poll?.cancel();
     AppUpdate.available.removeListener(_onUpdateChanged);
+    Notifications.opened.removeListener(_onNotificationOpened);
     super.dispose();
   }
 
@@ -67,13 +70,19 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
-  /// Tägliche Prüfung auf eine neue App-Version; meldet jede Version einmal.
+  /// Benachrichtigung „neue App-Version“ angetippt → gleich zur Seite.
+  void _onNotificationOpened() {
+    if (!mounted || Notifications.opened.value != appUpdatePayload) return;
+    Notifications.opened.value = null;
+    AppUpdatePage.open(context);
+  }
+
+  /// Tägliche Prüfung auf eine neue App-Version; erinnert einmal am Tag
+  /// (Benachrichtigung + Hinweis), solange das Update nicht installiert ist.
   Future<void> _appUpdateCheck() async {
     try {
-      final r = await AppUpdate.autoCheck();
+      final r = await Notifications.checkAppUpdate();
       if (r == null || !mounted) return;
-      await AppUpdate.markNotified(r);
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('Neue App-Version ${r.version} verfügbar.'),
         duration: const Duration(seconds: 8),
@@ -107,7 +116,10 @@ class _HomePageState extends State<HomePage> {
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.fingerprint_rounded, size: 36),
           title: const Text('Biometrisch anmelden?'),
-          content: Text(s.canRememberPassword
+          content: Text(s.ssoLogin
+              ? 'Künftig reicht Fingerabdruck oder Gesicht zum Öffnen der App. Ist die Sitzung '
+                  'abgelaufen, meldet die App danach selbst wieder über Microsoft an.'
+              : s.canRememberPassword
               ? 'Künftig reicht Fingerabdruck oder Gesicht zum Öffnen der App — auch wenn die '
                   'Sitzung abgelaufen ist. Das Passwort liegt dann verschlüsselt im '
                   'Schlüsselspeicher des Geräts.'

@@ -39,15 +39,15 @@ Unter **Mehr** liegen die Bereiche:
 | **Dienste-Status** | Sind alle Teile des RIMPERIO-Servers online? Ampel je Dienst (API, Datenbank, Log-Eingang, Hintergrundaufgaben, Caddy, Weboberfläche, Syslog, guacd, Agents) mit Antwortzeit und Befund, alle 30 s neu. Je Dienst die Endpunkte mit **Prüfen** (zeigt Statuscode, Dauer und Antwort – auch 503), die Adressen für externe Monitore zum Kopieren und der Sprung zu allen Prüfschritten in der Weboberfläche (ab Server 0.8.0, nur Betreiber) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
 | **SNMP** | Geräte und Probleme |
-| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* (im Hintergrund eine Benachrichtigung) – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
+| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
 
 **Geräte** → Rechner mit Agent: **Shell** (Linux als Dienstkonto `rimperio`), **PowerShell**
 (Windows), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.
 
 | | |
 |---|---|
-| **Anmeldung** | QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
-| **Biometrie** | Fingerabdruck / Face ID entsperrt die App; nach Passwort-Anmeldung meldet sie nach Ablauf der 24-h-Sitzung still neu an |
+| **Anmeldung** | **Microsoft 365 (Single Sign-on)**, wenn am Server eingerichtet (Server ab 0.8.0) – im Browser des Handys, die MFA macht Microsoft, kein zusätzlicher RIMPERIO-Zweitfaktor; QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
+| **Biometrie** | Fingerabdruck / Face ID entsperrt die App; nach Passwort-Anmeldung meldet sie nach Ablauf der 24-h-Sitzung still neu an, nach Microsoft-Anmeldung wieder über Microsoft (meist ohne Eingabe) |
 | **Verbindung** | immer zuerst HTTPS; `http://` nur nach Warnung, danach dauerhaft rot markiert |
 | **Benachrichtigungen** | Berechtigung wird nach der Anmeldung erfragt; Abfrage im Vordergrund jede Minute, im Hintergrund (Android) etwa alle 15 min – mit eigenem Geräteschlüssel, der nicht nach 24 h abläuft. Gemeldet wird alles, was der Server unter *Meldungen → 📱* auswählt (Freigaben, Fehlschläge, Rechner offline, Checks, volle Platte, kritische Logzeilen …). *Mehr → Benachrichtigung testen* prüft Anzeige und Abfrage beim Server |
 | **Gespeichert (verschlüsselt)** | Server-Adresse, Sitzungs-Token; das Passwort nur bei eingeschalteter Biometrie |
@@ -174,6 +174,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`lib/core/api.dart`](lib/core/api.dart) | Client für `/api/auth/*` und `/api/app/*` |
 | [`lib/core/server_address.dart`](lib/core/server_address.dart) | Adresse aufbereiten, HTTPS als Vorgabe |
 | [`lib/core/qr_login.dart`](lib/core/qr_login.dart) | Inhalt des Anmelde-QR-Codes |
+| [`lib/core/sso_login.dart`](lib/core/sso_login.dart) | Microsoft-365-Anmeldung: Prüfwert (wie PKCE), Rückweg `de.phytech.rimperio://sso` |
 | [`lib/core/biometrics.dart`](lib/core/biometrics.dart) | Fingerabdruck / Face ID |
 | [`lib/core/notifications.dart`](lib/core/notifications.dart) | Berechtigung, Abfrage, System-Benachrichtigungen |
 | [`lib/core/storage.dart`](lib/core/storage.dart) | verschlüsselte Ablage |
@@ -189,6 +190,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`docs/PLAY-STORE.md`](docs/PLAY-STORE.md) | Play Store: Signatur, Release-Ablauf, Store-Texte, Fragebögen |
 | [`docs/DATENSCHUTZ.md`](docs/DATENSCHUTZ.md) | Datenschutzerklärung (URL für die Play Console) |
 | [`test/widget_test.dart`](test/widget_test.dart) | Tests: Adressen, QR-Code, Token-Ablauf, Einrichtung |
+| [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf) |
 | [`test/pages_test.dart`](test/pages_test.dart) | Tests gegen einen simulierten Server: Logs ansehen/suchen, Log-Bereich, Installieren, DB-Updates |
 | [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, tägliche Prüfung, Seite |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Analyse, Tests, AAB (ohne Selbst-Update), APK (mit), iOS-Build; Version automatisch, Release bei App-Änderung auf `main` |
