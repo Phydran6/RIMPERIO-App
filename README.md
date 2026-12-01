@@ -33,23 +33,23 @@ Unter **Mehr** liegen die Bereiche:
 | **Updates & Freigaben** | Freigeben/ablehnen (KI-Einschätzung), je Update **Stufe** (Normal / Wichtig / Kritisch) und **Dringlichkeit** (sofort / zeitnah / irgendwann) – Sofortiges und Kritisches steht oben, der Startbildschirm färbt sich rot, wenn etwas sofort freigegeben werden muss. **Installieren**: alle offenen Updates je Rechner und Container, freigegebene sofort einspielen (ein Lauf mit Snapshot, Prüfung, Rückweg), Läufe mit Verlauf, Zurückrollen |
 | **DB-Updates** | Datenbank-Container mit Sicherung und Probelauf prüfen, Bericht lesen, freigeben |
 | **Proxmox** | Updates der Knoten installieren, Neustart, **„Alle Knoten patchen“** (rollierend, Knoten für Knoten mit Neustart nie/bei Kernel/immer) und **Zeitplan im Wartungsfenster** samt Verlauf, Shell auf dem Knoten, Konsole von Containern/VMs, Agent per `pct exec` in Container |
-| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.7.2). Einrichten (Netzwerksuche → Login mit TOTP) in der Weboberfläche |
+| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.8.1). Einrichten (Netzwerksuche → Login mit TOTP) in der Weboberfläche |
 | **Backup** | Aufträge mit Ort, Zeitplan, letztem Lauf und „überfällig“; **Jetzt sichern**; Verlauf mit Ort, Größe, Protokoll und **Prüfen** (Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln) |
 | **RIMPERIO-Server** | Version, Update starten, Protokoll mitlesen, **Autopilot**: Stand und kritische Updates mit einem Tipp freigeben – auch direkt aus der Meldung (nur Betreiber-Admins) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
 | **SNMP** | Geräte und Probleme |
-| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* (im Hintergrund eine Benachrichtigung) – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
+| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
 
 **Geräte** → Rechner mit Agent: **Live-Shell** – in Echtzeit mit dem Rechner verbunden, über den
 verschlüsselten Tunnel des Agents wie in der Weboberfläche (Linux als Dienstkonto `rimperio`,
 Windows PowerShell als SYSTEM; echtes Terminal mit Farben, `top`, `vim`, Passwortabfragen, Tastenleiste
-für Tab, Strg+C/D/L, Esc und Pfeile; ab Server 0.7.2, ältere Server und Agents ohne Tunnel bekommen die
+für Tab, Strg+C/D/L, Esc und Pfeile; ab Server 0.8.1, ältere Server und Agents ohne Tunnel bekommen die
 Einzelbefehle), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.
 
 | | |
 |---|---|
-| **Anmeldung** | QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
-| **Biometrie** | Fingerabdruck / Face ID entsperrt die App; nach Passwort-Anmeldung meldet sie nach Ablauf der 24-h-Sitzung still neu an |
+| **Anmeldung** | **Microsoft 365 (Single Sign-on)**, wenn am Server eingerichtet (Server ab 0.8.0) – im Browser des Handys, die MFA macht Microsoft, kein zusätzlicher RIMPERIO-Zweitfaktor; QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
+| **Biometrie** | Fingerabdruck / Face ID entsperrt die App; nach Passwort-Anmeldung meldet sie nach Ablauf der 24-h-Sitzung still neu an, nach Microsoft-Anmeldung wieder über Microsoft (meist ohne Eingabe) |
 | **Verbindung** | immer zuerst HTTPS; `http://` nur nach Warnung, danach dauerhaft rot markiert |
 | **Benachrichtigungen** | Berechtigung wird nach der Anmeldung erfragt; Abfrage im Vordergrund jede Minute, im Hintergrund (Android) etwa alle 15 min – mit eigenem Geräteschlüssel, der nicht nach 24 h abläuft. Gemeldet wird alles, was der Server unter *Meldungen → 📱* auswählt (Freigaben, Fehlschläge, Rechner offline, Checks, volle Platte, kritische Logzeilen …). *Mehr → Benachrichtigung testen* prüft Anzeige und Abfrage beim Server |
 | **Gespeichert (verschlüsselt)** | Server-Adresse, Sitzungs-Token; das Passwort nur bei eingeschalteter Biometrie |
@@ -176,6 +176,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`lib/core/api.dart`](lib/core/api.dart) | Client für `/api/auth/*` und `/api/app/*` |
 | [`lib/core/server_address.dart`](lib/core/server_address.dart) | Adresse aufbereiten, HTTPS als Vorgabe |
 | [`lib/core/qr_login.dart`](lib/core/qr_login.dart) | Inhalt des Anmelde-QR-Codes |
+| [`lib/core/sso_login.dart`](lib/core/sso_login.dart) | Microsoft-365-Anmeldung: Prüfwert (wie PKCE), Rückweg `de.phytech.rimperio://sso` |
 | [`lib/core/biometrics.dart`](lib/core/biometrics.dart) | Fingerabdruck / Face ID |
 | [`lib/core/notifications.dart`](lib/core/notifications.dart) | Berechtigung, Abfrage, System-Benachrichtigungen |
 | [`lib/core/storage.dart`](lib/core/storage.dart) | verschlüsselte Ablage |
@@ -191,6 +192,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`docs/PLAY-STORE.md`](docs/PLAY-STORE.md) | Play Store: Signatur, Release-Ablauf, Store-Texte, Fragebögen |
 | [`docs/DATENSCHUTZ.md`](docs/DATENSCHUTZ.md) | Datenschutzerklärung (URL für die Play Console) |
 | [`test/widget_test.dart`](test/widget_test.dart) | Tests: Adressen, QR-Code, Token-Ablauf, Einrichtung |
+| [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf) |
 | [`test/pages_test.dart`](test/pages_test.dart) | Tests gegen einen simulierten Server: Logs ansehen/suchen, Log-Bereich, Installieren, DB-Updates |
 | [`test/agent_shell_test.dart`](test/agent_shell_test.dart) | Tests Live-Shell: Sitzung anlegen, Fehler mit Ausweg, Einzelbefehle bei älteren Servern |
 | [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, tägliche Prüfung, Seite |

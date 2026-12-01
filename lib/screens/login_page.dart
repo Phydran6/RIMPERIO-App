@@ -2,10 +2,14 @@
 // Datei:        lib/screens/login_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.11.30.12.00.00
 //
-// Beschreibung: Anmeldung am Server — Benutzer/Passwort (samt Zweitfaktor,
-//               falls eingerichtet) oder per QR-Code.
+// Beschreibung: Anmeldung am Server — über Microsoft 365 (Single Sign-on, wenn
+//               am Server eingerichtet; ohne RIMPERIO-Zweitfaktor, die MFA
+//               macht Microsoft), Benutzer/Passwort (samt Zweitfaktor, falls
+//               eingerichtet) oder per QR-Code. Wurde zuletzt über Microsoft
+//               angemeldet und ist die Sitzung abgelaufen, startet die
+//               Microsoft-Anmeldung von selbst.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -29,11 +33,45 @@ class _LoginPageState extends State<LoginPage> {
   String? _error;
   bool _busy = false;
   bool _showPw = false;
+  bool _ssoAutoTried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkSso());
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_user.text.isEmpty) _user.text = context.session.username ?? '';
+  }
+
+  /// Gibt es den Microsoft-Knopf? Wer zuletzt so angemeldet war, wird gleich
+  /// wieder dorthin geschickt (einmal je Seite — Abbrechen bleibt hier).
+  Future<void> _checkSso() async {
+    final s = context.session;
+    await s.loadSso();
+    if (!mounted) return;
+    setState(() {}); // Knopf zeigen (SessionScope baut bei notify nicht neu)
+    if (_ssoAutoTried) return;
+    _ssoAutoTried = true;
+    if (s.ssoEnabled && s.ssoLogin && !s.skipAutoSso) await _sso();
+  }
+
+  Future<void> _sso() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await context.session.loginWithSso();
+    } on ApiException catch (e) {
+      if (mounted && e.message.isNotEmpty) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -78,6 +116,7 @@ class _LoginPageState extends State<LoginPage> {
     final s = context.session;
     final cs = context.cs;
     final mfa = _mfaToken != null;
+    final sso = s.ssoEnabled && !mfa;
     return Scaffold(
       body: Column(children: [
         if (!s.isSecure) const SafeArea(bottom: false, child: InsecureBanner()),
@@ -116,6 +155,27 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ],
                       const SizedBox(height: 28),
+                      if (sso) ...[
+                        FilledButton.icon(
+                          onPressed: _busy ? null : _sso,
+                          icon: const Icon(Icons.business_rounded),
+                          label: Text(s.ssoLabel.isNotEmpty ? s.ssoLabel : 'Mit Microsoft 365 anmelden'),
+                        ),
+                        const SizedBox(height: 6),
+                        Text('Die Mehrfaktor-Anmeldung übernimmt Microsoft.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+                        const SizedBox(height: 20),
+                        Row(children: [
+                          const Expanded(child: Divider()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text('oder', style: TextStyle(color: cs.onSurfaceVariant)),
+                          ),
+                          const Expanded(child: Divider()),
+                        ]),
+                        const SizedBox(height: 20),
+                      ],
                       if (!mfa) ...[
                         TextField(
                           controller: _user,
@@ -165,13 +225,17 @@ class _LoginPageState extends State<LoginPage> {
                         Text(_error!, style: TextStyle(color: cs.error)),
                       ],
                       const SizedBox(height: 20),
-                      FilledButton(
-                        onPressed: _busy ? null : _submit,
-                        child: _busy
-                            ? const SizedBox(
-                                width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                            : Text(mfa ? 'Bestätigen' : 'Anmelden'),
-                      ),
+                      // Mit Microsoft-Knopf ist das Passwort der Nebenweg.
+                      if (sso)
+                        FilledButton.tonal(
+                          onPressed: _busy ? null : _submit,
+                          child: _busy ? const _Spinner() : const Text('Mit Passwort anmelden'),
+                        )
+                      else
+                        FilledButton(
+                          onPressed: _busy ? null : _submit,
+                          child: _busy ? const _Spinner() : Text(mfa ? 'Bestätigen' : 'Anmelden'),
+                        ),
                       const SizedBox(height: 12),
                       if (mfa)
                         TextButton(
@@ -199,4 +263,12 @@ class _LoginPageState extends State<LoginPage> {
       ]),
     );
   }
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner();
+
+  @override
+  Widget build(BuildContext context) =>
+      const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2));
 }
