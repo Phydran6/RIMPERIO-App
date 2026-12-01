@@ -18,7 +18,7 @@
 //               Terminal-Emulator (Paket xterm) – Farben, top, vim, less und
 //               Passwortabfragen funktionieren.
 //
-//               Server ohne Fähigkeit „live-shell“ (vor 0.9.0) oder ein
+//               Server ohne Fähigkeit „live-shell“ (vor 0.8.2) oder ein
 //               Agent ohne Tunnel: Ausweg über die Einzelbefehle
 //               (AgentConsolePage).
 // ---------------------------------------------------------------------------
