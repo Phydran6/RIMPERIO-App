@@ -122,6 +122,34 @@ class Api {
     return (_decode(res) as Map)['access_token'] as String;
   }
 
+  /// Single Sign-on: gibt es den Knopf, und kann der Server zurück in die App?
+  /// Ältere Server ohne App-Rückweg (kein `app`) gelten als „nein“.
+  Future<({bool enabled, String label})> ssoStatus() async {
+    final res = await _send(() => _http.get(server.resolve('/api/auth/sso/status'), headers: _headers),
+        auth: false);
+    final data = _decode(res);
+    if (data is! Map) return (enabled: false, label: '');
+    return (
+      enabled: data['enabled'] == true && data['app'] == true,
+      label: (data['label'] as String?) ?? '',
+    );
+  }
+
+  /// Single Sign-on: Einmal-Code aus dem Browser + Prüfwert der App → Sitzung.
+  /// Liefert (Token, Benutzername).
+  Future<({String token, String? username})> exchangeSso(String code, String verifier) async {
+    final res = await _send(
+      () => _http.post(
+        server.resolve('/api/auth/sso/app/exchange'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'code': code, 'verifier': verifier}),
+      ),
+      auth: false,
+    );
+    final data = _decode(res) as Map;
+    return (token: data['access_token'] as String, username: data['username'] as String?);
+  }
+
   // ---- App-Schnittstelle --------------------------------------------------
 
   Future<Map<String, dynamic>> getJson(String path, [Map<String, Object?>? query]) async {
