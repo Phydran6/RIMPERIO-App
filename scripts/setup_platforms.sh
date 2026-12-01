@@ -11,7 +11,8 @@
 #               MainActivity (FragmentActivity für local_auth, App-Update),
 #               Vordergrunddienst für den RDP-Tunnel (TunnelService),
 #               Selbst-Update-Berechtigung (abschaltbar), Desugaring für
-#               flutter_local_notifications, App-Symbol. Läuft lokal (Linux,
+#               flutter_local_notifications, Rückweg der Microsoft-Anmeldung
+#               (de.phytech.rimperio://), App-Symbol. Läuft lokal (Linux,
 #               macOS, Git Bash unter Windows) und in der CI gleich.
 #               Mehrfach ausführbar.
 #
@@ -81,6 +82,27 @@ if ! grep -q 'android:scheme="rdp"' "$MANIFEST"; then
         </intent>\
     </queries>\
 </manifest>#' "$MANIFEST"
+fi
+
+# Single Sign-on (Microsoft 365): der Server schickt nach der Anmeldung im
+# Browser zurück an de.phytech.rimperio://sso — diese Activity von
+# flutter_web_auth_2 nimmt das entgegen. Schema wie SsoLogin.callbackScheme
+# (lib/core/sso_login.dart) und APP_CALLBACK im Server (routes/sso.py).
+# iOS braucht nichts: ASWebAuthenticationSession fängt das Schema selbst ab.
+if ! grep -q 'flutter_web_auth_2.CallbackActivity' "$MANIFEST"; then
+  echo "==> Android: Rückweg der Microsoft-Anmeldung (de.phytech.rimperio://)"
+  sedi 's#</application>#    <activity\
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"\
+            android:exported="true"\
+            android:taskAffinity="">\
+            <intent-filter android:label="flutter_web_auth_2">\
+                <action android:name="android.intent.action.VIEW"/>\
+                <category android:name="android.intent.category.DEFAULT"/>\
+                <category android:name="android.intent.category.BROWSABLE"/>\
+                <data android:scheme="de.phytech.rimperio"/>\
+            </intent-filter>\
+        </activity>\
+    </application>#' "$MANIFEST"
 fi
 
 if [ "${RIMPERIO_CLEARTEXT:-0}" = "1" ] && ! grep -q 'usesCleartextTraffic' "$MANIFEST"; then
