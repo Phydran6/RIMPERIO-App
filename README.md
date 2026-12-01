@@ -33,7 +33,7 @@ Unter **Mehr** liegen die Bereiche:
 | **Updates & Freigaben** | Freigeben/ablehnen (KI-Einschätzung), je Update **Stufe** (Normal / Wichtig / Kritisch) und **Dringlichkeit** (sofort / zeitnah / irgendwann) – Sofortiges und Kritisches steht oben, der Startbildschirm färbt sich rot, wenn etwas sofort freigegeben werden muss. **Installieren**: alle offenen Updates je Rechner und Container, freigegebene sofort einspielen (ein Lauf mit Snapshot, Prüfung, Rückweg), Läufe mit Verlauf, Zurückrollen |
 | **DB-Updates** | Datenbank-Container mit Sicherung und Probelauf prüfen, Bericht lesen, freigeben |
 | **Proxmox** | Updates der Knoten installieren, Neustart, **„Alle Knoten patchen“** (rollierend, Knoten für Knoten mit Neustart nie/bei Kernel/immer) und **Zeitplan im Wartungsfenster** samt Verlauf, Shell auf dem Knoten, Konsole von Containern/VMs, Agent per `pct exec` in Container |
-| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.8.1). Einrichten (Netzwerksuche → Login mit TOTP) in der Weboberfläche |
+| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.8.2). Einrichten (Netzwerksuche → Login mit TOTP) in der Weboberfläche |
 | **Backup** | Aufträge mit Ort, Zeitplan, letztem Lauf und „überfällig“; **Jetzt sichern**; Verlauf mit Ort, Größe, Protokoll und **Prüfen** (Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln) |
 | **RIMPERIO-Server** | Version, Update starten, Protokoll mitlesen, **Autopilot**: Stand und kritische Updates mit einem Tipp freigeben – auch direkt aus der Meldung (nur Betreiber-Admins) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
@@ -43,7 +43,7 @@ Unter **Mehr** liegen die Bereiche:
 **Geräte** → Rechner mit Agent: **Live-Shell** – in Echtzeit mit dem Rechner verbunden, über den
 verschlüsselten Tunnel des Agents wie in der Weboberfläche (Linux als Dienstkonto `rimperio`,
 Windows PowerShell als SYSTEM; echtes Terminal mit Farben, `top`, `vim`, Passwortabfragen, Tastenleiste
-für Tab, Strg+C/D/L, Esc und Pfeile; ab Server 0.8.1, ältere Server und Agents ohne Tunnel bekommen die
+für Tab, Strg+C/D/L, Esc und Pfeile; ab Server 0.8.2, ältere Server und Agents ohne Tunnel bekommen die
 Einzelbefehle), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.
 
 | | |
