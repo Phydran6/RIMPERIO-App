@@ -135,7 +135,10 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
   }
 
   Future<void> _openUrl(String url) async {
-    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    // Nur https: die Adresse stammt teils aus der GitHub-Antwort.
+    final uri = Uri.tryParse(url);
+    final ok = uri != null && uri.scheme == 'https' &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) showInfo(context, 'Konnte $url nicht öffnen.');
   }
 
