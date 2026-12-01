@@ -2,7 +2,7 @@
 // Datei:        lib/screens/rdp_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.5.0
+// Version:      0.6.0
 //
 // Beschreibung: Remotedesktop mit der RDP-App des Handys (Microsoft
 //               „Windows App“ / Remote Desktop).
@@ -36,7 +36,7 @@ Future<void> openRdp(BuildContext context, String uid, String host) async {
       note: s.hasCapability('rdp-tunnel')
           ? 'Ohne VPN geht RDP durch den Agent-Tunnel bisher nur mit der Android-App '
               '(iOS beendet Apps im Hintergrund nach kurzer Zeit).'
-          : 'Ohne VPN: RIMPERIO-Server aktualisieren (ab 0.9.0 geht RDP durch den Agent-Tunnel).');
+          : 'Ohne VPN: RIMPERIO-Server aktualisieren (ab 0.10.0 geht RDP durch den Agent-Tunnel).');
 }
 
 /// rdp:// direkt zur Adresse des Rechners (gleiches Netz oder VPN).

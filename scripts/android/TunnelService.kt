@@ -2,7 +2,7 @@
 // Datei:        scripts/android/TunnelService.kt  (Vorlage)
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.5.0
+// Version:      0.6.0
 //
 // Beschreibung: Vordergrunddienst für den RDP-Tunnel (lib/core/rdp_tunnel.dart).
 //               scripts/setup_platforms.sh kopiert diese Vorlage neben die
