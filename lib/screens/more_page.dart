@@ -66,7 +66,7 @@ class _MorePageState extends State<MorePage> {
     if (on) {
       final err = await s.enableBiometric();
       if (mounted && err != null && err.isNotEmpty) showError(context, err);
-      if (mounted && err == null && !s.hasStoredPassword) {
+      if (mounted && err == null && !s.canRelogin) {
         showInfo(context,
             'Biometrie an. Nach Ablauf der Sitzung (24 h) einmal mit Passwort anmelden — danach reicht der Fingerabdruck.');
       }
@@ -194,7 +194,12 @@ class _MorePageState extends State<MorePage> {
               title: Text('${user?['username'] ?? s.username ?? 'Angemeldet'}'),
               subtitle: Text([
                 if (user?['role'] != null) user!['role'],
-                if (user?['mfa_enabled'] == true) 'MFA an',
+                // SSO-Konten: die MFA liegt bei Microsoft, RIMPERIO fragt keinen
+                // eigenen Zweitfaktor ab.
+                if (user?['auth_source'] == 'sso')
+                  'Microsoft 365 (MFA über Microsoft)'
+                else if (user?['mfa_enabled'] == true)
+                  'MFA an',
                 if (s.ownTenantName != null) s.ownTenantName!,
               ].join(' · ')),
             ),
@@ -264,8 +269,10 @@ class _MorePageState extends State<MorePage> {
           subtitle: Text(_bioAvailable == false
               ? 'Auf diesem Gerät nicht eingerichtet'
               : s.biometricEnabled
-                  ? (s.hasStoredPassword
-                      ? 'An — Fingerabdruck meldet auch nach Ablauf neu an'
+                  ? (s.canRelogin
+                      ? (s.ssoLogin
+                          ? 'An — nach Ablauf meldet die App über Microsoft neu an'
+                          : 'An — Fingerabdruck meldet auch nach Ablauf neu an')
                       : 'An — sperrt die App nach 2 min im Hintergrund')
                   : 'Fingerabdruck oder Gesicht statt Passwort'),
           value: s.biometricEnabled,
