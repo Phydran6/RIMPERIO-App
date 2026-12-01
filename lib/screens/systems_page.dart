@@ -2,9 +2,9 @@
 // Datei:        lib/screens/systems_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
-// Beschreibung: Systemliste je Rechner (ab Server 0.8.0) — was der Agent auf
+// Beschreibung: Systemliste je Rechner (ab Server 0.9.0) — was der Agent auf
 //               einem Rechner erkannt hat (Dienste, Container, Proxmox-Gäste),
 //               einmal bestätigen (einzelne Einträge herausnehmen), neu
 //               erkennen, Bestätigung zurücknehmen. Erst nach der Bestätigung
