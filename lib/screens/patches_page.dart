@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'systems_page.dart';
 
 class PatchesPage extends StatelessWidget {
   final int initialTab;
@@ -42,6 +43,17 @@ class PatchesPage extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(host == null ? 'Updates' : 'Updates · $host'),
+          actions: [
+            // Ab Server 0.8.0: Updates erst nach bestätigter Systemliste.
+            if (context.session.hasCapability('system-list'))
+              IconButton(
+                tooltip: 'Systemliste',
+                icon: const Icon(Icons.fact_check_outlined),
+                onPressed: () => agentUid != null
+                    ? SystemDetailPage.open(context, agentUid!, host: host)
+                    : SystemsPage.open(context),
+              ),
+          ],
           bottom: TabBar(tabs: [
             const Tab(text: 'Freigaben'),
             if (installable) const Tab(text: 'Installieren'),
