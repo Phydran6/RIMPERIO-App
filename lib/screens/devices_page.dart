@@ -2,17 +2,18 @@
 // Datei:        lib/screens/devices_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.21.00.00
+// Version:      2026.11.30.23.30.00
 //
 // Beschreibung: Geräte mit Online-Zustand (/api/app/devices). Antippen zeigt,
 //               was mit dem Gerät geht: Logs, und bei Rechnern mit
-//               RIMPERIO-Agent Fernzugriff — Konsole (Linux als „rimperio“,
+//               RIMPERIO-Agent Fernzugriff — Live-Shell (Linux als „rimperio“,
 //               Windows PowerShell), RDP, Updates.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'agent_shell_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
@@ -144,10 +145,10 @@ class _DevicesPageState extends State<DevicesPage> {
             ListTile(
               leading: const Icon(Icons.terminal_rounded),
               title: Text(windows ? 'PowerShell' : 'Shell (als rimperio)'),
-              subtitle: online ? null : const Text('Agent gerade offline – Befehle warten, bis er sich meldet'),
+              subtitle: Text(online ? 'Live-Shell – in Echtzeit verbunden' : 'Agent gerade offline – Verbindung klappt erst, wenn er sich meldet'),
               onTap: () {
                 Navigator.pop(ctx);
-                AgentConsolePage.open(context, uid: uid, host: host, windows: windows);
+                AgentShellPage.open(context, uid: uid, host: host, windows: windows);
               },
             ),
             if (windows && s.hasCapability('rdp')) ...[

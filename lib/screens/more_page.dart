@@ -28,6 +28,7 @@ import 'pve_page.dart';
 import 'server_page.dart';
 import 'snmp_page.dart';
 import 'status_page.dart';
+import 'systems_page.dart';
 
 class MorePage extends StatefulWidget {
   const MorePage({super.key});
@@ -230,6 +231,11 @@ class _MorePageState extends State<MorePage> {
             title: 'Updates & Freigaben',
             subtitle: 'Freigeben, je Rechner/Container installieren, Läufe',
             onTap: () => PatchesPage.open(context)),
+        _area(caps, 'system-list',
+            icon: Icons.fact_check_outlined,
+            title: 'Systemliste',
+            subtitle: 'Erkannte Dienste, Container und Gäste je Rechner bestätigen – erst dann Updates',
+            onTap: () => SystemsPage.open(context)),
         _area(caps, 'db-updates',
             icon: Icons.storage_rounded,
             title: 'DB-Updates',

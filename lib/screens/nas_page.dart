@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.29.02.00.00
+// Version:      2026.11.30.23.30.00
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -17,7 +17,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
-import 'console_page.dart';
+import 'agent_shell_page.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 
@@ -422,9 +422,9 @@ List<Widget> _shell(BuildContext context, Map<String, dynamic> d) {
         title: const Text('Shell auf dem NAS'),
         subtitle: Text(a['ready'] == true
             ? 'über den RIMPERIO-Agent auf dem NAS (Paketbenutzer, kein root)'
-            : 'Agent gerade nicht verbunden – Befehle warten, bis er sich meldet'),
+            : 'Agent gerade nicht verbunden – Verbindung klappt erst, wenn er sich meldet'),
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => AgentConsolePage.open(context, uid: uid, host: host, windows: false, nas: true),
+        onTap: () => AgentShellPage.open(context, uid: uid, host: host, windows: false, nas: true),
       ),
     ];
   }

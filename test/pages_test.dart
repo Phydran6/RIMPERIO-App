@@ -26,10 +26,12 @@ import 'package:rimperio_app/screens/logs_page.dart';
 import 'package:rimperio_app/screens/nas_page.dart';
 import 'package:rimperio_app/screens/patches_page.dart';
 import 'package:rimperio_app/screens/pve_page.dart';
+import 'package:rimperio_app/screens/systems_page.dart';
 import 'package:rimperio_app/ui/scope.dart';
 import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <Uri>[];
+final posted = <String, Object?>{};
 
 Map<String, dynamic> _log(int id, String level, String summary) => {
       'id': id,
@@ -194,6 +196,28 @@ Object? _route(http.Request r) {
          'target': {'id': 1, 'name': 'NAS SMB', 'kind': 'smb'}, 'encrypt': true, 'overdue': true, 'running': false,
          'next_run_at': null, 'last_run': {'status': 'error', 'started_at': '2026-11-26T19:54:40Z', 'error': 'Rechner offline'}},
       ];
+    case '/api/patching/systems':
+      return [
+        {'agent_uid': 'u1', 'hostname': 'web01', 'platform': 'linux', 'status': 'pending', 'required': true,
+         'online': true, 'detecting': false, 'detected_count': 3, 'confirmed_count': 0, 'new_count': 0,
+         'gone_count': 0, 'last_check': null, 'error': null},
+        {'agent_uid': 'u2', 'hostname': 'pve1', 'platform': 'linux', 'status': 'confirmed', 'required': true,
+         'online': true, 'detecting': false, 'detected_count': 2, 'confirmed_count': 2, 'new_count': 0,
+         'gone_count': 0, 'last_check': {'ok': false, 'at': '2026-11-30T10:00:00Z', 'context': 'x', 'problems': ['a']},
+         'error': null},
+      ];
+    case '/api/patching/agents/u1/systems':
+    case '/api/patching/agents/u1/systems/confirm':
+      return {
+        'agent_uid': 'u1', 'hostname': 'web01', 'status': 'pending', 'required': true, 'detecting': false,
+        'detected_at': '2026-11-30T10:00:00Z', 'confirmed_at': null, 'confirmed_by': '', 'last_check': null,
+        'error': null, 'new': [], 'gone': [], 'confirmed': [],
+        'detected': [
+          {'kind': 'service', 'name': 'nginx.service', 'label': 'nginx.service', 'kind_label': 'Dienst'},
+          {'kind': 'service', 'name': 'cron.service', 'label': 'cron.service', 'kind_label': 'Dienst'},
+          {'kind': 'container', 'name': 'db', 'label': 'db', 'kind_label': 'Container'},
+        ],
+      };
     case '/api/backups/runs':
       return [
         {'id': 5, 'job_name': 'RIMPERIO täglich', 'status': 'done', 'started_at': '2026-11-26T19:54:40Z', 'size_bytes': 8776,
@@ -207,6 +231,7 @@ Object? _route(http.Request r) {
 Session _session() {
   final client = MockClient((r) async {
     requests.add(r.url);
+    if (r.method == 'POST') posted[r.url.path] = r.body.isEmpty ? null : jsonDecode(r.body);
     final body = _route(r);
     return http.Response.bytes(utf8.encode(jsonEncode(body)), 200, headers: {'content-type': 'application/json'});
   });
@@ -400,5 +425,35 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Backup-Verlauf'), findsOneWidget);
     expect(find.text('RIMPERIO täglich'), findsOneWidget);
+  });
+
+  testWidgets('Systemliste: erkannt, Häkchen, einmal bestätigen', (t) async {
+    t.view.physicalSize = const Size(1080, 2800);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+    posted.clear();
+    await t.pumpWidget(_wrap(_session(), const SystemsPage()));
+    await t.pumpAndSettle();
+    expect(find.text('1 Rechner warten auf Bestätigung'), findsOneWidget);
+    expect(find.text('wartet auf Bestätigung'), findsOneWidget);
+    expect(find.text('pve1'), findsOneWidget);
+    await t.tap(find.text('web01'));
+    await t.pumpAndSettle();
+    expect(find.text('DIENSTE (2)'), findsOneWidget);
+    expect(find.text('CONTAINER (1)'), findsOneWidget);
+    expect(find.text('Bestätigen (3)'), findsOneWidget);
+    await t.tap(find.text('cron.service'));
+    await t.pumpAndSettle();
+    expect(find.text('Bestätigen (2)'), findsOneWidget);
+    await t.tap(find.text('Bestätigen (2)'));
+    await t.pumpAndSettle();
+    expect(find.text('2 Systeme bestätigen?'), findsOneWidget);
+    await t.tap(find.text('Bestätigen'));
+    await t.pumpAndSettle();
+    expect(posted['/api/patching/agents/u1/systems/confirm'], {
+      'exclude': [
+        {'kind': 'service', 'name': 'cron.service'}
+      ]
+    });
   });
 }

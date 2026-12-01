@@ -2,7 +2,7 @@
 // Datei:        test/status_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.5.0
+// Version:      0.6.0
 //
 // Beschreibung: Dienste-Status gegen einen simulierten Server: Gesamtzustand,
 //               Dienste je Gruppe, gestörter Dienst aufgeklappt mit Befund,
