@@ -2,9 +2,9 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.26.22.00.00
+// Version:      2026.11.30.22.00.00
 //
-// Beschreibung: Weitere Bereiche und Einstellungen — Logs (eigener Bereich),
+// Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, Backup, RIMPERIO-Server, SNMP,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
@@ -19,6 +19,7 @@ import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
+import 'chat_page.dart';
 import 'db_updates_page.dart';
 import 'log_hub_page.dart';
 import 'nas_page.dart';
@@ -216,6 +217,11 @@ class _MorePageState extends State<MorePage> {
           ),
         ],
         const SectionHeader('Bereiche'),
+        _area(caps, 'ai-chat',
+            icon: Icons.psychology_alt_rounded,
+            title: 'Analyse-Chat',
+            subtitle: '„Was ist los?“ – prüft Logs, Alarme und Checks selbst',
+            onTap: () => ChatPage.open(context)),
         ListTile(
           leading: const Icon(Icons.receipt_long_rounded),
           title: const Text('Logs'),

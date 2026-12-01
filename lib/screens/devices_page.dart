@@ -2,10 +2,10 @@
 // Datei:        lib/screens/devices_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.21.00.00
+// Version:      2026.11.30.22.00.00
 //
 // Beschreibung: Geräte mit Online-Zustand (/api/app/devices). Antippen zeigt,
-//               was mit dem Gerät geht: Logs, und bei Rechnern mit
+//               was mit dem Gerät geht: Logs, Analyse-Chat, und bei Rechnern mit
 //               RIMPERIO-Agent Fernzugriff — Konsole (Linux als „rimperio“,
 //               Windows PowerShell), RDP, Updates.
 // ---------------------------------------------------------------------------
@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'chat_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
@@ -140,6 +141,16 @@ class _DevicesPageState extends State<DevicesPage> {
               LogsPage.openForHost(context, host);
             },
           ),
+          if (s.hasCapability('ai-chat'))
+            ListTile(
+              leading: const Icon(Icons.psychology_alt_outlined),
+              title: const Text('Was ist los? (Analyse-Chat)'),
+              subtitle: const Text('Prüft Logs, Alarme und Checks dieses Geräts'),
+              onTap: () {
+                Navigator.pop(ctx);
+                ChatPage.open(context, host: host);
+              },
+            ),
           if (remote) ...[
             ListTile(
               leading: const Icon(Icons.terminal_rounded),
