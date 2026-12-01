@@ -17,6 +17,7 @@ import 'chat_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
+import 'rdp_page.dart';
 
 class DevicesPage extends StatefulWidget {
   const DevicesPage({super.key});

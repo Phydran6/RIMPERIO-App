@@ -244,6 +244,24 @@ auch die [Datenschutzerklärung](DATENSCHUTZ.md).
 | **Finanzfunktionen** | Keine |
 | **Gesundheit** | Keine |
 
+### Vordergrunddienst (RDP-Tunnel)
+
+Die App deklariert einen Vordergrunddienst der Art **`specialUse`**
+(`FOREGROUND_SERVICE_SPECIAL_USE`, ab Android 14 Pflicht). In der Play Console
+unter *App-Inhalte → Berechtigungen für Dienste im Vordergrund* angeben:
+
+> **Sonstiges / spezielle Verwendung:** Wenn der Nutzer „Remotedesktop (RDP)“ für einen
+> verwalteten Windows-Rechner öffnet, startet die App einen lokalen Port (nur 127.0.0.1)
+> und leitet die Verbindung der Remote-Desktop-App von Microsoft verschlüsselt über den
+> selbst gehosteten RIMPERIO-Server zum Rechner weiter. Während die Remote-Desktop-App
+> im Vordergrund ist, muss RIMPERIO im Hintergrund weiterlaufen, sonst bricht die
+> Verbindung ab. Der Dienst läuft nur, solange der Nutzer den Tunnel offen hat, und
+> zeigt eine Benachrichtigung; er endet von Hand, beim Abmelden oder nach 15 Minuten
+> ohne Verbindung.
+
+Video für die Prüfung (falls verlangt): Gerät → Windows-Rechner → Remotedesktop (RDP)
+→ RDP-App öffnen → Desktop in der Windows App.
+
 ### Anmeldedaten für die Prüfer
 
 Die Prüfer brauchen einen **von außen erreichbaren Server** und ein Konto

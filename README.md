@@ -42,7 +42,17 @@ Unter **Mehr** liegen die Bereiche:
 | **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
 
 **Geräte** → Rechner mit Agent: **Shell** (Linux als Dienstkonto `rimperio`), **PowerShell**
-(Windows), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.
+(Windows), **RDP** mit der RDP-App des Handys und „RDP einschalten“.
+
+**RDP mit der Microsoft „Windows App“ – ohne VPN** (Android, ab Server 0.8.0): Die App öffnet
+auf dem Handy `127.0.0.1:13389` und reicht jede Verbindung verschlüsselt durch den Agent-Tunnel
+an `127.0.0.1:3389` des Rechners weiter – kein VPN, kein offener Port am Rechner. „Remotedesktop
+(RDP)“ antippen → **RDP-App öffnen**; die Windows App verbindet sich mit `127.0.0.1:13389`, Benutzer
+und Kennwort fragt sie selbst (RIMPERIO sieht sie nie). Die Zertifikatswarnung „passt nicht zu
+127.0.0.1“ ist dabei erwartet. Solange der Tunnel offen ist, hält ein Vordergrunddienst die App
+wach (Benachrichtigung „RDP-Tunnel“); er endet mit „Tunnel beenden“, beim Abmelden oder nach
+15 min ohne Verbindung. Unter iOS (die App wird im Hintergrund angehalten) und mit älteren
+Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
 
 | | |
 |---|---|
@@ -51,7 +61,7 @@ Unter **Mehr** liegen die Bereiche:
 | **Verbindung** | immer zuerst HTTPS; `http://` nur nach Warnung, danach dauerhaft rot markiert |
 | **Benachrichtigungen** | Berechtigung wird nach der Anmeldung erfragt; Abfrage im Vordergrund jede Minute, im Hintergrund (Android) etwa alle 15 min – mit eigenem Geräteschlüssel, der nicht nach 24 h abläuft. Gemeldet wird alles, was der Server unter *Meldungen → 📱* auswählt (Freigaben, Fehlschläge, Rechner offline, Checks, volle Platte, kritische Logzeilen …). *Mehr → Benachrichtigung testen* prüft Anzeige und Abfrage beim Server |
 | **Gespeichert (verschlüsselt)** | Server-Adresse, Sitzungs-Token; das Passwort nur bei eingeschalteter Biometrie |
-| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `package_info_plus` (App-Update) |
+| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `dart:io`-Sockets (RDP-Tunnel), `package_info_plus` (App-Update) |
 
 > **QR-Code zeigt `http://`?** Dann ist am Server keine `SITE_URL` gesetzt. Die App
 > probiert trotzdem zuerst HTTPS. Dauerhaft beheben: `SITE_URL=https://…` am Server setzen.
@@ -178,11 +188,13 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`lib/core/biometrics.dart`](lib/core/biometrics.dart) | Fingerabdruck / Face ID |
 | [`lib/core/notifications.dart`](lib/core/notifications.dart) | Berechtigung, Abfrage, System-Benachrichtigungen |
 | [`lib/core/storage.dart`](lib/core/storage.dart) | verschlüsselte Ablage |
+| [`lib/core/rdp_tunnel.dart`](lib/core/rdp_tunnel.dart) | RDP-Tunnel: lokaler Port für die RDP-App ⇄ WebSocket durch den Agent-Tunnel |
 | [`lib/core/app_update.dart`](lib/core/app_update.dart) | App-Update: GitHub fragen, Versionen vergleichen, tägliche Prüfung, Download und Übergabe an Android |
 | [`lib/screens/`](lib/screens/) | Einrichtung, QR-Scan, Anmeldung, Sperre, Übersicht, Logs (Bereich, Ansehen/Suchen), Geräte, Meldungen, Updates, DB-Updates, Proxmox, Server, Konsole/RDP, SNMP, Mehr |
 | [`lib/ui/`](lib/ui/) | Farben, gemeinsame Bausteine |
 | [`scripts/setup_platforms.sh`](scripts/setup_platforms.sh) | erzeugt und konfiguriert `android/` und `ios/` |
-| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Prüfsumme und Installation des App-Updates |
+| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Prüfsumme und Installation des App-Updates, RDP-App starten |
+| [`scripts/android/TunnelService.kt`](scripts/android/TunnelService.kt) | Vordergrunddienst, der die App wach hält, solange der RDP-Tunnel offen ist |
 | [`scripts/self_update_permission.sh`](scripts/self_update_permission.sh) | Selbst-Update-Berechtigung an (APK) / aus (Play-Store-AAB) |
 | [`scripts/create_upload_key.sh`](scripts/create_upload_key.sh) | Upload-Schlüssel + `key.properties` für den Play Store |
 | [`scripts/store/`](scripts/store/) | erzeugt die Store-Grafiken, macht persönliche Daten in Screenshots unkenntlich |
@@ -192,6 +204,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`test/widget_test.dart`](test/widget_test.dart) | Tests: Adressen, QR-Code, Token-Ablauf, Einrichtung |
 | [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf) |
 | [`test/pages_test.dart`](test/pages_test.dart) | Tests gegen einen simulierten Server: Logs ansehen/suchen, Log-Bereich, Installieren, DB-Updates |
+| [`test/rdp_tunnel_test.dart`](test/rdp_tunnel_test.dart) | Tests RDP-Tunnel mit echten Sockets: beide Richtungen, eine Sitzung je Verbindung, Fehler, Leerlauf, nur 127.0.0.1 |
 | [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, tägliche Prüfung, Seite |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Analyse, Tests, AAB (ohne Selbst-Update), APK (mit), iOS-Build; Version automatisch, Release bei App-Änderung auf `main` |
 
