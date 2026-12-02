@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.11.30.22.00.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -171,12 +171,16 @@ class Api {
     return _decode(res);
   }
 
-  Future<Map<String, dynamic>> postJson(String path, Object body) async {
-    final res = await _send(() => _http.post(
-          server.resolve(path),
-          headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        ));
+  /// [timeout]: länger als die üblichen 20 s – etwa für den Analyse-Chat,
+  /// bei dem der Server erst sammelt und dann auf die KI wartet.
+  Future<Map<String, dynamic>> postJson(String path, Object body, {Duration? timeout}) async {
+    final res = await _send(
+        () => _http.post(
+              server.resolve(path),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            ),
+        timeout: timeout);
     final data = _decode(res);
     return data is Map<String, dynamic> ? data : {'result': data};
   }
@@ -211,6 +215,30 @@ class Api {
     return _decode(res) as Map<String, dynamic>;
   }
 
+  /// Eine Anfrage zum Prüfen abschicken und die Antwort roh zurückgeben —
+  /// wirft nicht bei 4xx/5xx und meldet bei 401 nicht ab (Dienste-Status:
+  /// man will gerade sehen, was der Server antwortet).
+  Future<ProbeResult> probe(String path, {bool withAuth = true}) async {
+    final watch = Stopwatch()..start();
+    try {
+      final res = await _send(
+        () => _http.get(server.resolve(path),
+            headers: withAuth ? _headers : const {'Accept': 'application/json'}),
+        auth: false,
+      );
+      watch.stop();
+      var body = utf8.decode(res.bodyBytes, allowMalformed: true);
+      try {
+        body = const JsonEncoder.withIndent('  ').convert(jsonDecode(body));
+      } catch (_) {}
+      if (body.length > 8000) body = '${body.substring(0, 8000)}\n…';
+      return ProbeResult(res.statusCode, watch.elapsedMilliseconds, body);
+    } on ApiException catch (e) {
+      watch.stop();
+      return ProbeResult(0, watch.elapsedMilliseconds, '', error: e.message);
+    }
+  }
+
   /// Kurzlebiges Ticket (60 s) für WebSocket-Verbindungen (Konsole).
   Future<String> ticket(String purpose) async {
     final d = await postJson('/api/auth/ticket', {'purpose': purpose});
@@ -219,10 +247,11 @@ class Api {
 
   // ---- Intern -------------------------------------------------------------
 
-  Future<http.Response> _send(Future<http.Response> Function() call, {bool auth = true}) async {
+  Future<http.Response> _send(Future<http.Response> Function() call,
+      {bool auth = true, Duration? timeout}) async {
     http.Response res;
     try {
-      res = await call().timeout(_timeout);
+      res = await call().timeout(timeout ?? _timeout);
     } on TimeoutException {
       throw ApiException('Zeitüberschreitung — ${server.host} antwortet nicht.');
     } on HandshakeException {
@@ -281,4 +310,14 @@ class Api {
       };
 
   void close() => _http.close();
+}
+
+/// Ergebnis von [Api.probe]: Statuscode (0 = keine Antwort), Dauer, Rumpf.
+class ProbeResult {
+  final int status;
+  final int ms;
+  final String body;
+  final String? error;
+  const ProbeResult(this.status, this.ms, this.body, {this.error});
+  bool get ok => status >= 200 && status < 300;
 }

@@ -2,10 +2,10 @@
 // Datei:        lib/screens/dashboard_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.25.22.00.00
+// Version:      2026.11.30.22.00.00
 //
-// Beschreibung: Startbildschirm — Logs heute, Probleme, Geräte, offene
-//               Freigaben und die Verteilung nach Schweregrad.
+// Beschreibung: Startbildschirm — „Was ist los?“ (Analyse-Chat), Logs heute,
+//               Probleme, Geräte, offene Freigaben und die Verteilung nach Schweregrad.
 //               Quellen: /api/app/summary, /api/app/patching/summary.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'chat_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
 
@@ -25,6 +26,7 @@ class DashboardPage extends StatelessWidget {
     final s = context.session;
     final caps = (s.bootstrap?['server']?['capabilities'] as List?)?.cast<String>() ?? const [];
     final hasPatches = caps.contains('patch-approvals');
+    final hasChat = caps.contains('ai-chat');
 
     return AsyncView<(Map<String, dynamic>, Map<String, dynamic>?)>(
       load: () async {
@@ -64,6 +66,13 @@ class DashboardPage extends StatelessWidget {
                 ),
               ],
             ),
+            if (hasChat)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: _AskCard(problems: problems, offline: offline),
+                ),
+              ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverGrid.count(
@@ -159,6 +168,45 @@ class DashboardPage extends StatelessWidget {
           ]),
         );
       },
+    );
+  }
+}
+
+/// Einstieg in den Analyse-Chat – sieht aus wie ein Suchfeld.
+class _AskCard extends StatelessWidget {
+  final int problems;
+  final int offline;
+  const _AskCard({required this.problems, required this.offline});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final hint = [
+      if (problems > 0) '${fmtInt(problems)} Probleme heute',
+      if (offline > 0) '$offline offline',
+    ].join(' · ');
+    return Material(
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(28),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(28),
+        onTap: () => ChatPage.open(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          child: Row(children: [
+            Icon(Icons.psychology_alt_rounded, color: cs.primary),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Was ist los?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                Text(hint.isEmpty ? 'Fragen – RIMPERIO prüft Logs, Alarme und Checks' : '$hint – frag, was dahintersteckt',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
+              ]),
+            ),
+            Icon(Icons.arrow_forward_rounded, color: cs.onSurfaceVariant),
+          ]),
+        ),
+      ),
     );
   }
 }

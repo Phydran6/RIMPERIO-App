@@ -125,6 +125,7 @@ Die tägliche Prüfung lässt sich unter *Mehr → App-Update* abschalten. Aus d
 | **Benachrichtigungen** | Meldungen deines Servers als System-Benachrichtigung anzeigen. Abschaltbar |
 | **Nach dem Neustart starten** | Damit die Hintergrund-Abfrage der Meldungen (Android) nach einem Neustart weiterläuft |
 | **Andere Apps öffnen (RDP)** | Nur, um eine installierte RDP-App für die Verbindung zu einem Windows-Rechner zu starten |
+| **Vordergrunddienst** (Android) | Nur solange du einen RDP-Tunnel geöffnet hast: hält die App wach, damit die RDP-App über `127.0.0.1` durch deinen RIMPERIO-Server zum Rechner kommt. Sichtbar als Benachrichtigung „RDP-Tunnel“. Der Port ist nur auf dem Handy selbst erreichbar; Benutzer und Kennwort der RDP-Verbindung gibst du in der RDP-App ein, die App sieht sie nicht |
 | **Apps installieren** (nur die APK aus dem GitHub-Release, nicht die Play-Store-Ausgabe) | Nur, um auf deinen Knopfdruck das Update der App selbst einzuspielen. Android fragt dafür einmal nach der Freigabe und vor jedem Update noch einmal |
 
 ---

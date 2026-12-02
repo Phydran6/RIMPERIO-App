@@ -13,8 +13,9 @@
 //                 * PveConsolePage: echte Konsole über Proxmox (termproxy) —
 //                   Shell des Knotens, Konsole eines LXC-Containers, serielle
 //                   Konsole einer VM. WebSocket mit Ticket (60 s gültig).
-//                 * openRdp: RDP-Verbindung zu einem Windows-Rechner über die
-//                   RDP-App des Handys (Windows App / Remote Desktop).
+//                 * enableRdp: RDP auf dem Rechner einschalten. Die
+//                   Verbindung selbst: rdp_page.dart (durch den Agent-Tunnel
+//                   oder direkt).
 // ---------------------------------------------------------------------------
 import 'dart:async';
 import 'dart:convert';
@@ -22,7 +23,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -239,67 +239,8 @@ class _AgentConsolePageState extends State<AgentConsolePage> {
 }
 
 // ===========================================================================
-// RDP
+// RDP: openRdp/openRdpDirect stehen in rdp_page.dart
 // ===========================================================================
-Future<void> openRdp(BuildContext context, String uid, String host) async {
-  final s = context.session;
-  final user = await showDialog<String>(
-    context: context,
-    builder: (ctx) {
-      final ctrl = TextEditingController();
-      return AlertDialog(
-        title: Text('RDP zu $host'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Öffnet die RDP-App des Handys (z. B. „Windows App“ / „Remote Desktop“). '
-              'Das Handy muss den Rechner erreichen – im gleichen Netz oder per VPN.'),
-          const SizedBox(height: 12),
-          TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'Benutzer (optional)', isDense: true)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
-          FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-              child: const Text('Verbinden')),
-        ],
-      );
-    },
-  );
-  if (user == null || !context.mounted) return;
-  try {
-    final d = await s.api!.getJson('/api/app/remote/$uid/rdp', {'username': user});
-    final uri = Uri.tryParse((d['uri'] as String?) ?? '');
-    var ok = false;
-    // Nur rdp:// an andere Apps weiterreichen - eine vom Server gelieferte
-    // Adresse mit anderem Schema (intent:, file:, http:) wird nicht geöffnet.
-    if (uri != null && (uri.scheme == 'rdp' || uri.scheme == 'ms-rd')) {
-      try {
-        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } catch (_) {}
-    }
-    if (!ok && context.mounted) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Keine RDP-App gefunden'),
-          content: SelectableText('Bitte eine RDP-App installieren (Windows App / Microsoft Remote Desktop) '
-              'und verbinden mit:\n\n${d['address']}:${d['port']}'),
-          actions: [
-            TextButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: '${d['address']}'));
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Adresse kopieren')),
-          ],
-        ),
-      );
-    }
-  } catch (e) {
-    if (context.mounted) showError(context, e);
-  }
-}
-
 Future<void> enableRdp(BuildContext context, String uid, String host) async {
   final ok = await confirmDialog(context, 'RDP auf $host einschalten?',
       'Schaltet Remotedesktop mit Netzwerkebenen-Authentifizierung ein und öffnet die Windows-Firewall dafür.',

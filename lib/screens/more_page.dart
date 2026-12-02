@@ -2,10 +2,11 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.26.22.00.00
+// Version:      2026.11.30.22.00.00
 //
-// Beschreibung: Weitere Bereiche und Einstellungen — Logs (eigener Bereich),
+// Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, Backup, RIMPERIO-Server, SNMP,
+//               Dienste-Status,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
 // ---------------------------------------------------------------------------
@@ -19,6 +20,7 @@ import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
+import 'chat_page.dart';
 import 'db_updates_page.dart';
 import 'log_hub_page.dart';
 import 'nas_page.dart';
@@ -26,6 +28,7 @@ import 'patches_page.dart';
 import 'pve_page.dart';
 import 'server_page.dart';
 import 'snmp_page.dart';
+import 'status_page.dart';
 import 'systems_page.dart';
 
 class MorePage extends StatefulWidget {
@@ -217,6 +220,11 @@ class _MorePageState extends State<MorePage> {
           ),
         ],
         const SectionHeader('Bereiche'),
+        _area(caps, 'ai-chat',
+            icon: Icons.psychology_alt_rounded,
+            title: 'Analyse-Chat',
+            subtitle: '„Was ist los?“ – prüft Logs, Alarme und Checks selbst',
+            onTap: () => ChatPage.open(context)),
         ListTile(
           leading: const Icon(Icons.receipt_long_rounded),
           title: const Text('Logs'),
@@ -262,6 +270,12 @@ class _MorePageState extends State<MorePage> {
               onTap: () => ServerPage.open(context)),
         _area(caps, 'snmp-status',
             icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
+        if (s.isProvider)
+          _area(caps, 'service-status',
+              icon: Icons.monitor_heart_outlined,
+              title: 'Dienste-Status',
+              subtitle: 'Sind alle Teile des RIMPERIO-Servers online? Mit Endpunkten zum Prüfen',
+              onTap: () => StatusPage.open(context)),
         const SectionHeader('Sicherheit'),
         SwitchListTile(
           secondary: const Icon(Icons.fingerprint_rounded),
