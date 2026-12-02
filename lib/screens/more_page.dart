@@ -2,10 +2,10 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.22.00.00
+// Version:      2026.12.02.10.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, Logs (eigener Bereich),
-//               Updates, Proxmox, DB-Updates, NAS, Backup, RIMPERIO-Server, SNMP,
+//               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
 //               Dienste-Status,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
@@ -22,6 +22,7 @@ import 'app_update_page.dart';
 import 'backups_page.dart';
 import 'chat_page.dart';
 import 'db_updates_page.dart';
+import 'fritzbox_page.dart';
 import 'log_hub_page.dart';
 import 'nas_page.dart';
 import 'patches_page.dart';
@@ -257,6 +258,11 @@ class _MorePageState extends State<MorePage> {
             title: 'NAS',
             subtitle: 'Synology & Co.: Zustand, Platten, DSM- und Paket-Updates',
             onTap: () => NasPage.open(context)),
+        _area(caps, 'fritzbox',
+            icon: Icons.router_rounded,
+            title: 'FRITZ!Box',
+            subtitle: 'Über den Agent im selben Netz: Internet, WLAN, Heimnetz, Neustart, Update',
+            onTap: () => FritzBoxPage.open(context)),
         _area(caps, 'backup-jobs',
             icon: Icons.backup_outlined,
             title: 'Backup',
