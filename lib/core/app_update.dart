@@ -474,6 +474,11 @@ class AppUpdate {
         throw const AppUpdateException('Diese App-Ausgabe kann sich nicht selbst aktualisieren.');
       }
       if (r.apkUrl == null) throw const AppUpdateException('Im Release liegt keine APK.');
+      // Nur über HTTPS laden - nie im Klartext, auch wenn die Release-Antwort
+      // (oder ein zwischengespeicherter Stand) etwas anderes nennt.
+      if (Uri.tryParse(r.apkUrl!)?.scheme != 'https') {
+        throw const AppUpdateException('Die Download-Adresse der APK ist nicht sicher (kein https).');
+      }
       final file = File('${si.cacheDir}/$_apkFile');
       status.value = InstallStatus(InstallState.downloading, progress: 0, total: r.apkSize ?? 0);
       final resp = await client

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/devices_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.01.20.00.00
+// Version:      2026.11.30.23.30.00
 //
 // Beschreibung: Geräte mit Online-Zustand (/api/app/devices). Antippen zeigt,
 //               was mit dem Gerät geht: Logs, Analyse-Chat, und bei Rechnern mit
@@ -18,6 +18,7 @@ import 'chat_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
+import 'rdp_page.dart';
 
 class DevicesPage extends StatefulWidget {
   const DevicesPage({super.key});
