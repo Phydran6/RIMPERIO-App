@@ -2,7 +2,7 @@
 // Datei:        lib/screens/status_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.6.1
 //
 // Beschreibung: Dienste-Status — sind alle Teile des RIMPERIO-Servers online?
 //               Ampel je Dienst (API, Datenbank, Log-Eingang, Hintergrund-
@@ -408,7 +408,12 @@ class _WebHint extends StatelessWidget {
         title: const Text('Alle Prüfschritte in der Weboberfläche'),
         subtitle: const Text('curl- und Shell-Befehle je Dienst, Endpunkte und API-Referenz'),
         onTap: () async {
-          final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+          // site_url kommt vom Server: nur http(s) an den Browser geben, kein
+          // intent:, file: oder javascript:.
+          final uri = Uri.tryParse(url);
+          final ok = uri != null &&
+              (uri.scheme == 'https' || uri.scheme == 'http') &&
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
           if (!ok && context.mounted) showInfo(context, 'Konnte $url nicht öffnen');
         },
       ),
