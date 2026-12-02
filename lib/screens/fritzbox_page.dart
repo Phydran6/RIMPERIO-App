@@ -8,7 +8,7 @@
 //               Zustand, Internet, WLAN, Geräte im Heimnetz, FRITZ!OS-Update.
 //               Neustart (Wort NEUSTART), Update (Wort UPDATE) und
 //               Wake-on-LAN für Administratoren. Quelle: /api/fritzbox
-//               (ab Server 0.10.0, Fähigkeit „fritzbox“). Einrichten geht in
+//               (ab Server 0.11.0, Fähigkeit „fritzbox“). Einrichten geht in
 //               der Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';

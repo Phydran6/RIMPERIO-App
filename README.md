@@ -29,15 +29,17 @@ Unter **Mehr** liegen die Bereiche:
 
 | Bereich | Was |
 |---|---|
+| **Analyse-Chat** | „Was ist los?“ fragen – auf der *Übersicht*, unter *Mehr* oder je Gerät. Der Server prüft dazu selbst Logs, Alarme, Prüfungen, offline Geräte, NAS und Meldungen und antwortet mit „Das hier könnte es sein: …“; die belegten Logzeilen lassen sich antippen. Zeitraum automatisch oder 1 h bis 7 Tage. Die KI ist die am Server eingestellte (*KI-Auswertung*). Braucht Server 0.10.0 (auch per Telegram und n8n nutzbar) |
 | **Logs** | eigener Bereich: *Ansehen* (nur Warnung, Fehler, Kritisch – ohne Info/Hinweis), *Suchen* (alle Stufen inkl. Info/Hinweis, Text, Gerät, Zeitraum), *Themenbereiche*, *Rauschen & Sperren*, *Sperrregeln*, *Aufbewahrung*. Jede Zeile im Klartext mit Hinweis, „Diese Meldung sperren“, „KI erklärt“. Die Kacheln der Übersicht führen weiter direkt in die Logs |
 | **Updates & Freigaben** | Freigeben/ablehnen (KI-Einschätzung), je Update **Stufe** (Normal / Wichtig / Kritisch) und **Dringlichkeit** (sofort / zeitnah / irgendwann) – Sofortiges und Kritisches steht oben, der Startbildschirm färbt sich rot, wenn etwas sofort freigegeben werden muss. **Installieren**: alle offenen Updates je Rechner und Container, freigegebene sofort einspielen (ein Lauf mit Snapshot, Prüfung, Rückweg), Läufe mit Verlauf, Zurückrollen |
 | **Systemliste** | Ab Server 0.9.0: was der Agent je Rechner erkannt hat (Dienste, Container, Proxmox-Gäste) – Häkchen setzen und **einmal bestätigen**; erst dann bekommt der Rechner Updates. Vor dem Löschen der Sicherung eines Patch-Laufs prüft der Server jedes bestätigte System. Auch direkt aus der Meldung „… System(e) erkannt – bitte bestätigen“ und über das Symbol oben in *Updates & Freigaben* |
 | **DB-Updates** | Datenbank-Container mit Sicherung und Probelauf prüfen, Bericht lesen, freigeben |
 | **Proxmox** | Updates der Knoten installieren, Neustart, **„Alle Knoten patchen“** (rollierend, Knoten für Knoten mit Neustart nie/bei Kernel/immer) und **Zeitplan im Wartungsfenster** samt Verlauf, Shell auf dem Knoten, Konsole von Containern/VMs, Agent per `pct exec` in Container |
-| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.8.2). Einrichten (Netzwerksuche → Login mit TOTP) in der Weboberfläche |
-| **FRITZ!Box** | Ab Server 0.10.0: FRITZ!Boxen, die der Server **über einen RIMPERIO-Agent im selben Netz als Sonde** anspricht (Windows- oder Linux-Rechner dort genügt, kein offener Port, kein MyFRITZ!): Zustand, Internetverbindung (externe IP, Leitung, Datenmenge), WLAN-Funknetze, Geräte im Heimnetz mit **Wake-on-LAN**, FRITZ!OS-Update. **Neustart** (Wort `NEUSTART`) und **Update einspielen** (Wort `UPDATE`) für Administratoren. Einrichten in der Weboberfläche |
+| **NAS** | Synology (DSM) & Co. über HTTPS: Zustand, Volumes, Platten (S.M.A.R.T., Temperatur), Probleme, Hyper Backup; **DSM-Update** (mit Wort `UPDATE`, das NAS startet neu) und **Paket-Updates** anstoßen, Vorgänge mit Protokoll. NAS an einem anderen Standort zeigen den Weg über den Agent dort (ab Server 0.5.0). **Shell auf dem NAS**, wenn der RIMPERIO-Agent dort als Paket läuft und das NAS darüber angebunden ist (Paketbenutzer, ohne root; live wie bei Rechnern, ab Server 0.8.2). **Container** (Synology Container Manager) bzw. **Apps** (TrueNAS): Zustand, **Neu starten / Anhalten / Starten**, neue Images einspielen (einzeln, Auswahl oder alle), Compose-Projekte starten/anhalten (ab Server 0.10.0). Einrichten (Netzwerksuche → Login mit TOTP) und Compose bearbeiten in der Weboberfläche |
+| **FRITZ!Box** | Ab Server 0.11.0: FRITZ!Boxen, die der Server **über einen RIMPERIO-Agent im selben Netz als Sonde** anspricht (Windows- oder Linux-Rechner dort genügt, kein offener Port, kein MyFRITZ!): Zustand, Internetverbindung (externe IP, Leitung, Datenmenge), WLAN-Funknetze, Geräte im Heimnetz mit **Wake-on-LAN**, FRITZ!OS-Update. **Neustart** (Wort `NEUSTART`) und **Update einspielen** (Wort `UPDATE`) für Administratoren. Einrichten in der Weboberfläche |
 | **Backup** | Aufträge mit Ort, Zeitplan, letztem Lauf und „überfällig“; **Jetzt sichern**; Verlauf mit Ort, Größe, Protokoll und **Prüfen** (Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln) |
 | **RIMPERIO-Server** | Version, Update starten, Protokoll mitlesen, **Autopilot**: Stand und kritische Updates mit einem Tipp freigeben – auch direkt aus der Meldung (nur Betreiber-Admins) |
+| **Dienste-Status** | Sind alle Teile des RIMPERIO-Servers online? Ampel je Dienst (API, Datenbank, Log-Eingang, Hintergrundaufgaben, Caddy, Weboberfläche, Syslog, guacd, Agents) mit Antwortzeit und Befund, alle 30 s neu. Je Dienst die Endpunkte mit **Prüfen** (zeigt Statuscode, Dauer und Antwort – auch 503), die Adressen für externe Monitore zum Kopieren und der Sprung zu allen Prüfschritten in der Weboberfläche (ab Server 0.10.0, nur Betreiber) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
 | **SNMP** | Geräte und Probleme |
 | **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
@@ -46,7 +48,17 @@ Unter **Mehr** liegen die Bereiche:
 verschlüsselten Tunnel des Agents wie in der Weboberfläche (Linux als Dienstkonto `rimperio`,
 Windows PowerShell als SYSTEM; echtes Terminal mit Farben, `top`, `vim`, Passwortabfragen, Tastenleiste
 für Tab, Strg+C/D/L, Esc und Pfeile; ab Server 0.8.2, ältere Server und Agents ohne Tunnel bekommen die
-Einzelbefehle), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten“.
+Einzelbefehle), **RDP** mit der RDP-App des Handys und „RDP einschalten“.
+
+**RDP mit der Microsoft „Windows App“ – ohne VPN** (Android, ab Server 0.10.0): Die App öffnet
+auf dem Handy `127.0.0.1:13389` und reicht jede Verbindung verschlüsselt durch den Agent-Tunnel
+an `127.0.0.1:3389` des Rechners weiter – kein VPN, kein offener Port am Rechner. „Remotedesktop
+(RDP)“ antippen → **RDP-App öffnen**; die Windows App verbindet sich mit `127.0.0.1:13389`, Benutzer
+und Kennwort fragt sie selbst (RIMPERIO sieht sie nie). Die Zertifikatswarnung „passt nicht zu
+127.0.0.1“ ist dabei erwartet. Solange der Tunnel offen ist, hält ein Vordergrunddienst die App
+wach (Benachrichtigung „RDP-Tunnel“); er endet mit „Tunnel beenden“, beim Abmelden oder nach
+15 min ohne Verbindung. Unter iOS (die App wird im Hintergrund angehalten) und mit älteren
+Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
 
 | | |
 |---|---|
@@ -55,7 +67,7 @@ Einzelbefehle), **RDP** (öffnet die RDP-App des Handys) und „RDP einschalten�
 | **Verbindung** | immer zuerst HTTPS; `http://` nur nach Warnung, danach dauerhaft rot markiert |
 | **Benachrichtigungen** | Berechtigung wird nach der Anmeldung erfragt; Abfrage im Vordergrund jede Minute, im Hintergrund (Android) etwa alle 15 min – mit eigenem Geräteschlüssel, der nicht nach 24 h abläuft. Gemeldet wird alles, was der Server unter *Meldungen → 📱* auswählt (Freigaben, Fehlschläge, Rechner offline, Checks, volle Platte, kritische Logzeilen …). *Mehr → Benachrichtigung testen* prüft Anzeige und Abfrage beim Server |
 | **Gespeichert (verschlüsselt)** | Server-Adresse, Sitzungs-Token; das Passwort nur bei eingeschalteter Biometrie |
-| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `package_info_plus` (App-Update), `xterm` (Live-Shell) |
+| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `dart:io`-Sockets (RDP-Tunnel), `package_info_plus` (App-Update), `xterm` (Live-Shell) |
 
 > **QR-Code zeigt `http://`?** Dann ist am Server keine `SITE_URL` gesetzt. Die App
 > probiert trotzdem zuerst HTTPS. Dauerhaft beheben: `SITE_URL=https://…` am Server setzen.
@@ -182,11 +194,13 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`lib/core/biometrics.dart`](lib/core/biometrics.dart) | Fingerabdruck / Face ID |
 | [`lib/core/notifications.dart`](lib/core/notifications.dart) | Berechtigung, Abfrage, System-Benachrichtigungen |
 | [`lib/core/storage.dart`](lib/core/storage.dart) | verschlüsselte Ablage |
+| [`lib/core/rdp_tunnel.dart`](lib/core/rdp_tunnel.dart) | RDP-Tunnel: lokaler Port für die RDP-App ⇄ WebSocket durch den Agent-Tunnel |
 | [`lib/core/app_update.dart`](lib/core/app_update.dart) | App-Update: GitHub fragen, Versionen vergleichen, tägliche Prüfung, Download und Übergabe an Android |
 | [`lib/screens/`](lib/screens/) | Einrichtung, QR-Scan, Anmeldung, Sperre, Übersicht, Logs (Bereich, Ansehen/Suchen), Geräte, Meldungen, Updates, DB-Updates, Proxmox, Server, Live-Shell (`agent_shell_page.dart`), Konsole/RDP, SNMP, Mehr |
 | [`lib/ui/`](lib/ui/) | Farben, gemeinsame Bausteine |
 | [`scripts/setup_platforms.sh`](scripts/setup_platforms.sh) | erzeugt und konfiguriert `android/` und `ios/` |
-| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Prüfsumme und Installation des App-Updates |
+| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Prüfsumme und Installation des App-Updates, RDP-App starten |
+| [`scripts/android/TunnelService.kt`](scripts/android/TunnelService.kt) | Vordergrunddienst, der die App wach hält, solange der RDP-Tunnel offen ist |
 | [`scripts/self_update_permission.sh`](scripts/self_update_permission.sh) | Selbst-Update-Berechtigung an (APK) / aus (Play-Store-AAB) |
 | [`scripts/create_upload_key.sh`](scripts/create_upload_key.sh) | Upload-Schlüssel + `key.properties` für den Play Store |
 | [`scripts/store/`](scripts/store/) | erzeugt die Store-Grafiken, macht persönliche Daten in Screenshots unkenntlich |
@@ -196,6 +210,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`test/widget_test.dart`](test/widget_test.dart) | Tests: Adressen, QR-Code, Token-Ablauf, Einrichtung |
 | [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf) |
 | [`test/pages_test.dart`](test/pages_test.dart) | Tests gegen einen simulierten Server: Logs ansehen/suchen, Log-Bereich, Installieren, DB-Updates |
+| [`test/rdp_tunnel_test.dart`](test/rdp_tunnel_test.dart) | Tests RDP-Tunnel mit echten Sockets: beide Richtungen, eine Sitzung je Verbindung, Fehler, Leerlauf, nur 127.0.0.1 |
 | [`test/agent_shell_test.dart`](test/agent_shell_test.dart) | Tests Live-Shell: Sitzung anlegen, Fehler mit Ausweg, Einzelbefehle bei älteren Servern |
 | [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, tägliche Prüfung, Seite |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Analyse, Tests, AAB (ohne Selbst-Update), APK (mit), iOS-Build; Version automatisch, Release bei App-Änderung auf `main` |
