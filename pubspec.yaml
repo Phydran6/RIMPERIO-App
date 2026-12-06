@@ -10,11 +10,11 @@ description: "RIMPERIO — Remote Monitoring & Management vom Handy."
 publish_to: "none"
 # Semantic Versioning: MAJOR.MINOR.PATCH (+Code nur für lokale Builds).
 # Die CI zählt PATCH selbst hoch; MINOR/MAJOR hier anheben.
-version: 0.7.0+1
+version: 0.8.0+1
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
-  flutter: ">=3.22.0"
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:
@@ -30,7 +30,7 @@ dependencies:
   url_launcher: ^6.3.1
   package_info_plus: ^9.0.1
   # Microsoft-365-Anmeldung im System-Browser (Custom Tab / ASWebAuthenticationSession)
-  flutter_web_auth_2: ^5.1.0
+  flutter_web_auth_2: ^6.1.0
   crypto: ^3.0.6
   xterm: ^4.0.0
 
@@ -43,9 +43,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    # Nur das kleine Logo für die Einrichtungsseite — die großen Icon-Vorlagen
-    # landen über flutter_launcher_icons in android/ und ios/, nicht im Bundle.
-    - assets/icon/rimperio_logo.png
+    # Nur das kleine Logo für die Einrichtungsseite (WebP, 35 KB statt 450 KB
+    # als PNG) — die großen Icon-Vorlagen und rimperio_logo.png (README,
+    # Store-Grafiken) landen nicht im Bundle.
+    - assets/icon/rimperio_logo.webp
 
 # App-Symbol für Android und iOS. Erzeugen mit:
 #   dart run flutter_launcher_icons

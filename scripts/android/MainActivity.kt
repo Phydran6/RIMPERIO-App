@@ -2,7 +2,7 @@
 // Datei:        scripts/android/MainActivity.kt  (Vorlage)
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: MainActivity der Android-App. scripts/setup_platforms.sh
 //               kopiert diese Vorlage nach android/app/src/main/kotlin/…
@@ -11,12 +11,14 @@
 //               * FlutterFragmentActivity: local_auth zeigt den
 //                 Biometrie-Dialog als Fragment.
 //               * Kanal "de.phytech.rimperio/updater": App-Update aus dem
-//                 GitHub-Release. Die APK lädt die Dart-Seite in den Cache,
-//                 hier wird die Prüfsumme (SHA-256 aus dem Release) geprüft
-//                 und die Datei über den PackageInstaller eingespielt.
-//                 Android fragt dabei immer selbst nach („Aktualisieren?“)
-//                 und spielt nur ein, was mit demselben Schlüssel signiert
-//                 ist wie die installierte App.
+//                 GitHub-Release. Download, Prüfsumme (SHA-256 aus dem
+//                 Release) und Übergabe an den PackageInstaller macht
+//                 AppUpdater.kt – im System, also auch bei geschlossener App.
+//                 Android spielt nur ein, was mit demselben Schlüssel
+//                 signiert ist wie die installierte App.
+//               * Kanal "de.phytech.rimperio/links": Rückweg der
+//                 Microsoft-Anmeldung, wenn flutter_web_auth_2 ihn nicht mehr
+//                 angenommen hat (SsoCallbackActivity.kt).
 //
 //               * Kanal "de.phytech.rimperio/tunnel": Vordergrunddienst
 //                 für den RDP-Tunnel ein/aus (TunnelService.kt) und
@@ -30,10 +32,8 @@
 package __PACKAGE__
 
 import android.Manifest
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -41,12 +41,12 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.security.MessageDigest
 
 class MainActivity : FlutterFragmentActivity() {
     private var updater: MethodChannel? = null
     private var tunnel: MethodChannel? = null
+    private var links: MethodChannel? = null
+    private var pendingSsoLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -60,23 +60,57 @@ class MainActivity : FlutterFragmentActivity() {
                         "declared" to declaresInstallPermission(),
                         "canInstall" to canInstall(),
                         "sdk" to Build.VERSION.SDK_INT,
+                        "abis" to Build.SUPPORTED_ABIS.toList(),
+                        // Neuer Ablauf: Download/Installation ohne offene App.
+                        "background" to true,
                     )
                 )
                 "openInstallSettings" -> {
                     openInstallSettings()
                     result.success(null)
                 }
-                "install" -> {
-                    val path = call.argument<String>("path")
-                    if (path == null) {
-                        result.error("args", "Pfad fehlt", null)
+                // Download und Installation laufen im System weiter, auch wenn
+                // die App geschlossen wird (AppUpdater.kt).
+                "start" -> {
+                    val url = call.argument<String>("url")
+                    if (url == null) {
+                        result.error("args", "Adresse fehlt", null)
                     } else {
-                        install(path, call.argument<String>("sha256"), result)
+                        try {
+                            AppUpdater.start(
+                                applicationContext, url, call.argument<String>("sha256"),
+                                call.argument<String>("version"),
+                                (call.argument<Number>("size") ?: 0).toLong(),
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("start", e.message ?: e.javaClass.simpleName, null)
+                        }
                     }
+                }
+                "progress" -> result.success(AppUpdater.progress(applicationContext))
+                "cancel" -> {
+                    AppUpdater.cancel(applicationContext)
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }
         }
+        AppUpdater.listener = { st -> updater?.invokeMethod("status", st) }
+
+        val linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LINKS_CHANNEL)
+        links = linkChannel
+        linkChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                // Beim Start: kam die App über den Rückweg der Anmeldung?
+                "initial" -> {
+                    result.success(pendingSsoLink)
+                    pendingSsoLink = null
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         val tunnelChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TUNNEL_CHANNEL)
         tunnel = tunnelChannel
         tunnelChannel.setMethodCallHandler { call, result ->
@@ -120,6 +154,9 @@ class MainActivity : FlutterFragmentActivity() {
         updater = null
         tunnel?.setMethodCallHandler(null)
         tunnel = null
+        links?.setMethodCallHandler(null)
+        links = null
+        AppUpdater.listener = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -156,104 +193,46 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun sha256(file: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
+    override fun onResume() {
+        super.onResume()
+        AppUpdater.onResume(this)
     }
 
-    private fun install(path: String, expectedSha256: String?, result: MethodChannel.Result) {
-        Thread {
-            try {
-                val file = File(path)
-                if (!file.isFile) throw IllegalStateException("Download nicht gefunden")
-                if (!expectedSha256.isNullOrBlank()) {
-                    val actual = sha256(file)
-                    if (!actual.equals(expectedSha256.trim(), ignoreCase = true)) {
-                        file.delete()
-                        runOnUiThread {
-                            result.error("checksum", "Prüfsumme stimmt nicht – Download beschädigt oder verändert.", null)
-                        }
-                        return@Thread
-                    }
-                }
-                val installer = packageManager.packageInstaller
-                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                params.setAppPackageName(packageName)
-                val sessionId = installer.createSession(params)
-                installer.openSession(sessionId).use { session ->
-                    file.inputStream().use { input ->
-                        session.openWrite("rimperio.apk", 0, file.length()).use { out ->
-                            input.copyTo(out, 1 shl 16)
-                            session.fsync(out)
-                        }
-                    }
-                    // Rückmeldung kommt als neuer Intent an diese Activity
-                    // (onNewIntent) — explizit, damit es auch unter Android 14+
-                    // ein veränderbarer PendingIntent sein darf.
-                    val status = Intent(this, MainActivity::class.java)
-                        .setAction(ACTION_INSTALL_STATUS)
-                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    var flags = PendingIntent.FLAG_UPDATE_CURRENT
-                    if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
-                    val pending = PendingIntent.getActivity(this, sessionId, status, flags)
-                    session.commit(pending.intentSender)
-                }
-                runOnUiThread { result.success(true) }
-            } catch (e: Exception) {
-                runOnUiThread { result.error("install", e.message ?: e.javaClass.simpleName, null) }
-            }
-        }.start()
+    override fun onPause() {
+        if (AppUpdater.foreground?.get() === this) AppUpdater.foreground = null
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (AppUpdater.foreground?.get() === this) AppUpdater.foreground = null
+        super.onDestroy()
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Beim Start läuft der Dart-Teil noch nicht: die Adresse holt er mit
+        // "initial" ab, sobald er bereit ist.
+        if (savedInstanceState == null && intent?.action == ACTION_SSO) {
+            pendingSsoLink = intent.dataString
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
-        if (intent.action != ACTION_INSTALL_STATUS) {
-            super.onNewIntent(intent)
-            return
-        }
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        when (status) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) {
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                }
-                if (confirm != null) {
-                    try {
-                        startActivity(confirm)
-                        updater?.invokeMethod("status", mapOf("state" to "confirm"))
-                    } catch (e: Exception) {
-                        updater?.invokeMethod(
-                            "status", mapOf("state" to "failed", "status" to status, "message" to e.message)
-                        )
-                    }
-                }
-            }
-            PackageInstaller.STATUS_SUCCESS ->
-                updater?.invokeMethod("status", mapOf("state" to "done"))
-            else -> updater?.invokeMethod(
-                "status",
-                mapOf(
-                    "state" to "failed",
-                    "status" to status,
-                    "message" to intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
-                )
-            )
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Rückweg der Microsoft-Anmeldung, den flutter_web_auth_2 nicht mehr
+        // annahm – an die laufende App.
+        if (intent.action == ACTION_SSO) {
+            val url = intent.dataString ?: return
+            val ch = links
+            if (ch != null) ch.invokeMethod("sso", url) else pendingSsoLink = url
         }
     }
 
     companion object {
         private const val CHANNEL = "de.phytech.rimperio/updater"
         private const val TUNNEL_CHANNEL = "de.phytech.rimperio/tunnel"
-        private const val ACTION_INSTALL_STATUS = "de.phytech.rimperio.INSTALL_STATUS"
+        private const val LINKS_CHANNEL = "de.phytech.rimperio/links"
+        const val ACTION_SSO = "de.phytech.rimperio.SSO_CALLBACK"
     }
 }

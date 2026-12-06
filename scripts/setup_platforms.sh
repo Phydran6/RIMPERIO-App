@@ -3,16 +3,18 @@
 # Datei:        scripts/setup_platforms.sh
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.11.24.12.00.00
+# Version:      2026.12.06.12.00.00
 #
 # Beschreibung: Erzeugt die Plattform-Ordner (android/, ios/) und richtet sie
 #               für RIMPERIO ein: App-Name, Berechtigungen (Internet, Kamera
 #               für den QR-Code, Benachrichtigungen, Biometrie),
 #               MainActivity (FragmentActivity für local_auth, App-Update),
 #               Vordergrunddienst für den RDP-Tunnel (TunnelService),
-#               Selbst-Update-Berechtigung (abschaltbar), Desugaring für
-#               flutter_local_notifications, Rückweg der Microsoft-Anmeldung
-#               (de.phytech.rimperio://), App-Symbol. Läuft lokal (Linux,
+#               Selbst-Update (Berechtigung, AppUpdater mit Empfängern –
+#               abschaltbar), gleicher Versionscode für Teil-APKs je
+#               Prozessortyp, Desugaring für flutter_local_notifications,
+#               Rückweg der Microsoft-Anmeldung (SsoCallbackActivity,
+#               de.phytech.rimperio://), App-Symbol. Läuft lokal (Linux,
 #               macOS, Git Bash unter Windows) und in der CI gleich.
 #               Mehrfach ausführbar.
 #
@@ -85,17 +87,28 @@ if ! grep -q 'android:scheme="rdp"' "$MANIFEST"; then
 fi
 
 # Single Sign-on (Microsoft 365): der Server schickt nach der Anmeldung im
-# Browser zurück an de.phytech.rimperio://sso — diese Activity von
-# flutter_web_auth_2 nimmt das entgegen. Schema wie SsoLogin.callbackScheme
-# (lib/core/sso_login.dart) und APP_CALLBACK im Server (routes/sso.py).
+# Browser zurück an de.phytech.rimperio://sso. Das nimmt unsere
+# SsoCallbackActivity entgegen (scripts/android/SsoCallbackActivity.kt): sie
+# gibt die Adresse an flutter_web_auth_2 und – falls dort niemand mehr wartet –
+# an die App selbst. Schema wie SsoLogin.callbackScheme (lib/core/sso_login.dart)
+# und APP_CALLBACK im Server (routes/sso.py).
 # iOS braucht nichts: ASWebAuthenticationSession fängt das Schema selbst ab.
-if ! grep -q 'flutter_web_auth_2.CallbackActivity' "$MANIFEST"; then
+if grep -q 'flutter_web_auth_2.CallbackActivity' "$MANIFEST"; then
+  # Ältere Einrichtung: die CallbackActivity des Plugins ersetzen – zwei
+  # Activities mit demselben Schema ergäben eine Auswahl-Rückfrage.
+  echo "==> Android: CallbackActivity des Plugins durch SsoCallbackActivity ersetzen"
+  perl -0pi -e 's#\s*<activity\s+android:name="com\.linusu\.flutter_web_auth_2\.CallbackActivity".*?</activity>##s' "$MANIFEST"
+fi
+if ! grep -q 'android:name=".SsoCallbackActivity"' "$MANIFEST"; then
   echo "==> Android: Rückweg der Microsoft-Anmeldung (de.phytech.rimperio://)"
   sedi 's#</application>#    <activity\
-            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"\
+            android:name=".SsoCallbackActivity"\
             android:exported="true"\
-            android:taskAffinity="">\
-            <intent-filter android:label="flutter_web_auth_2">\
+            android:noHistory="true"\
+            android:excludeFromRecents="true"\
+            android:taskAffinity=""\
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">\
+            <intent-filter android:label="RIMPERIO">\
                 <action android:name="android.intent.action.VIEW"/>\
                 <category android:name="android.intent.category.DEFAULT"/>\
                 <category android:name="android.intent.category.BROWSABLE"/>\
@@ -118,10 +131,15 @@ if [ -n "$MAIN_ACTIVITY" ]; then
   echo "==> Android: MainActivity aus der Vorlage (Biometrie, App-Update)"
   PKG="$(sed -n 's/^package[[:space:]]*\([A-Za-z0-9_.]*\).*/\1/p' "$MAIN_ACTIVITY" | head -1)"
   sed "s/__PACKAGE__/${PKG:-de.phytech.rimperio_app}/" scripts/android/MainActivity.kt > "$MAIN_ACTIVITY"
-  # Vordergrunddienst für den RDP-Tunnel – gleiches Paket wie die MainActivity.
-  echo "==> Android: TunnelService (RDP-Tunnel im Hintergrund)"
-  sed "s/__PACKAGE__/${PKG:-de.phytech.rimperio_app}/" scripts/android/TunnelService.kt \
-    > "$(dirname "$MAIN_ACTIVITY")/TunnelService.kt"
+  # Weitere Klassen im gleichen Paket wie die MainActivity:
+  #   TunnelService       – RDP-Tunnel im Hintergrund
+  #   AppUpdater          – App-Update, das auch bei geschlossener App fertig wird
+  #   SsoCallbackActivity – Rückweg der Microsoft-Anmeldung
+  for cls in TunnelService AppUpdater SsoCallbackActivity; do
+    echo "==> Android: ${cls}"
+    sed "s/__PACKAGE__/${PKG:-de.phytech.rimperio_app}/" "scripts/android/${cls}.kt" \
+      > "$(dirname "$MAIN_ACTIVITY")/${cls}.kt"
+  done
 fi
 
 # Dienst ins Manifest (Android 14+: Art "specialUse" mit Begründung).
@@ -144,6 +162,16 @@ if [ "${RIMPERIO_SELF_UPDATE:-1}" = "0" ]; then
   bash scripts/self_update_permission.sh off
 else
   bash scripts/self_update_permission.sh on
+fi
+
+# Kleinere APKs je Prozessortyp (flutter build apk --split-per-abi, siehe
+# .github/workflows/ci.yml): ohne diesen Schalter bekäme jede Teil-APK einen
+# eigenen Versionscode (1000 × ABI + Code) – die App vergleicht aber den
+# Versionscode mit dem des Releases (lib/core/app_update.dart).
+PROPS="android/gradle.properties"
+if [ -f "$PROPS" ] && ! grep -q '^force-version-code-ignoring-abi=' "$PROPS"; then
+  echo "==> Android: gleicher Versionscode für alle Teil-APKs"
+  printf '\nforce-version-code-ignoring-abi=true\n' >> "$PROPS"
 fi
 
 # flutter_local_notifications braucht Core-Library-Desugaring.
@@ -205,6 +233,24 @@ if [ -f "$GRADLE" ] && grep -q 'keystoreProperties' "$GRADLE" \
   sedi 's/java\.util\.Properties()/Properties()/' "$GRADLE"
   { echo 'import java.util.Properties'; echo; cat "$GRADLE"; } > "$GRADLE.tmp" \
     && mv "$GRADLE.tmp" "$GRADLE"
+fi
+
+# Kleinerer Download: die nativen Bibliotheken (Flutter, App-Code, Barcode-
+# Erkennung) komprimiert in die APK statt unkomprimiert – das halbiert die
+# Datei etwa. Android entpackt sie beim Installieren einmal.
+if [ -f "$GRADLE" ] && ! grep -q 'RIMPERIO: komprimierte Bibliotheken' "$GRADLE"; then
+  echo "==> Android: native Bibliotheken komprimiert (kleinere APK)"
+  cat >> "$GRADLE" <<'EOF'
+
+// RIMPERIO: komprimierte Bibliotheken (kleinerer Download, scripts/setup_platforms.sh)
+android {
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+EOF
 fi
 
 # --- iOS -------------------------------------------------------------------

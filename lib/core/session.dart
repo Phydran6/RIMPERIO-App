@@ -2,7 +2,7 @@
 // Datei:        lib/core/session.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Zustand der App: kein Server → Einrichtung; kein gültiger
 //               Token → Anmeldung; Biometrie an → Sperrbildschirm; sonst die
@@ -10,8 +10,12 @@
 //               Biometrie an und wurde mit Passwort angemeldet, meldet die App
 //               nach dem Fingerabdruck still neu an; wurde über Single Sign-on
 //               angemeldet, wieder über Microsoft (ohne RIMPERIO-Zweitfaktor —
-//               die MFA verlangt Microsoft).
+//               die MFA verlangt Microsoft). Die Microsoft-Anmeldung wird
+//               nicht abgebrochen, nur weil die App zwischendurch wieder
+//               vorne war (z. B. nach der Authenticator-App); sie endet mit
+//               dem Rückweg oder mit „Abbrechen“.
 // ---------------------------------------------------------------------------
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -92,6 +96,16 @@ class Session extends ChangeNotifier {
   bool get isSecure => server?.isSecure ?? false;
 
   Future<void> start() async {
+    SsoLinks.listen(handleSsoLink);
+    // Kam die App über den Rückweg der Microsoft-Anmeldung (Android hatte sie
+    // beendet)? Dann den Browser nicht gleich wieder von selbst öffnen.
+    final link = await SsoLinks.initial();
+    if (link != null) skipAutoSso = true;
+    await _start();
+    if (link != null) await handleSsoLink(link);
+  }
+
+  Future<void> _start() async {
     final url = await Storage.getUrl();
     if (url == null || url.isEmpty) return _go(Stage.setup);
     _useServer(ServerAddress.parse(url));
@@ -194,26 +208,95 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Läuft gerade eine Microsoft-Anmeldung im Browser?
+  bool get ssoWaiting => _ssoWait != null;
+  Completer<String>? _ssoWait;
+
   /// Anmeldung über Microsoft 365 im Browser des Geräts. Abbruch durch den
   /// Nutzer wirft [ApiException] mit leerer Meldung (nichts anzeigen).
   /// Kein RIMPERIO-Zweitfaktor: Microsoft hat die MFA schon verlangt.
   Future<void> loginWithSso() async {
     final flow = SsoLogin.create();
-    final String callback;
-    try {
-      callback = await FlutterWebAuth2.authenticate(
-        url: flow.startUrl(server!).toString(),
-        callbackUrlScheme: SsoLogin.callbackScheme,
+    await SsoPending.save(flow, server!);
+    final wait = Completer<String>();
+    _ssoWait = wait;
+    notifyListeners();
+    FlutterWebAuth2.authenticate(
+      url: flow.startUrl(server!).toString(),
+      callbackUrlScheme: SsoLogin.callbackScheme,
+      options: const FlutterWebAuth2Options(
         // Gemeinsame Cookies mit dem Browser: eine bestehende Microsoft-
         // Sitzung (und der Authenticator) greift, oft reicht ein Tipp.
-        options: const FlutterWebAuth2Options(preferEphemeral: false),
-      );
+        preferEphemeral: false,
+        // Normaler Custom Tab statt „Auth Tab“: dessen Abfangen des
+        // Rückwegs klappt nicht in jedem Browser – dann passierte nach der
+        // Anmeldung (auch auf „Zur App“) nichts.
+        preferAuthTabs: false,
+        // Nicht abbrechen, sobald die App wieder vorne ist (Wechsel in die
+        // Authenticator-App, kurzer Blick in die App): sonst ginge der
+        // Rückweg danach ins Leere. Abbrechen geht über cancelSso().
+        cancelOnResume: false,
+      ),
+    ).then((url) {
+      if (!wait.isCompleted) wait.complete(url);
+    }, onError: (Object e) {
+      if (!wait.isCompleted) wait.completeError(e);
+    });
+    final String callback;
+    try {
+      callback = await wait.future;
     } on PlatformException catch (e) {
+      await SsoPending.clear();
       if (e.code == 'CANCELED') throw const ApiException('');
       throw ApiException('Die Anmeldung im Browser ist fehlgeschlagen: ${e.message ?? e.code}');
+    } finally {
+      if (identical(_ssoWait, wait)) _ssoWait = null;
+      notifyListeners();
     }
+    await SsoPending.clear();
+    await _finishSso(callback, flow.verifier);
+  }
+
+  /// Laufende Microsoft-Anmeldung aufgeben (Knopf „Abbrechen“).
+  void cancelSso() {
+    final w = _ssoWait;
+    if (w != null && !w.isCompleted) {
+      w.completeError(PlatformException(code: 'CANCELED'));
+    }
+  }
+
+  /// Rückweg der Anmeldung, den Android direkt an die App gegeben hat
+  /// (SsoCallbackActivity), weil flutter_web_auth_2 nicht mehr darauf wartete.
+  Future<void> handleSsoLink(String url) async {
+    final w = _ssoWait;
+    if (w != null && !w.isCompleted) {
+      w.complete(url);
+      return;
+    }
+    // Die App wurde inzwischen neu gestartet: mit dem gemerkten Prüfwert
+    // zu Ende anmelden – nur auf dem Anmelde- oder Sperrbildschirm und nur
+    // für denselben Server.
+    final pending = await SsoPending.take();
+    if (pending == null || pending.expired(DateTime.now())) return;
+    if (server == null || pending.server != server!.base) return;
+    if (stage != Stage.login && stage != Stage.locked) return;
+    try {
+      await _finishSso(url, pending.verifier);
+    } on ApiException catch (e) {
+      if (e.message.isNotEmpty) {
+        loginNotice = e.message;
+        if (stage == Stage.locked) {
+          _go(Stage.login);
+        } else {
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  Future<void> _finishSso(String callback, String verifier) async {
     final code = SsoLogin.codeFrom(callback);
-    final res = await api!.exchangeSso(code, flow.verifier);
+    final res = await api!.exchangeSso(code, verifier);
     await _setMethod('sso');
     await _signedIn(res.token, user: res.username, password: null);
   }

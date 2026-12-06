@@ -3,11 +3,15 @@
 # Datei:        scripts/self_update_permission.sh
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.11.24.12.00.00
+# Version:      2026.12.06.12.00.00
 #
 # Beschreibung: Schaltet die Android-Berechtigung REQUEST_INSTALL_PACKAGES
 #               im Manifest an oder aus. Mit ihr kann sich die App aus dem
 #               GitHub-Release selbst aktualisieren (Mehr → App-Update).
+#               Mit ihr kommen die Empfänger von AppUpdater.kt ins Manifest
+#               (Download fertig, Rückmeldung des Installers, App ersetzt) –
+#               so wird ein angestoßenes Update auch bei geschlossener App
+#               fertig.
 #
 #               * APK (GitHub-Release): an
 #               * AAB (Play Store): aus — Google Play verbietet Apps, sich
@@ -41,11 +45,34 @@ case "${1:-on}" in
       sedi "s#<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">#&\\
     <uses-permission android:name=\"${PERM}\"/>#" "$MANIFEST"
     fi
+    if ! grep -q 'android:name=".UpdateReceiver"' "$MANIFEST"; then
+      echo "==> Android: Empfänger für das App-Update (läuft ohne offene App weiter)"
+      # UpdateReceiver: exportiert, weil der DownloadManager (anderer Prozess)
+      # „Download fertig“ schickt; die App prüft den Auftrag selbst nach.
+      # UpdateStatusReceiver: nur über den eigenen PendingIntent erreichbar.
+      sedi 's#</application>#    <receiver\
+            android:name=".UpdateReceiver"\
+            android:exported="true">\
+            <intent-filter>\
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE"/>\
+            </intent-filter>\
+            <intent-filter>\
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\
+            </intent-filter>\
+        </receiver>\
+        <receiver\
+            android:name=".UpdateStatusReceiver"\
+            android:exported="false"/>\
+    </application>#' "$MANIFEST"
+    fi
     ;;
   off|0)
     if grep -q "$PERM" "$MANIFEST"; then
       echo "==> Android: Selbst-Update aus (ohne ${PERM}, für den Play Store)"
       sedi "/${PERM//./\\.}/d" "$MANIFEST"
+    fi
+    if grep -q 'android:name=".UpdateReceiver"' "$MANIFEST"; then
+      perl -0pi -e 's#\s*<receiver\s+android:name="\.UpdateReceiver".*?</receiver>##s; s#\s*<receiver\s+android:name="\.UpdateStatusReceiver"[^>]*/>##s' "$MANIFEST"
     fi
     ;;
   *)

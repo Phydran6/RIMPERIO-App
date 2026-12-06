@@ -2,14 +2,15 @@
 // Datei:        lib/screens/login_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Anmeldung am Server — über Microsoft 365 (Single Sign-on, wenn
 //               am Server eingerichtet; ohne RIMPERIO-Zweitfaktor, die MFA
 //               macht Microsoft), Benutzer/Passwort (samt Zweitfaktor, falls
 //               eingerichtet) oder per QR-Code. Wurde zuletzt über Microsoft
 //               angemeldet und ist die Sitzung abgelaufen, startet die
-//               Microsoft-Anmeldung von selbst.
+//               Microsoft-Anmeldung von selbst. Solange sie im Browser
+//               läuft, lässt sie sich hier abbrechen.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -34,6 +35,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   bool _showPw = false;
   bool _ssoAutoTried = false;
+  bool _ssoRunning = false;
 
   @override
   void initState() {
@@ -63,6 +65,7 @@ class _LoginPageState extends State<LoginPage> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _ssoRunning = true;
       _error = null;
     });
     try {
@@ -70,7 +73,12 @@ class _LoginPageState extends State<LoginPage> {
     } on ApiException catch (e) {
       if (mounted && e.message.isNotEmpty) setState(() => _error = e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _ssoRunning = false;
+        });
+      }
     }
   }
 
@@ -162,9 +170,18 @@ class _LoginPageState extends State<LoginPage> {
                           label: Text(s.ssoLabel.isNotEmpty ? s.ssoLabel : 'Mit Microsoft 365 anmelden'),
                         ),
                         const SizedBox(height: 6),
-                        Text('Die Mehrfaktor-Anmeldung übernimmt Microsoft.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+                        if (_ssoRunning) ...[
+                          Text('Anmeldung läuft im Browser … danach geht es von selbst hierher zurück.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+                          TextButton(
+                            onPressed: s.cancelSso,
+                            child: const Text('Abbrechen'),
+                          ),
+                        ] else
+                          Text('Die Mehrfaktor-Anmeldung übernimmt Microsoft.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
                         const SizedBox(height: 20),
                         Row(children: [
                           const Expanded(child: Divider()),
