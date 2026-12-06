@@ -42,7 +42,7 @@ Unter **Mehr** liegen die Bereiche:
 | **Dienste-Status** | Sind alle Teile des RIMPERIO-Servers online? Ampel je Dienst (API, Datenbank, Log-Eingang, Hintergrundaufgaben, Caddy, Weboberfläche, Syslog, guacd, Agents) mit Antwortzeit und Befund, alle 30 s neu. Je Dienst die Endpunkte mit **Prüfen** (zeigt Statuscode, Dauer und Antwort – auch 503), die Adressen für externe Monitore zum Kopieren und der Sprung zu allen Prüfschritten in der Weboberfläche (ab Server 0.11.0, nur Betreiber) |
 | **Mandant** | Nur bei mandantenfähigem Server: Betreiber schalten die Ansicht auf einen Kunden um (oder *alle* / *nur Betreiber*) – alle Bereiche zeigen dann nur dessen Geräte, Logs, Updates und Meldungen. Kunden-Konten sehen ihren Mandanten im Kopf unter *Mehr* und ohnehin nur ihre eigenen Daten |
 | **SNMP** | Geräte und Probleme |
-| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: APK aus dem Release laden, Prüfsumme prüfen, Android fragt noch einmal nach, fertig. Tägliche Prüfung abschaltbar |
+| **App-Update** | wie beim Server: **einmal täglich automatisch** und jederzeit per „Jetzt prüfen“ nach der neuesten Version auf GitHub sehen. Gibt es eine, zeigt die App einen Punkt an *Mehr* und meldet sie per Benachrichtigung – **solange das Update nicht installiert ist, einmal am Tag** (im Hintergrund nur 8–21 Uhr; eine neuere Version sofort). Tippen auf die Benachrichtigung öffnet *App-Update* – und **„Herunterladen und installieren“** spielt sie ein: Android lädt die **APK für den Prozessor des Handys** (etwa ein Drittel der Universal-APK), prüft die Prüfsumme und spielt sie ein. **Das läuft im System weiter, auch wenn die App geschlossen wird** – Fortschritt in der Benachrichtigung, nach einem Netzabbruch setzt Android selbst fort. Ab Android 12 ohne Rückfrage, sobald RIMPERIO die App einmal selbst aktualisiert hat; sonst fragt Android einmal nach (bei geschlossener App per Benachrichtigung „Tippen zum Installieren“). Danach meldet eine Benachrichtigung die neue Version. Tägliche Prüfung abschaltbar |
 
 **Geräte** → Rechner mit Agent: **Live-Shell** – in Echtzeit mit dem Rechner verbunden, über den
 verschlüsselten Tunnel des Agents wie in der Weboberfläche (Linux als Dienstkonto `rimperio`,
@@ -62,18 +62,21 @@ Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
 
 | | |
 |---|---|
-| **Anmeldung** | **Microsoft 365 (Single Sign-on)**, wenn am Server eingerichtet (Server ab 0.8.0) – im Browser des Handys, die MFA macht Microsoft, kein zusätzlicher RIMPERIO-Zweitfaktor; QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
+| **Anmeldung** | **Microsoft 365 (Single Sign-on)**, wenn am Server eingerichtet (Server ab 0.8.0) – im Browser des Handys (Custom Tab), die MFA macht Microsoft, kein zusätzlicher RIMPERIO-Zweitfaktor. Danach geht es von selbst in die App zurück (Server ab 0.15.1 ohne Zwischenseite, sonst Knopf *Zur App*) – auch wenn zwischendurch die Authenticator-App dran war oder Android RIMPERIO im Hintergrund beendet hat. Solange die Anmeldung im Browser läuft, lässt sie sich in der App abbrechen. QR-Code aus der Weboberfläche (*Benutzer → App verbinden*) oder Benutzer/Passwort, mit Zweitfaktor |
 | **Biometrie** | Fingerabdruck / Face ID entsperrt die App; nach Passwort-Anmeldung meldet sie nach Ablauf der 24-h-Sitzung still neu an, nach Microsoft-Anmeldung wieder über Microsoft (meist ohne Eingabe) |
 | **Verbindung** | immer zuerst HTTPS; `http://` nur nach Warnung, danach dauerhaft rot markiert |
 | **Benachrichtigungen** | Berechtigung wird nach der Anmeldung erfragt; Abfrage im Vordergrund jede Minute, im Hintergrund (Android) etwa alle 15 min – mit eigenem Geräteschlüssel, der nicht nach 24 h abläuft. Gemeldet wird alles, was der Server unter *Meldungen → 📱* auswählt (Freigaben, Fehlschläge, Rechner offline, Checks, volle Platte, kritische Logzeilen …). *Mehr → Benachrichtigung testen* prüft Anzeige und Abfrage beim Server |
 | **Gespeichert (verschlüsselt)** | Server-Adresse, Sitzungs-Token; das Passwort nur bei eingeschalteter Biometrie |
-| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `dart:io`-Sockets (RDP-Tunnel), `package_info_plus` (App-Update), `xterm` (Live-Shell) |
+| **Technik** | Flutter / Dart, `http`, `flutter_secure_storage`, `local_auth`, `mobile_scanner`, `flutter_local_notifications`, `workmanager`, `url_launcher` (RDP), `dart:io`-Sockets (RDP-Tunnel), `package_info_plus` und Android-DownloadManager/PackageInstaller (App-Update), `flutter_web_auth_2` (Microsoft-Anmeldung), `xterm` (Live-Shell) |
 
 > **QR-Code zeigt `http://`?** Dann ist am Server keine `SITE_URL` gesetzt. Die App
 > probiert trotzdem zuerst HTTPS. Dauerhaft beheben: `SITE_URL=https://…` am Server setzen.
 
 > **App-Update per Knopfdruck** gibt es nur für die **APK aus dem GitHub-Release**
-> (Android). Beim ersten Mal fragt Android, ob RIMPERIO Apps installieren darf
+> (Android). Im Release liegen die Universal-APK `RIMPERIO-<Version>.apk` (passt
+> überall, für die erste Installation) und kleinere APKs je Prozessortyp
+> (`.arm64-v8a.apk` für fast alle aktuellen Handys); das App-Update nimmt selbst
+> die passende. Beim ersten Mal fragt Android, ob RIMPERIO Apps installieren darf
 > („Aus dieser Quelle zulassen“). Aus dem **Play Store** installiert, kommen Updates
 > über Google Play – die App prüft dann nicht selbst. Unter iOS zeigt sie nur die
 > Version und verweist aufs Release.
@@ -107,10 +110,12 @@ Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
   (`version: 0.2.0+1`), für Inkompatibles `MAJOR`. Der `+Code` gilt nur für lokale Builds.
 - **Jeder Stand:** jeder [CI-Lauf](https://github.com/Phydran6/RIMPERIO-App/actions/workflows/ci.yml)
   hat 30 Tage lang die Artefakte `android-apk` und `android-aab` (Anmeldung bei GitHub nötig).
+- **Flutter:** ab 3.47 (Dart 3.13) – das verlangt `flutter_web_auth_2` 6.x.
 
 | Datei | Signiert mit | Wofür |
 |---|---|---|
-| `RIMPERIO-<Version>.apk` | Upload-Schlüssel (immer derselbe) | direkt aufs Handy installieren; danach Updates per Knopfdruck (*Mehr → App-Update*) |
+| `RIMPERIO-<Version>.apk` | Upload-Schlüssel (immer derselbe) | direkt aufs Handy installieren (Universal, passt überall); danach Updates per Knopfdruck (*Mehr → App-Update*) |
+| `RIMPERIO-<Version>.<ABI>.apk` | Upload-Schlüssel | dasselbe je Prozessortyp (`arm64-v8a`, `armeabi-v7a`, `x86_64`), etwa ein Drittel so groß – lädt das App-Update |
 | `RIMPERIO-<Version>-<Code>.aab` | Upload-Schlüssel | [Google Play Store](#google-play-store) |
 
 ---
@@ -175,7 +180,7 @@ alle Größen für Android und iOS gerechnet (Einstellungen in
 |---|---|
 | [`icon.png`](assets/icon/icon.png) | 1024², vollflächig, ohne Rahmen — iOS und ältere Android-Versionen runden selbst ab |
 | [`icon_foreground.png`](assets/icon/icon_foreground.png) | Android 8+ (adaptiv): Logo in der Sicherheitszone, Hintergrund `#030B1A` — die Wortmarke bleibt in jeder Launcher-Form ganz |
-| [`rimperio_logo.png`](assets/icon/rimperio_logo.png) | Logo mit Goldrahmen, transparente Ecken — für die Einrichtungsseite und dieses README |
+| [`rimperio_logo.png`](assets/icon/rimperio_logo.png) | Logo mit Goldrahmen, transparente Ecken — für dieses README und die Store-Grafiken; in der App als `rimperio_logo.webp` (gleiches Bild, ein Zehntel der Größe) |
 
 Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausführen.
 
@@ -195,11 +200,13 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`lib/core/notifications.dart`](lib/core/notifications.dart) | Berechtigung, Abfrage, System-Benachrichtigungen |
 | [`lib/core/storage.dart`](lib/core/storage.dart) | verschlüsselte Ablage |
 | [`lib/core/rdp_tunnel.dart`](lib/core/rdp_tunnel.dart) | RDP-Tunnel: lokaler Port für die RDP-App ⇄ WebSocket durch den Agent-Tunnel |
-| [`lib/core/app_update.dart`](lib/core/app_update.dart) | App-Update: GitHub fragen, Versionen vergleichen, tägliche Prüfung, Download und Übergabe an Android |
+| [`lib/core/app_update.dart`](lib/core/app_update.dart) | App-Update: GitHub fragen, Versionen vergleichen, tägliche Prüfung, passende APK wählen, Update an Android übergeben und Stand abholen |
 | [`lib/screens/`](lib/screens/) | Einrichtung, QR-Scan, Anmeldung, Sperre, Übersicht, Logs (Bereich, Ansehen/Suchen), Geräte, Meldungen, Updates, DB-Updates, Proxmox, Server, Live-Shell (`agent_shell_page.dart`), Konsole/RDP, SNMP, Mehr |
 | [`lib/ui/`](lib/ui/) | Farben, gemeinsame Bausteine |
 | [`scripts/setup_platforms.sh`](scripts/setup_platforms.sh) | erzeugt und konfiguriert `android/` und `ios/` |
-| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Prüfsumme und Installation des App-Updates, RDP-App starten |
+| [`scripts/android/MainActivity.kt`](scripts/android/MainActivity.kt) | Vorlage der Android-Activity: Biometrie, Kanäle für App-Update und Anmelde-Rückweg, RDP-App starten |
+| [`scripts/android/AppUpdater.kt`](scripts/android/AppUpdater.kt) | App-Update im System: DownloadManager, Prüfsumme, PackageInstaller, Benachrichtigungen – läuft auch bei geschlossener App zu Ende |
+| [`scripts/android/SsoCallbackActivity.kt`](scripts/android/SsoCallbackActivity.kt) | Rückweg der Microsoft-Anmeldung (`de.phytech.rimperio://sso`), auch wenn die App zwischendurch beendet war |
 | [`scripts/android/TunnelService.kt`](scripts/android/TunnelService.kt) | Vordergrunddienst, der die App wach hält, solange der RDP-Tunnel offen ist |
 | [`scripts/self_update_permission.sh`](scripts/self_update_permission.sh) | Selbst-Update-Berechtigung an (APK) / aus (Play-Store-AAB) |
 | [`scripts/create_upload_key.sh`](scripts/create_upload_key.sh) | Upload-Schlüssel + `key.properties` für den Play Store |
@@ -208,12 +215,12 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`docs/PLAY-STORE.md`](docs/PLAY-STORE.md) | Play Store: Signatur, Release-Ablauf, Store-Texte, Fragebögen |
 | [`docs/DATENSCHUTZ.md`](docs/DATENSCHUTZ.md) | Datenschutzerklärung (URL für die Play Console) |
 | [`test/widget_test.dart`](test/widget_test.dart) | Tests: Adressen, QR-Code, Token-Ablauf, Einrichtung |
-| [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf) |
+| [`test/sso_test.dart`](test/sso_test.dart) | Tests: Microsoft-Anmeldung (Prüfwert, Rückweg, Einlösen, Knopf, Rückweg nach Neustart) |
 | [`test/pages_test.dart`](test/pages_test.dart) | Tests gegen einen simulierten Server: Logs ansehen/suchen, Log-Bereich, Installieren, DB-Updates |
 | [`test/rdp_tunnel_test.dart`](test/rdp_tunnel_test.dart) | Tests RDP-Tunnel mit echten Sockets: beide Richtungen, eine Sitzung je Verbindung, Fehler, Leerlauf, nur 127.0.0.1 |
 | [`test/agent_shell_test.dart`](test/agent_shell_test.dart) | Tests Live-Shell: Sitzung anlegen, Fehler mit Ausweg, Einzelbefehle bei älteren Servern |
-| [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, tägliche Prüfung, Seite |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Analyse, Tests, AAB (ohne Selbst-Update), APK (mit), iOS-Build; Version automatisch, Release bei App-Änderung auf `main` |
+| [`test/app_update_test.dart`](test/app_update_test.dart) | Tests App-Update: Versionen, Release lesen, APK je Prozessortyp, Stand aus Android, tägliche Prüfung, Seite |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | CI: Analyse, Tests, AAB (ohne Selbst-Update), APKs (mit; Universal und je Prozessortyp), iOS-Build; Version automatisch, Release bei App-Änderung auf `main` |
 
 ---
 

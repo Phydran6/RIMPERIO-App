@@ -2,10 +2,11 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      0.0.1
+# Version:      2026.12.06.12.00.00
 # Beschreibung: Bei jedem Push/PR: Plattform-Ordner erzeugen, analysieren,
-#               testen, Android-APK, Play-Store-Bundle (AAB, nur mit
-#               Signatur-Secrets) und iOS (unsigniert) bauen.
+#               testen, Android-APK (Universal und je Prozessortyp),
+#               Play-Store-Bundle (AAB, nur mit Signatur-Secrets) und iOS
+#               (unsigniert) bauen.
 #
 #               Versionen nach Semantic Versioning (MAJOR.MINOR.PATCH,
 #               https://semver.org/lang/de/), ab 0.0.1:
@@ -30,6 +31,13 @@
 #               und damit auch per Knopfdruck aus der App (Mehr → App-Update).
 #               Das AAB (Play Store) wird ohne REQUEST_INSTALL_PACKAGES gebaut,
 #               die APK mit.
+#
+#               APKs: RIMPERIO-<Name>.apk (Universal, für die Erstinstallation
+#               von Hand) und RIMPERIO-<Name>.<ABI>.apk je Prozessortyp – nur
+#               etwa ein Drittel so groß; die lädt das App-Update. Alle mit
+#               demselben Versionscode (scripts/setup_platforms.sh). Die
+#               Universal-APK kommt zuerst ins Release: ältere App-Ausgaben
+#               nehmen die erste APK der Liste.
 # ---------------------------------------------------------------------------
 name: CI
 
@@ -119,7 +127,7 @@ jobs:
     name: Android — analysieren, testen, APK, AAB
     needs: [version]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       BUILD_NAME: ${{ needs.version.outputs.name }}
       BUILD_NUMBER: ${{ needs.version.outputs.code }}
@@ -191,18 +199,30 @@ jobs:
           path: RIMPERIO-*.aab
           retention-days: 30
 
-      - name: Release-APK bauen — mit Selbst-Update
+      - name: Release-APKs bauen — mit Selbst-Update
         run: |
           bash scripts/self_update_permission.sh on
+          # Universal (alle Prozessortypen) – für die Erstinstallation von Hand.
           flutter build apk --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           cp build/app/outputs/flutter-apk/app-release.apk "RIMPERIO-${BUILD_NAME}.apk"
+          # Je Prozessortyp – deutlich kleiner, die lädt das App-Update.
+          flutter build apk --release --split-per-abi --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "RIMPERIO-${BUILD_NAME}.${abi}.apk"
+          done
           ls -lh RIMPERIO-*.apk
-          # Berechtigung und Signatur ins Protokoll. Der Fingerabdruck muss
-          # von Release zu Release gleich bleiben — sonst lehnt Android das
-          # Update ab.
+          # Berechtigung, Versionscode und Signatur ins Protokoll. Der
+          # Fingerabdruck muss von Release zu Release gleich bleiben — sonst
+          # lehnt Android das Update ab. Der Versionscode muss in allen APKs
+          # gleich sein — die App vergleicht ihn mit dem des Releases.
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$BT/aapt2" dump permissions "RIMPERIO-${BUILD_NAME}.apk" | grep -q REQUEST_INSTALL_PACKAGES \
-            || { echo "::error::APK ohne REQUEST_INSTALL_PACKAGES"; exit 1; }
+          for apk in RIMPERIO-*.apk; do
+            "$BT/aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES \
+              || { echo "::error::$apk ohne REQUEST_INSTALL_PACKAGES"; exit 1; }
+            code=$("$BT/aapt2" dump badging "$apk" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
+            [ "$code" = "$BUILD_NUMBER" ] \
+              || { echo "::error::$apk hat Versionscode $code statt $BUILD_NUMBER"; exit 1; }
+          done
           "$BT/apksigner" verify --print-certs "RIMPERIO-${BUILD_NAME}.apk" | grep -E 'DN|SHA-256'
 
       - uses: actions/upload-artifact@v4
@@ -251,6 +271,8 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # Zuerst Universal-APK und AAB, danach die APKs je Prozessortyp: ältere
+      # App-Ausgaben nehmen die erste APK des Releases.
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.name }}
@@ -259,9 +281,20 @@ jobs:
           body: |
             Version **${{ needs.version.outputs.name }}** · Versionscode **${{ needs.version.outputs.code }}**
 
-            - `RIMPERIO-${{ needs.version.outputs.name }}.apk` — direkt aufs Handy installieren; danach aktualisiert sich die App per Knopfdruck (Mehr → App-Update)
+            - `RIMPERIO-${{ needs.version.outputs.name }}.apk` — direkt aufs Handy installieren (passt auf jedes Gerät); danach aktualisiert sich die App per Knopfdruck (Mehr → App-Update)
+            - `RIMPERIO-${{ needs.version.outputs.name }}.arm64-v8a.apk` — kleiner, für fast alle aktuellen Handys (64-Bit-ARM); `.armeabi-v7a.apk` für ältere 32-Bit-Geräte, `.x86_64.apk` für Emulatoren. Das App-Update lädt die passende selbst
             - `RIMPERIO-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.aab` — für die Google Play Console
           files: |
-            dist/*.apk
+            dist/RIMPERIO-${{ needs.version.outputs.name }}.apk
             dist/*.aab
           generate_release_notes: true
+
+      - name: APKs je Prozessortyp anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.version.outputs.name }}
+        run: |
+          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber \
+            "dist/RIMPERIO-${NAME}.arm64-v8a.apk" \
+            "dist/RIMPERIO-${NAME}.armeabi-v7a.apk" \
+            "dist/RIMPERIO-${NAME}.x86_64.apk"

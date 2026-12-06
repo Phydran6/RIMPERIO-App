@@ -2,10 +2,11 @@
 // Datei:        lib/screens/lock_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Sperrbildschirm bei eingeschalteter Biometrie. Fragt beim
-//               Öffnen sofort nach Fingerabdruck / Gesicht.
+//               Öffnen sofort nach Fingerabdruck / Gesicht. Eine laufende
+//               Microsoft-Anmeldung lässt sich hier abbrechen.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -77,10 +78,14 @@ class _LockPageState extends State<LockPage> {
               Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: cs.error)),
             ],
             const Spacer(),
-            TextButton(
-              onPressed: _busy ? null : s.unlockWithPassword,
-              child: Text(s.ssoLogin ? 'Anders anmelden' : 'Mit Passwort anmelden'),
-            ),
+            if (_busy && s.ssoLogin)
+              // Microsoft-Anmeldung läuft im Browser: hier abbrechbar.
+              TextButton(onPressed: s.cancelSso, child: const Text('Microsoft-Anmeldung abbrechen'))
+            else
+              TextButton(
+                onPressed: _busy ? null : s.unlockWithPassword,
+                child: Text(s.ssoLogin ? 'Anders anmelden' : 'Mit Passwort anmelden'),
+              ),
           ]),
         ),
       ),

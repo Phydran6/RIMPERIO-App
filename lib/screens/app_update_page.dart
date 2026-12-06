@@ -2,13 +2,14 @@
 // Datei:        lib/screens/app_update_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Mehr → App-Update. Installierte und neueste Version
 //               (GitHub-Release), „Jetzt prüfen“, tägliche Prüfung an/aus und
 //               — wenn es ein Update gibt — „Herunterladen und installieren“
-//               mit Fortschritt. Android fragt vor dem Einspielen selbst noch
-//               einmal nach. Aus dem Play Store installiert: Verweis auf Play;
+//               mit Fortschritt. Das Update läuft im System weiter, auch wenn
+//               die App geschlossen wird; geladen wird nur die APK für den
+//               Prozessor des Geräts. Aus dem Play Store installiert: Verweis auf Play;
 //               iOS bzw. ohne Selbst-Update: Verweis aufs Release.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -46,6 +47,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
   void initState() {
     super.initState();
     _init();
+    AppUpdate.refreshStatus(); // läuft schon eins (evtl. bei geschlossener App)?
   }
 
   Future<void> _init() async {
@@ -170,7 +172,16 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
         label: const Text('Release auf GitHub öffnen'),
       );
     }
-    final size = r.apkSize != null ? ' (${_mb(r.apkSize!)})' : '';
+    // Größe der APK, die dieses Gerät wirklich lädt (je Prozessortyp).
+    final mine = r.forAbis(_self.abis);
+    final size = mine.apkSize != null ? ' (${_mb(mine.apkSize!)})' : '';
+    if (st.state == InstallState.downloading) {
+      return OutlinedButton.icon(
+        onPressed: AppUpdate.cancelInstall,
+        icon: const Icon(Icons.close_rounded),
+        label: const Text('Download abbrechen'),
+      );
+    }
     return FilledButton.icon(
       onPressed: st.busy ? null : () => _install(r),
       icon: const Icon(Icons.system_update_rounded),
@@ -188,21 +199,30 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
           LinearProgressIndicator(value: st.progress),
           const SizedBox(height: 6),
           Text(
-              st.total > 0
-                  ? 'Lädt … ${_mb(st.received)} von ${_mb(st.total)}'
-                  : 'Lädt … ${_mb(st.received)}',
+              st.waiting
+                  ? 'Wartet auf Verbindung … (Android setzt den Download selbst fort)'
+                  : st.total > 0
+                      ? 'Lädt … ${_mb(st.received)} von ${_mb(st.total)}'
+                      : 'Lädt … ${_mb(st.received)}',
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+          const SizedBox(height: 4),
+          Text('Die App darf geschlossen werden – das Update läuft im Hintergrund weiter '
+              'und wird danach eingespielt.',
+              style: TextStyle(color: cs.outline, fontSize: 12)),
         ]);
       case InstallState.installing:
         return Row(children: [
           const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
           const SizedBox(width: 10),
           Expanded(
-              child: Text('Prüfsumme prüfen und an Android übergeben …', style: TextStyle(color: cs.onSurfaceVariant))),
+              child: Text('Prüfsumme prüfen und einspielen … RIMPERIO wird dabei beendet; '
+                  'eine Benachrichtigung meldet die neue Version.',
+                  style: TextStyle(color: cs.onSurfaceVariant))),
         ]);
       case InstallState.confirm:
         return Text('Android fragt jetzt nach – „Aktualisieren“ bzw. „Installieren“ tippen. '
-            'Danach startet RIMPERIO in der neuen Version.',
+            'Ist die App geschlossen, kommt die Rückfrage als Benachrichtigung. '
+            'Danach meldet RIMPERIO die neue Version per Benachrichtigung.',
             style: TextStyle(color: cs.onSurfaceVariant));
       case InstallState.done:
         return const Text('Update installiert.', style: TextStyle(color: Color(0xFF30A46C)));

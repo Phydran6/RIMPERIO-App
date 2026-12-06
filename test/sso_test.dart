@@ -2,17 +2,19 @@
 // Datei:        test/sso_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.12.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Single Sign-on (Microsoft 365): Prüfwert und Fingerabdruck
 //               wie beim Server, Rückweg in die App, Einlösen ohne
 //               RIMPERIO-Zweitfaktor, und der Knopf auf dem Anmeldeschirm —
-//               nur, wenn der Server den App-Rückweg kennt.
+//               nur, wenn der Server den App-Rückweg kennt. Rückweg, der erst
+//               nach einem Neustart der App ankommt (gemerkter Prüfwert).
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -76,6 +78,54 @@ void main() {
       expect(sent, {'code': 'code1', 'verifier': 'v' * 64});
       expect(res.token, 'jwt');
       expect(res.username, 'anna@firma.de');
+    });
+  });
+
+  group('Rückweg nach Neustart der App', () {
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    Session session(List<Map<String, dynamic>> sent) {
+      final s = Session();
+      s.server = server;
+      s.stage = Stage.login;
+      s.api = Api(server, client: MockClient((r) async {
+        if (r.url.path == '/api/auth/sso/app/exchange') {
+          sent.add(jsonDecode(r.body) as Map<String, dynamic>);
+          return _json({'detail': 'Code abgelaufen'}, 400);
+        }
+        return _json({'detail': 'nicht erwartet'}, 404);
+      }));
+      return s;
+    }
+
+    test('gemerkter Prüfwert wird einmal eingelöst', () async {
+      final sent = <Map<String, dynamic>>[];
+      final s = session(sent);
+      final flow = SsoLogin.create();
+      await SsoPending.save(flow, server);
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=handoff1');
+      expect(sent, [
+        {'code': 'handoff1', 'verifier': flow.verifier}
+      ]);
+      expect(s.loginNotice, isNotNull); // Fehler des Servers landet auf dem Anmeldeschirm
+      // Zweites Mal: nichts mehr gemerkt
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=handoff1');
+      expect(sent, hasLength(1));
+    });
+
+    test('anderer Server, abgelaufen oder schon angemeldet → nichts', () async {
+      final sent = <Map<String, dynamic>>[];
+      final s = session(sent);
+      await SsoPending.save(SsoLogin.create(), ServerAddress.parse('https://anderer.test'));
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=a');
+      await SsoPending.save(SsoLogin.create(), server,
+          now: DateTime.now().subtract(const Duration(minutes: 11)));
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=b');
+      s.stage = Stage.ready;
+      await SsoPending.save(SsoLogin.create(), server);
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=c');
+      await s.handleSsoLink('de.phytech.rimperio://sso?code=d'); // ohne gemerkten Prüfwert
+      expect(sent, isEmpty);
     });
   });
 

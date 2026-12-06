@@ -2,7 +2,7 @@
 // Datei:        lib/core/app_update.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.0.1
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: App-Update aus dem GitHub-Release — wie beim Server:
 //                 * einmal täglich automatisch (beim Öffnen der App und in
@@ -19,10 +19,16 @@
 //               2026.11.23 gelten als älter als jede SemVer-Version).
 //
 //               Installieren (nur Android, nur die APK aus dem Release):
-//               APK in den Cache laden, Prüfsumme (SHA-256 vom Release)
-//               prüfen, über den PackageInstaller einspielen — Android fragt
-//               selbst noch einmal nach. Aus dem Play Store installiert?
-//               Dann kommen Updates über Play; die App verweist nur dorthin.
+//               die passende APK für den Prozessor des Geräts (deutlich
+//               kleiner als die Universal-APK) lädt der DownloadManager von
+//               Android, danach Prüfsumme (SHA-256 vom Release) und Übergabe
+//               an den PackageInstaller (scripts/android/AppUpdater.kt). Das
+//               läuft im System – auch wenn die App geschlossen wird. Ab
+//               Android 12 ohne Rückfrage, sobald RIMPERIO die App einmal
+//               selbst aktualisiert hat; sonst fragt Android nach (bei
+//               geschlossener App per Benachrichtigung).
+//               Aus dem Play Store installiert? Dann kommen Updates über
+//               Play; die App verweist nur dorthin.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 import 'dart:convert';
@@ -39,6 +45,49 @@ const appRepo = 'Phydran6/RIMPERIO-App';
 const appPackageId = 'de.phytech.rimperio_app';
 const playStoreInstaller = 'com.android.vending';
 
+/// Eine APK im Release: Universal (RIMPERIO-1.2.3.apk) oder für einen
+/// Prozessortyp (RIMPERIO-1.2.3.arm64-v8a.apk). Der Punkt vor dem Typ sorgt
+/// dafür, dass die Universal-APK in der Liste vorne steht – ältere App-
+/// Ausgaben nehmen die erste APK.
+class ApkAsset {
+  final String name;
+  final String url;
+  final int? size;
+  final String? sha256;
+  const ApkAsset({required this.name, required this.url, this.size, this.sha256});
+
+  /// Prozessortyp aus dem Dateinamen, null = Universal-APK.
+  String? get abi {
+    final m = RegExp(r'[.-](arm64-v8a|armeabi-v7a|x86_64|x86)\.apk$', caseSensitive: false).firstMatch(name);
+    return m?.group(1)?.toLowerCase();
+  }
+
+  Map<String, dynamic> toJson() => {'name': name, 'url': url, 'size': size, 'sha256': sha256};
+
+  factory ApkAsset.fromJson(Map<String, dynamic> j) => ApkAsset(
+        name: '${j['name'] ?? ''}',
+        url: '${j['url'] ?? ''}',
+        size: (j['size'] as num?)?.toInt(),
+        sha256: j['sha256'] as String?,
+      );
+}
+
+/// Die passende APK für dieses Gerät: die erste, die zu einem der
+/// unterstützten Prozessortypen passt (Reihenfolge wie Build.SUPPORTED_ABIS,
+/// die bevorzugte zuerst), sonst die Universal-APK, sonst irgendeine.
+ApkAsset? pickApk(List<ApkAsset> apks, List<String> abis) {
+  if (apks.isEmpty) return null;
+  for (final abi in abis) {
+    for (final a in apks) {
+      if (a.abi == abi.toLowerCase()) return a;
+    }
+  }
+  for (final a in apks) {
+    if (a.abi == null) return a;
+  }
+  return apks.first;
+}
+
 /// Ein Release auf GitHub.
 class AppRelease {
   final String tag;
@@ -52,6 +101,9 @@ class AppRelease {
   final int? apkSize;
   final String? apkSha256;
 
+  /// Alle APKs im Release (Universal und je Prozessortyp).
+  final List<ApkAsset> apks;
+
   const AppRelease({
     required this.tag,
     required this.version,
@@ -63,20 +115,30 @@ class AppRelease {
     this.apkName,
     this.apkSize,
     this.apkSha256,
+    this.apks = const [],
   });
 
   /// Aus der Antwort von /repos/…/releases/latest.
   factory AppRelease.fromGitHub(Map<String, dynamic> j) {
     final tag = (j['tag_name'] as String?)?.trim() ?? '';
     final body = (j['body'] as String?) ?? '';
-    Map<String, dynamic>? apk;
+    final apks = <ApkAsset>[];
     for (final a in (j['assets'] as List? ?? const [])) {
-      if (a is Map<String, dynamic> && '${a['name']}'.toLowerCase().endsWith('.apk')) {
-        apk = a;
-        break;
+      if (a is Map<String, dynamic> &&
+          '${a['name']}'.toLowerCase().endsWith('.apk') &&
+          a['browser_download_url'] is String) {
+        final digest = a['digest'] as String?;
+        apks.add(ApkAsset(
+          name: '${a['name']}',
+          url: a['browser_download_url'] as String,
+          size: (a['size'] as num?)?.toInt(),
+          sha256: digest != null && digest.startsWith('sha256:') ? digest.substring(7) : null,
+        ));
       }
     }
-    final digest = apk?['digest'] as String?;
+    // Angezeigt (Größe, Link) wird die Universal-APK; installiert wird die
+    // passende für das Gerät (forAbis).
+    final apk = pickApk(apks, const []);
     return AppRelease(
       tag: tag,
       version: tag.replaceFirst(RegExp(r'^[vV]'), ''),
@@ -84,10 +146,30 @@ class AppRelease {
       notes: cleanNotes(body),
       pageUrl: (j['html_url'] as String?) ?? 'https://github.com/$appRepo/releases/latest',
       published: DateTime.tryParse('${j['published_at'] ?? ''}'),
-      apkUrl: apk?['browser_download_url'] as String?,
-      apkName: apk?['name'] as String?,
-      apkSize: (apk?['size'] as num?)?.toInt(),
-      apkSha256: digest != null && digest.startsWith('sha256:') ? digest.substring(7) : null,
+      apkUrl: apk?.url,
+      apkName: apk?.name,
+      apkSize: apk?.size,
+      apkSha256: apk?.sha256,
+      apks: apks,
+    );
+  }
+
+  /// Dasselbe Release mit der APK für diese Prozessortypen.
+  AppRelease forAbis(List<String> abis) {
+    final a = pickApk(apks, abis);
+    if (a == null) return this;
+    return AppRelease(
+      tag: tag,
+      version: version,
+      code: code,
+      notes: notes,
+      pageUrl: pageUrl,
+      published: published,
+      apkUrl: a.url,
+      apkName: a.name,
+      apkSize: a.size,
+      apkSha256: a.sha256,
+      apks: apks,
     );
   }
 
@@ -102,6 +184,7 @@ class AppRelease {
         'apk_name': apkName,
         'apk_size': apkSize,
         'apk_sha256': apkSha256,
+        'apks': [for (final a in apks) a.toJson()],
       };
 
   factory AppRelease.fromJson(Map<String, dynamic> j) => AppRelease(
@@ -115,6 +198,10 @@ class AppRelease {
         apkName: j['apk_name'] as String?,
         apkSize: (j['apk_size'] as num?)?.toInt(),
         apkSha256: j['apk_sha256'] as String?,
+        apks: [
+          for (final a in (j['apks'] as List? ?? const []))
+            if (a is Map) ApkAsset.fromJson(a.cast<String, dynamic>()),
+        ],
       );
 }
 
@@ -137,7 +224,10 @@ class SelfInstall {
   /// „Unbekannte Apps installieren“ ist für RIMPERIO erlaubt.
   final bool allowed;
   final String? cacheDir;
-  const SelfInstall({this.supported = false, this.allowed = false, this.cacheDir});
+
+  /// Prozessortypen des Geräts, bevorzugter zuerst (Build.SUPPORTED_ABIS).
+  final List<String> abis;
+  const SelfInstall({this.supported = false, this.allowed = false, this.cacheDir, this.abis = const []});
 }
 
 /// Erinnerungen im Hintergrund nur tagsüber (Ortszeit).
@@ -232,7 +322,30 @@ class InstallStatus {
   final int received;
   final int total;
   final String? message;
-  const InstallStatus(this.state, {this.progress, this.received = 0, this.total = 0, this.message});
+
+  /// Download wartet (kein Netz, angehalten) – Android setzt selbst fort.
+  final bool waiting;
+  const InstallStatus(this.state,
+      {this.progress, this.received = 0, this.total = 0, this.message, this.waiting = false});
+
+  /// Aus dem Stand von AppUpdater.kt ("progress" bzw. "status").
+  factory InstallStatus.fromNative(Map<dynamic, dynamic> m) {
+    final received = (m['received'] as num?)?.toInt() ?? 0;
+    final total = (m['total'] as num?)?.toInt() ?? 0;
+    return switch (m['state']) {
+      'downloading' => InstallStatus(InstallState.downloading,
+          progress: total > 0 ? (received / total).clamp(0.0, 1.0) : null,
+          received: received,
+          total: total,
+          waiting: m['waiting'] == true),
+      'installing' => const InstallStatus(InstallState.installing),
+      'confirm' => const InstallStatus(InstallState.confirm),
+      'done' => const InstallStatus(InstallState.done),
+      'failed' => InstallStatus(InstallState.failed,
+          message: AppUpdate.installFailure((m['status'] as num?)?.toInt(), m['message'] as String?)),
+      _ => const InstallStatus(InstallState.idle),
+    };
+  }
   bool get busy =>
       state == InstallState.downloading || state == InstallState.installing || state == InstallState.confirm;
 }
@@ -399,24 +512,48 @@ class AppUpdate {
     _handlerSet = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'status') return;
-      final a = (call.arguments as Map?) ?? const {};
-      switch (a['state']) {
-        case 'confirm':
-          status.value = const InstallStatus(InstallState.confirm);
-        case 'done':
-          status.value = const InstallStatus(InstallState.done);
-        default:
-          status.value = InstallStatus(InstallState.failed,
-              message: installFailure(a['status'] as int?, a['message'] as String?));
-      }
+      _apply(InstallStatus.fromNative((call.arguments as Map?) ?? const {}));
     });
+  }
+
+  static Timer? _poll;
+
+  static void _apply(InstallStatus st) {
+    status.value = st;
+    if (st.busy) {
+      _poll ??= Timer.periodic(const Duration(milliseconds: 800), (_) => refreshStatus());
+    } else {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  /// Stand eines (evtl. bei geschlossener App) laufenden Updates abholen –
+  /// beim Öffnen der App bzw. der Seite und während es läuft.
+  static Future<void> refreshStatus() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    _ensureHandler();
+    try {
+      final m = await _channel.invokeMapMethod<String, dynamic>('progress');
+      if (m != null) _apply(InstallStatus.fromNative(m));
+    } catch (_) {
+      // Ältere Ausgabe ohne "progress" – nichts zu tun.
+    }
+  }
+
+  /// Laufenden Download abbrechen.
+  static Future<void> cancelInstall() async {
+    try {
+      await _channel.invokeMethod('cancel');
+    } catch (_) {}
+    _apply(const InstallStatus(InstallState.idle));
   }
 
   /// Statuscodes von PackageInstaller in Klartext.
   static String installFailure(int? code, String? message) {
     switch (code) {
       case 3: // STATUS_FAILURE_ABORTED
-        return 'Installation abgebrochen.';
+        return 'Installation abgebrochen – „Erneut versuchen“ fragt noch einmal.';
       case 4: // STATUS_FAILURE_INVALID
         return 'Die heruntergeladene APK ist ungültig.';
       case 5: // STATUS_FAILURE_CONFLICT
@@ -442,6 +579,7 @@ class AppUpdate {
         supported: info?['declared'] == true,
         allowed: info?['canInstall'] == true,
         cacheDir: info?['cacheDir'] as String?,
+        abis: [for (final a in (info?['abis'] as List? ?? const [])) '$a'],
       );
     } catch (_) {
       return const SelfInstall();
@@ -451,8 +589,10 @@ class AppUpdate {
   /// Systemseite „Unbekannte Apps installieren“ für RIMPERIO öffnen.
   static Future<void> openInstallSettings() => _channel.invokeMethod('openInstallSettings');
 
-  /// Alte Downloads aufräumen (nach einem Update liegt die APK noch im Cache).
+  /// Alte Downloads aufräumen (ältere App-Ausgaben luden die APK in den
+  /// Cache) und den Stand eines laufenden Updates abholen.
   static Future<void> cleanup() async {
+    await refreshStatus();
     if (status.value.busy) return;
     final si = await selfInstall();
     if (si.cacheDir == null) return;
@@ -462,66 +602,39 @@ class AppUpdate {
     } catch (_) {}
   }
 
-  /// Herunterladen, prüfen und Android zum Einspielen übergeben. Fehler
-  /// landen in `status` (InstallState.failed mit Klartext), nicht als Ausnahme.
-  static Future<void> downloadAndInstall(AppRelease r) async {
+  /// Update anstoßen: Android lädt die passende APK, prüft sie und spielt sie
+  /// ein – auch wenn die App inzwischen geschlossen ist. Fortschritt und
+  /// Fehler landen in `status` (InstallState.failed mit Klartext), nicht als
+  /// Ausnahme.
+  static Future<void> downloadAndInstall(AppRelease release) async {
     if (status.value.busy) return;
     _ensureHandler();
-    final client = clientFactory();
     try {
       final si = await selfInstall();
-      if (!si.supported || si.cacheDir == null) {
+      if (!si.supported) {
         throw const AppUpdateException('Diese App-Ausgabe kann sich nicht selbst aktualisieren.');
       }
+      final r = release.forAbis(si.abis);
       if (r.apkUrl == null) throw const AppUpdateException('Im Release liegt keine APK.');
       // Nur über HTTPS laden - nie im Klartext, auch wenn die Release-Antwort
       // (oder ein zwischengespeicherter Stand) etwas anderes nennt.
       if (Uri.tryParse(r.apkUrl!)?.scheme != 'https') {
         throw const AppUpdateException('Die Download-Adresse der APK ist nicht sicher (kein https).');
       }
-      final file = File('${si.cacheDir}/$_apkFile');
-      status.value = InstallStatus(InstallState.downloading, progress: 0, total: r.apkSize ?? 0);
-      final resp = await client
-          .send(http.Request('GET', Uri.parse(r.apkUrl!))..headers['User-Agent'] = 'RIMPERIO-App')
-          .timeout(const Duration(seconds: 30));
-      if (resp.statusCode != 200) throw AppUpdateException('Download fehlgeschlagen (${resp.statusCode}).');
-      final total = resp.contentLength ?? r.apkSize ?? 0;
-      final sink = file.openWrite();
-      var received = 0;
-      var lastShown = 0;
+      _apply(InstallStatus(InstallState.downloading, progress: 0, total: r.apkSize ?? 0));
       try {
-        await for (final chunk in resp.stream.timeout(const Duration(seconds: 60))) {
-          sink.add(chunk);
-          received += chunk.length;
-          if (received - lastShown > 256 * 1024 || received == total) {
-            lastShown = received;
-            status.value = InstallStatus(InstallState.downloading,
-                progress: total > 0 ? received / total : null, received: received, total: total);
-          }
-        }
-      } finally {
-        await sink.close();
-      }
-      if (r.apkSize != null && received != r.apkSize) {
-        throw AppUpdateException('Download unvollständig ($received von ${r.apkSize} Bytes).');
-      }
-
-      status.value = const InstallStatus(InstallState.installing);
-      try {
-        await _channel.invokeMethod('install', {'path': file.path, 'sha256': r.apkSha256});
+        await _channel.invokeMethod('start', {
+          'url': r.apkUrl,
+          'sha256': r.apkSha256,
+          'version': r.version,
+          'size': r.apkSize ?? 0,
+        });
       } on PlatformException catch (e) {
-        throw AppUpdateException(e.message ?? 'Installation fehlgeschlagen.');
+        throw AppUpdateException(e.message ?? 'Download konnte nicht starten.');
       }
-      // Weiter geht es über den Kanal: "confirm" → Android fragt nach; nach
-      // dem Update startet die App neu.
-    } on TimeoutException {
-      status.value = const InstallStatus(InstallState.failed, message: 'Download abgebrochen – keine Antwort.');
-    } on SocketException catch (e) {
-      status.value = InstallStatus(InstallState.failed, message: 'Download fehlgeschlagen: ${e.message}');
+      await refreshStatus();
     } catch (e) {
-      status.value = InstallStatus(InstallState.failed, message: '$e');
-    } finally {
-      client.close();
+      _apply(InstallStatus(InstallState.failed, message: '$e'));
     }
   }
 }

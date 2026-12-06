@@ -2,7 +2,7 @@
 // Datei:        lib/ui/widgets.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.12.06.12.00.00
 //
 // Beschreibung: Gemeinsame Bausteine: Lade-/Fehler-/Leer-Zustand, Zeitangaben,
 //               Kacheln, Abzeichen, Hinweis bei unverschlüsselter Verbindung.
@@ -345,7 +345,7 @@ class Logo extends StatelessWidget {
   final double size;
   const Logo({super.key, this.size = 120});
   @override
-  Widget build(BuildContext context) => Image.asset('assets/icon/rimperio_logo.png',
+  Widget build(BuildContext context) => Image.asset('assets/icon/rimperio_logo.webp',
       width: size, height: size, filterQuality: FilterQuality.medium, semanticLabel: 'RIMPERIO');
 }
 
