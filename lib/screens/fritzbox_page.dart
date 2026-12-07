@@ -2,20 +2,24 @@
 // Datei:        lib/screens/fritzbox_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.02.10.00.00
+// Version:      2026.12.07.19.00.00
 //
 // Beschreibung: FRITZ!Box über einen RIMPERIO-Agent im selben Netz (Sonde) —
 //               Zustand, Internet, WLAN, Geräte im Heimnetz, FRITZ!OS-Update.
 //               Neustart (Wort NEUSTART), Update (Wort UPDATE) und
 //               Wake-on-LAN für Administratoren. Quelle: /api/fritzbox
 //               (ab Server 0.13.0, Fähigkeit „fritzbox“). Einrichten geht in
-//               der Weboberfläche.
+//               der Weboberfläche. Ab Server 0.16.0 (Fähigkeit „fritzbox-full“)
+//               zusätzlich der Abschnitt „Alles an der Box“: Oberfläche der
+//               Box, Protokolle, Einstellungen, Sicherung, alle Funktionen
+//               (fritzbox_tools.dart).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'fritzbox_tools.dart';
 import 'nas_page.dart' show fmtBytes;
 
 String _statusLevel(String? s) => switch (s) {
@@ -208,6 +212,8 @@ class _FritzBoxDetailPageState extends State<FritzBoxDetailPage> {
     }
   }
 
+  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
@@ -284,6 +290,42 @@ class _FritzBoxDetailPageState extends State<FritzBoxDetailPage> {
                         label: const Text('Update einspielen')),
                 ]),
               ],
+              if (fritzFull(context)) ...[
+                const SectionHeader('Alles an der Box'),
+                if (admin)
+                  _ToolTile(
+                    icon: Icons.open_in_browser_rounded,
+                    title: 'Oberfläche der Box öffnen',
+                    subtitle: 'Jede Einstellung wie in fritz.box – im Browser, über RIMPERIO',
+                    onTap: () => openFritzWeb(context, widget.id),
+                  ),
+                _ToolTile(
+                  icon: Icons.receipt_long_rounded,
+                  title: 'Protokolle',
+                  subtitle: admin ? 'Ereignisprotokoll und Anrufliste' : 'Ereignisprotokoll',
+                  onTap: () => _push(FritzLogsPage(id: widget.id, name: '${d['name']}')),
+                ),
+                if (admin)
+                  _ToolTile(
+                    icon: Icons.tune_rounded,
+                    title: 'Einstellungen',
+                    subtitle: 'WLAN und Portfreigaben',
+                    onTap: () => _push(FritzSettingsPage(id: widget.id, name: '${d['name']}', hosts: hosts)),
+                  ),
+                _ToolTile(
+                  icon: Icons.backup_rounded,
+                  title: 'Sicherung',
+                  subtitle: 'Konfiguration der Box sichern',
+                  onTap: () => _push(FritzBackupPage(id: widget.id, name: '${d['name']}')),
+                ),
+                if (admin)
+                  _ToolTile(
+                    icon: Icons.apps_rounded,
+                    title: 'Alle Funktionen',
+                    subtitle: 'Jede TR-064-Aktion der Box',
+                    onTap: () => _push(FritzFunctionsPage(id: widget.id, name: '${d['name']}')),
+                  ),
+              ],
               SectionHeader('Heimnetz · ${st['hosts_active'] ?? '–'} aktiv',
                   trailing: TextButton(
                       onPressed: () => setState(() => _allHosts = !_allHosts),
@@ -306,4 +348,24 @@ class _FritzBoxDetailPageState extends State<FritzBoxDetailPage> {
       ),
     );
   }
+}
+
+class _ToolTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  const _ToolTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(bottom: 6),
+        child: ListTile(
+          leading: Icon(icon, color: context.cs.primary),
+          title: Text(title),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: onTap,
+        ),
+      );
 }

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.02.10.00.00
+// Version:      2026.12.07.19.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -261,7 +261,9 @@ class _MorePageState extends State<MorePage> {
         _area(caps, 'fritzbox',
             icon: Icons.router_rounded,
             title: 'FRITZ!Box',
-            subtitle: 'Über den Agent im selben Netz: Internet, WLAN, Heimnetz, Neustart, Update',
+            subtitle: caps.contains('fritzbox-full')
+                ? 'Über den Agent im selben Netz: Oberfläche der Box, Protokolle, WLAN, Portfreigaben, Sicherung, alle Funktionen'
+                : 'Über den Agent im selben Netz: Internet, WLAN, Heimnetz, Neustart, Update',
             onTap: () => FritzBoxPage.open(context)),
         _area(caps, 'backup-jobs',
             icon: Icons.backup_outlined,
