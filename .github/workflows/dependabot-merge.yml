@@ -1,0 +1,66 @@
+# ---------------------------------------------------------------------------
+# Datei:        .github/workflows/dependabot-merge.yml
+# Projekt:      RIMPERIO-App
+# Autor:        Phydran6
+# Version:      2026.12.07.20.00.00
+# Beschreibung: Dependabot-PRs ohne Handarbeit zusammenführen.
+#
+# Ablauf: Dependabot öffnet einen PR (.github/dependabot.yml) -> die CI läuft
+# wie bei jedem PR (Analyse, Tests, Android- und iOS-Build) -> ist sie grün,
+# führt dieser Workflow den PR zusammen. Behebt der PR eine Sicherheitslücke,
+# stößt er die CI auf main an; die baut dann sofort ein Release, und die
+# Geräte holen es über Mehr → App-Update. Andere Updates gehen mit dem
+# nächsten regulären Release raus.
+#
+# Rot = nichts passiert; der PR bleibt offen und Dependabot frischt ihn auf.
+# ---------------------------------------------------------------------------
+name: Dependabot Merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: PR prüfen und zusammenführen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          number="$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" \
+                    --jq '[.[] | select(.user.login == "dependabot[bot]")][0].number // empty')"
+          if [ -z "$number" ]; then echo "Kein offener Dependabot-PR für $BRANCH."; exit 0; fi
+          gh api "repos/$REPO/pulls/$number" > pr.json
+          if [ "$(jq -r .head.sha pr.json)" != "$SHA" ]; then
+            echo "PR #$number hat inzwischen einen neueren Stand - dessen CI entscheidet."; exit 0
+          fi
+          title="$(jq -r .title pr.json)"
+          security=0
+          if jq -r '.body // ""' pr.json | grep -qiE 'vulnerabilit|security advisory|CVE-[0-9]{4}-|GHSA-'; then
+            security=1; title="Sicherheit: $title"
+          fi
+          gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash -f sha="$SHA" \
+            -f commit_title="$title (#$number)" -f commit_message="Automatisch zusammengeführt: CI grün." >/dev/null
+          echo "PR #$number zusammengeführt: $title"
+          # Ein Merge mit dem GITHUB_TOKEN startet keine Workflows - bei
+          # Sicherheitsupdates die CI auf main ausdrücklich anstoßen (= Release).
+          if [ "$security" = 1 ]; then gh workflow run ci.yml --ref main; fi
