@@ -1,0 +1,992 @@
+// ---------------------------------------------------------------------------
+// Datei:        lib/screens/fritzbox_tools.dart
+// Projekt:      RIMPERIO-App
+// Autor:        Phydran6
+// Version:      2026.12.07.19.00.00
+//
+// Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
+//               Fähigkeit „fritzbox-full“):
+//               * Oberfläche der Box öffnen (komplette Weboberfläche im
+//                 Browser des Handys, über RIMPERIO und die Sonde)
+//               * Protokolle: Ereignisprotokoll mit Filtern, Anrufliste
+//               * Einstellungen: WLAN (an/aus, Name, Schlüssel, Kanal,
+//                 sichtbar), Portfreigaben (anlegen, an/aus, entfernen)
+//               * Sicherung: jetzt sichern, Kennwort der Sicherung,
+//                 Backup-Aufträge und Läufe
+//               * Alle Funktionen: jede TR-064-Aktion der Box mit Formular
+// ---------------------------------------------------------------------------
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../ui/scope.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
+import 'nas_page.dart' show fmtBytes;
+
+/// Kann der Server Oberfläche, Protokolle, Einstellungen, Sicherung, TR-064?
+bool fritzFull(BuildContext context) => context.session.hasCapability('fritzbox-full');
+
+/// Komplette Weboberfläche der Box im Browser des Handys. Der Server meldet
+/// sich an und liefert eine Startadresse (60 s gültig, einmal einlösbar); die
+/// Sitzung gilt danach nur in diesem Browser.
+Future<void> openFritzWeb(BuildContext context, int id) async {
+  final api = context.session.api!;
+  try {
+    final r = await api.postJson('/api/fritzbox/$id/web', {});
+    final url = api.server.resolve('${r['url']}');
+    // Custom Tab teilt Cookies und Service Worker mit dem Browser; geht das
+    // nicht, der Browser selbst.
+    final ok = await launchUrl(url, mode: LaunchMode.inAppBrowserView).catchError((_) => false) ||
+        await launchUrl(url, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) showInfo(context, 'Kein Browser zum Öffnen gefunden.');
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
+String _str(Object? v) => v == null ? '' : '$v';
+
+Widget _kv(BuildContext context, String k, String v) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 120, child: Text(k, style: TextStyle(color: context.cs.onSurfaceVariant, fontSize: 13))),
+        Expanded(child: SelectableText(v, style: const TextStyle(fontSize: 13))),
+      ]),
+    );
+
+// =============================================================================
+// Protokolle: Ereignisprotokoll und Anrufliste
+// =============================================================================
+const fritzSources = {
+  'fritzbox-sys': 'System',
+  'fritzbox-net': 'Internet',
+  'fritzbox-wlan': 'WLAN',
+  'fritzbox-fon': 'Telefonie',
+  'fritzbox-usb': 'USB',
+  'fritzbox-auth': 'Anmeldung',
+  'fritzbox-audit': 'Einstellungen',
+  'fritzbox': 'sonstige',
+};
+
+class FritzLogsPage extends StatelessWidget {
+  final int id;
+  final String name;
+  const FritzLogsPage({super.key, required this.id, required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final admin = context.session.isAdmin;
+    return DefaultTabController(
+      length: admin ? 2 : 1,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('Protokolle · $name'),
+          bottom: TabBar(tabs: [
+            const Tab(text: 'Ereignisse'),
+            if (admin) const Tab(text: 'Anrufliste'),
+          ]),
+        ),
+        body: TabBarView(children: [
+          _EventsTab(id: id),
+          if (admin) _CallsTab(id: id),
+        ]),
+      ),
+    );
+  }
+}
+
+class _EventsTab extends StatefulWidget {
+  final int id;
+  const _EventsTab({required this.id});
+  @override
+  State<_EventsTab> createState() => _EventsTabState();
+}
+
+class _EventsTabState extends State<_EventsTab> {
+  final _items = <Map<String, dynamic>>[];
+  bool _more = false;
+  bool _busy = false;
+  Object? _error;
+  String _level = '';
+  String _source = '';
+  final _q = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // context.session braucht den fertigen Baum – erst nach dem ersten Bild laden.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool older = false}) async {
+    setState(() => _busy = true);
+    try {
+      final r = await context.session.api!.getJson('/api/fritzbox/${widget.id}/logs', {
+        'limit': 100,
+        'level': _level,
+        'source': _source,
+        'q': _q.text.trim(),
+        if (older && _items.isNotEmpty) 'before_id': _items.last['id'],
+      });
+      final got = ((r['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+      if (!mounted) return;
+      setState(() {
+        if (!older) _items.clear();
+        _items.addAll(got);
+        _more = r['more'] == true;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _fetchNow() async {
+    setState(() => _busy = true);
+    try {
+      final b = await context.session.api!.postJson('/api/fritzbox/${widget.id}/refresh?logs=true', {});
+      final err = ((b['state'] as Map?)?['errors'] as Map?)?['logs'];
+      if (mounted) showInfo(context, err != null ? '$err' : 'Protokoll von der Box geholt.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.all(12), children: [
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          DropdownButton<String>(
+            value: _level,
+            items: const [
+              DropdownMenuItem(value: '', child: Text('alle Stufen')),
+              DropdownMenuItem(value: 'emergency,alert,critical,error', child: Text('Fehler')),
+              DropdownMenuItem(value: 'warning', child: Text('Warnungen')),
+              DropdownMenuItem(value: 'notice', child: Text('Hinweise')),
+              DropdownMenuItem(value: 'info', child: Text('Info')),
+            ],
+            onChanged: (v) {
+              setState(() => _level = v ?? '');
+              _load();
+            },
+          ),
+          DropdownButton<String>(
+            value: _source,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('alle Bereiche')),
+              for (final e in fritzSources.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) {
+              setState(() => _source = v ?? '');
+              _load();
+            },
+          ),
+          if (context.session.isAdmin)
+            TextButton.icon(
+                onPressed: _busy ? null : _fetchNow,
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Jetzt von der Box holen')),
+        ]),
+        TextField(
+          controller: _q,
+          decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Suchen …',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward_rounded), onPressed: () => _load())),
+          onSubmitted: (_) => _load(),
+        ),
+        const SizedBox(height: 8),
+        if (_error != null) Text('$_error', style: const TextStyle(color: Color(0xFFE5484D))),
+        if (_items.isEmpty && !_busy)
+          const EmptyState(icon: Icons.receipt_long_rounded, title: 'Keine Einträge'),
+        if (_items.isEmpty && _busy) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+        for (final e in _items)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Severity.icon(_str(e['level'])), color: severityColor(context, _str(e['level'])), size: 20),
+            title: Text(_str(e['message'])),
+            subtitle: Text([
+              fullTime(_str(e['timestamp'])),
+              fritzSources[e['source']] ?? _str(e['source']),
+              if (e['event_id'] != null) 'ID ${e['event_id']}',
+            ].join(' · '), style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+          ),
+        if (_more)
+          TextButton(onPressed: _busy ? null : () => _load(older: true), child: const Text('Ältere laden')),
+      ]),
+    );
+  }
+}
+
+const _callLabels = {'1': 'eingehend', '2': 'verpasst', '3': 'ausgehend', '10': 'abgewiesen'};
+
+class _CallsTab extends StatefulWidget {
+  final int id;
+  const _CallsTab({required this.id});
+  @override
+  State<_CallsTab> createState() => _CallsTabState();
+}
+
+class _CallsTabState extends State<_CallsTab> {
+  String _type = '';
+
+  IconData _icon(String t) => switch (t) {
+        '2' => Icons.phone_missed_rounded,
+        '3' || '11' => Icons.call_made_rounded,
+        '10' => Icons.phone_disabled_rounded,
+        _ => Icons.call_received_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return AsyncView<List<Map<String, dynamic>>>(
+      load: () async =>
+          ((await context.session.api!.getRaw('/api/fritzbox/${widget.id}/calls', {'limit': 300})) as List)
+              .cast<Map<String, dynamic>>(),
+      builder: (context, calls, reload) {
+        final shown = _type.isEmpty ? calls : calls.where((c) => c['type'] == _type).toList();
+        return RefreshIndicator(
+          onRefresh: reload,
+          child: ListView(padding: const EdgeInsets.all(12), children: [
+            Wrap(spacing: 6, children: [
+              for (final e in {'': 'alle', ..._callLabels}.entries)
+                ChoiceChip(
+                    label: Text(e.value), selected: _type == e.key, onSelected: (_) => setState(() => _type = e.key)),
+            ]),
+            if (shown.isEmpty) const EmptyState(icon: Icons.phone_rounded, title: 'Keine Anrufe'),
+            for (final c in shown)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(_icon(_str(c['type'])),
+                    color: c['type'] == '2' ? const Color(0xFFE5484D) : cs.onSurfaceVariant),
+                title: Text(_str(c['name']).isNotEmpty ? _str(c['name']) : (_str(c['number']).isEmpty ? 'unbekannt' : _str(c['number']))),
+                subtitle: Text([
+                  fullTime(_str(c['timestamp'])),
+                  _str(c['type_label']),
+                  if (_str(c['name']).isNotEmpty && _str(c['number']).isNotEmpty) _str(c['number']),
+                  if (_str(c['device']).isNotEmpty) _str(c['device']),
+                ].join(' · '), style: const TextStyle(fontSize: 12)),
+                trailing: Text(_str(c['duration']), style: const TextStyle(fontSize: 12)),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+// =============================================================================
+// Einstellungen: WLAN und Portfreigaben
+// =============================================================================
+class FritzSettingsPage extends StatefulWidget {
+  final int id;
+  final String name;
+  final List<Map> hosts;
+  const FritzSettingsPage({super.key, required this.id, required this.name, this.hosts = const []});
+  @override
+  State<FritzSettingsPage> createState() => _FritzSettingsPageState();
+}
+
+class _FritzSettingsPageState extends State<FritzSettingsPage> {
+  final _wlanKey = GlobalKey<AsyncViewState<List<Map<String, dynamic>>>>();
+  final _portKey = GlobalKey<AsyncViewState<Map<String, dynamic>>>();
+  bool _keys = false;
+
+  String _band(Map w) => switch ('${w['band']}') {
+        '2400' => '2,4 GHz',
+        '5000' => '5 GHz',
+        '6000' => '6 GHz',
+        _ => 'WLAN ${w['index']}',
+      };
+
+  Future<void> _editWlan(Map<String, dynamic> w) async {
+    final body = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _WlanSheet(w: w, title: '${_band(w)} · ${w['ssid']}'),
+    );
+    if (body == null || body.isEmpty || !mounted) return;
+    final pw = body['passphrase'] as String?;
+    if (pw != null && (pw.length < 8 || pw.length > 63)) {
+      showInfo(context, 'Der Schlüssel braucht 8 bis 63 Zeichen.');
+      return;
+    }
+    if (body['enabled'] == false &&
+        !await confirmDialog(context, 'WLAN ausschalten?', 'Geräte in „${w['ssid']}“ verlieren die Verbindung.',
+            action: 'Ausschalten', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    try {
+      final r = await context.session.api!.putJson('/api/fritzbox/${widget.id}/wlan/${w['index']}', body);
+      if (mounted) showInfo(context, _str(r['message']));
+      _wlanKey.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _sendPort(Map<String, dynamic> p) async {
+    try {
+      final r = await context.session.api!.postJson('/api/fritzbox/${widget.id}/ports', p);
+      if (mounted) showInfo(context, _str(r['message']));
+      _portKey.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _deletePort(Map p) async {
+    final ok = await confirmDialog(context, 'Portfreigabe entfernen?',
+        '${p['protocol']} ${p['external_port']} → ${p['internal_client']}:${p['internal_port']}',
+        action: 'Entfernen', danger: true);
+    if (!ok || !mounted) return;
+    try {
+      final r = await context.session.api!.postJson('/api/fritzbox/${widget.id}/ports/delete',
+          {'external_port': p['external_port'], 'protocol': p['protocol'], 'remote_host': p['remote_host'] ?? ''});
+      if (mounted) showInfo(context, _str(r['message']));
+      _portKey.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _addPort() async {
+    final body = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _PortSheet(hosts: widget.hosts.where((h) => _str(h['ip']).isNotEmpty).toList()),
+    );
+    if (body != null && mounted) await _sendPort(body);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return Scaffold(
+      appBar: AppBar(title: Text('Einstellungen · ${widget.name}'), actions: [
+        IconButton(
+            tooltip: 'Oberfläche der Box',
+            icon: const Icon(Icons.open_in_browser_rounded),
+            onPressed: () => openFritzWeb(context, widget.id)),
+      ]),
+      body: ListView(padding: const EdgeInsets.all(12), children: [
+        Text('Die häufigsten Einstellungen direkt. Jede andere Einstellung: Oberfläche der Box (oben rechts) '
+            'oder „Alle Funktionen“.', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+        SectionHeader('WLAN',
+            trailing: TextButton(
+                onPressed: () {
+                  setState(() => _keys = !_keys);
+                  _wlanKey.currentState?.reload();
+                },
+                child: Text(_keys ? 'Schlüssel verbergen' : 'Schlüssel anzeigen'))),
+        AsyncView<List<Map<String, dynamic>>>(
+          key: _wlanKey,
+          load: () async => ((await context.session.api!
+                  .getRaw('/api/fritzbox/${widget.id}/wlan', {if (_keys) 'keys': 'true'})) as List)
+              .cast<Map<String, dynamic>>(),
+          builder: (context, wlans, reload) => Column(children: [
+            if (wlans.isEmpty) Text('Keine Funknetze gemeldet.', style: TextStyle(color: cs.onSurfaceVariant)),
+            for (final w in wlans)
+              Card(
+                child: ListTile(
+                  leading: Icon(w['enabled'] == true ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                      color: w['enabled'] == true ? const Color(0xFF30A46C) : cs.outline),
+                  title: Text(_str(w['ssid']).isEmpty ? '–' : _str(w['ssid'])),
+                  subtitle: Text([
+                    _band(w),
+                    w['enabled'] == true ? 'an' : 'aus',
+                    if (w['channel'] != null) 'Kanal ${w['channel']}',
+                    if (w['visible'] == false) 'versteckt',
+                    if (_str(w['passphrase']).isNotEmpty) 'Schlüssel: ${w['passphrase']}',
+                  ].join(' · ')),
+                  trailing: const Icon(Icons.edit_rounded),
+                  onTap: () => _editWlan(w),
+                ),
+              ),
+          ]),
+        ),
+        SectionHeader('Portfreigaben',
+            trailing: TextButton.icon(onPressed: _addPort, icon: const Icon(Icons.add_rounded), label: const Text('Neu'))),
+        AsyncView<Map<String, dynamic>>(
+          key: _portKey,
+          load: () => context.session.api!.getJson('/api/fritzbox/${widget.id}/ports'),
+          builder: (context, d, reload) {
+            final items = ((d['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (items.isEmpty)
+                Text('Keine Portfreigaben über TR-064 sichtbar.', style: TextStyle(color: cs.onSurfaceVariant)),
+              for (final p in items)
+                Card(
+                  child: ListTile(
+                    leading: Switch(
+                      value: p['enabled'] == true,
+                      onChanged: (v) => _sendPort({
+                        'external_port': p['external_port'],
+                        'protocol': p['protocol'],
+                        'internal_client': p['internal_client'],
+                        'internal_port': p['internal_port'],
+                        'description': p['description'] ?? '',
+                        'remote_host': p['remote_host'] ?? '',
+                        'enabled': v,
+                      }),
+                    ),
+                    title: Text(_str(p['description']).isEmpty ? '${p['protocol']} ${p['external_port']}' : _str(p['description'])),
+                    subtitle: Text('${p['protocol']} ${p['external_port']} → ${p['internal_client']}:${p['internal_port']}'),
+                    trailing: IconButton(
+                        tooltip: 'Entfernen',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: () => _deletePort(p)),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Freigaben für die Box selbst (MyFRITZ!, Fernzugang) und IPv6 stehen in der Oberfläche der Box.',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+              ),
+            ]);
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// Formular für ein Funknetz; liefert nur die geänderten Felder zurück.
+class _WlanSheet extends StatefulWidget {
+  final Map<String, dynamic> w;
+  final String title;
+  const _WlanSheet({required this.w, required this.title});
+  @override
+  State<_WlanSheet> createState() => _WlanSheetState();
+}
+
+class _WlanSheetState extends State<_WlanSheet> {
+  late final Map<String, dynamic> w = widget.w;
+  late final _ssid = TextEditingController(text: _str(w['ssid']));
+  late final _key = TextEditingController(text: _str(w['passphrase']));
+  late bool _enabled = w['enabled'] == true;
+  late bool? _visible = w['visible'] as bool?;
+  late final int _oldChannel = (w['channel'] as num?)?.toInt() ?? 0;
+  late int _channel = _oldChannel;
+
+  @override
+  void dispose() {
+    _ssid.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final channels = ((w['possible_channels'] as List?) ?? const []).map((e) => int.tryParse('$e') ?? 0).toSet()
+      ..add(0)
+      ..add(_oldChannel);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('eingeschaltet'),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v)),
+          if (_visible != null)
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Name sichtbar'),
+                value: _visible!,
+                onChanged: (v) => setState(() => _visible = v)),
+          TextField(controller: _ssid, maxLength: 32, decoration: const InputDecoration(labelText: 'Name (SSID)')),
+          TextField(
+            controller: _key,
+            maxLength: 63,
+            decoration: InputDecoration(
+                labelText: 'WLAN-Schlüssel',
+                hintText: w.containsKey('passphrase') ? null : 'unverändert – neuen Schlüssel eingeben'),
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: _channel,
+            decoration: const InputDecoration(labelText: 'Kanal'),
+            items: [
+              for (final c in (channels.toList()..sort()))
+                DropdownMenuItem(value: c, child: Text(c == 0 ? 'automatisch' : '$c')),
+            ],
+            onChanged: (v) => setState(() => _channel = v ?? 0),
+          ),
+          const SizedBox(height: 8),
+          Text('Hängt die Sonde selbst am WLAN, trennt ein Ausschalten oder ein neuer Schlüssel auch RIMPERIO von der Box.',
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: () {
+                final b = <String, dynamic>{};
+                final ssid = _ssid.text.trim();
+                if (_enabled != (w['enabled'] == true)) b['enabled'] = _enabled;
+                if (ssid != _str(w['ssid']) && ssid.isNotEmpty) b['ssid'] = ssid;
+                if (_visible != null && _visible != w['visible']) b['visible'] = _visible;
+                if (_channel != _oldChannel) b['channel'] = _channel;
+                if (_key.text.isNotEmpty && _key.text != _str(w['passphrase'])) b['passphrase'] = _key.text;
+                Navigator.pop(context, b);
+              },
+              child: const Text('Speichern'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Formular für eine neue Portfreigabe.
+class _PortSheet extends StatefulWidget {
+  final List<Map> hosts;
+  const _PortSheet({required this.hosts});
+  @override
+  State<_PortSheet> createState() => _PortSheetState();
+}
+
+class _PortSheetState extends State<_PortSheet> {
+  final _desc = TextEditingController();
+  final _ext = TextEditingController();
+  final _ip = TextEditingController();
+  final _intern = TextEditingController();
+  String _proto = 'TCP';
+
+  @override
+  void dispose() {
+    for (final c in [_desc, _ext, _ip, _intern]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Portfreigabe anlegen', style: Theme.of(context).textTheme.titleMedium),
+          TextField(controller: _desc, maxLength: 64, decoration: const InputDecoration(labelText: 'Bezeichnung')),
+          SegmentedButton<String>(
+            segments: const [ButtonSegment(value: 'TCP', label: Text('TCP')), ButtonSegment(value: 'UDP', label: Text('UDP'))],
+            selected: {_proto},
+            onSelectionChanged: (v) => setState(() => _proto = v.first),
+          ),
+          TextField(
+              controller: _ext, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Port außen')),
+          TextField(
+              controller: _ip,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Gerät (IP im Heimnetz)', hintText: '192.168.178.20')),
+          if (widget.hosts.isNotEmpty)
+            Wrap(spacing: 6, children: [
+              for (final h in widget.hosts.where((h) => h['active'] == true).take(12))
+                ActionChip(
+                    label: Text(_str(h['name']).isEmpty ? _str(h['ip']) : _str(h['name'])),
+                    onPressed: () => setState(() => _ip.text = _str(h['ip']))),
+            ]),
+          TextField(
+              controller: _intern,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Port innen', hintText: 'wie außen')),
+          const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+            const SizedBox(width: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: () {
+                final e = int.tryParse(_ext.text.trim());
+                final i = int.tryParse(_intern.text.trim()) ?? e;
+                if (e == null || _ip.text.trim().isEmpty) return;
+                Navigator.pop(context, {
+                  'external_port': e,
+                  'protocol': _proto,
+                  'internal_client': _ip.text.trim(),
+                  'internal_port': i,
+                  'description': _desc.text.trim(),
+                  'enabled': true,
+                });
+              },
+              child: const Text('Anlegen'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// Sicherung
+// =============================================================================
+class FritzBackupPage extends StatefulWidget {
+  final int id;
+  final String name;
+  const FritzBackupPage({super.key, required this.id, required this.name});
+  @override
+  State<FritzBackupPage> createState() => _FritzBackupPageState();
+}
+
+class _FritzBackupPageState extends State<FritzBackupPage> {
+  final _key = GlobalKey<AsyncViewState<Map<String, dynamic>>>();
+  String? _password;
+
+  static const _status = {'done': 'erledigt', 'error': 'fehlgeschlagen', 'running': 'läuft', 'waiting': 'wartet'};
+
+  Future<void> _showPassword() async {
+    try {
+      final r = await context.session.api!.getJson('/api/fritzbox/${widget.id}/export-password');
+      if (mounted) setState(() => _password = _str(r['password']));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _run(Map j) async {
+    try {
+      await context.session.api!.postJson('/api/backups/jobs/${j['id']}/run', {});
+      if (mounted) showInfo(context, 'Auftrag „${j['name']}“ gestartet.');
+      await Future<void>.delayed(const Duration(seconds: 2));
+      _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final admin = context.session.isAdmin;
+    return Scaffold(
+      appBar: AppBar(title: Text('Sicherung · ${widget.name}')),
+      body: AsyncView<Map<String, dynamic>>(
+        key: _key,
+        load: () => context.session.api!.getJson('/api/fritzbox/${widget.id}/backups'),
+        builder: (context, d, reload) {
+          final jobs = ((d['jobs'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          final runs = ((d['runs'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(padding: const EdgeInsets.all(12), children: [
+              Text('Die Sicherung enthält alle Einstellungen der Box – dieselbe .export-Datei wie „System → Sicherung“. '
+                  'Zugangsdaten darin sind mit dem Kennwort der Sicherung verschlüsselt; es liegt im Tresor.',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              if (admin) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                    onPressed: _showPassword,
+                    icon: const Icon(Icons.key_rounded),
+                    label: const Text('Kennwort der Sicherung anzeigen')),
+                if (_password != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: SelectableText(_password!, style: const TextStyle(fontFamily: 'monospace')),
+                    trailing: IconButton(
+                      tooltip: 'Kopieren',
+                      icon: const Icon(Icons.copy_rounded),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: _password!));
+                        showInfo(context, 'Kopiert.');
+                      },
+                    ),
+                  ),
+              ],
+              const SectionHeader('Backup-Aufträge'),
+              if (jobs.isEmpty)
+                Text('Noch kein Auftrag. Anlegen in der Weboberfläche: Backup → Aufträge → FRITZ!Box-Konfiguration '
+                    '(Zeitplan, Ort, Aufbewahrung). Er läuft auch automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              for (final j in jobs)
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                        j['last_status'] == 'done'
+                            ? Icons.check_circle_rounded
+                            : (j['last_status'] == 'error' ? Icons.error_rounded : Icons.schedule_rounded),
+                        color: j['last_status'] == 'done'
+                            ? const Color(0xFF30A46C)
+                            : (j['last_status'] == 'error' ? const Color(0xFFE5484D) : cs.outline)),
+                    title: Text(_str(j['name'])),
+                    subtitle: Text('${(j['target'] as Map?)?['name'] ?? 'kein Ort'} · zuletzt ${relativeTime(j['last_ok_at'] as String?)}'),
+                    trailing: admin
+                        ? (j['running'] == true
+                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                            : TextButton(onPressed: () => _run(j), child: const Text('Jetzt')))
+                        : null,
+                  ),
+                ),
+              if (runs.isNotEmpty) const SectionHeader('Letzte Läufe'),
+              for (final r in runs)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${fullTime(r['started_at'] as String?)} · ${_status[r['status']] ?? r['status']}'),
+                  subtitle: Text(_str(r['error']).isNotEmpty
+                      ? _str(r['error'])
+                      : '${fmtBytes(r['size_bytes'])} · FRITZ!OS ${(r['detail'] as Map?)?['firmware'] ?? '–'}'),
+                ),
+              const SectionHeader('Wiederherstellen'),
+              Text('Datei in der Weboberfläche herunterladen (Backup → Läufe), dann Oberfläche der Box öffnen → '
+                  'System → Sicherung → Wiederherstellen, Kennwort der Sicherung eingeben. Die Box verlangt dabei meist '
+                  'eine Bestätigung direkt am Gerät.',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              if (admin)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: OutlinedButton.icon(
+                      onPressed: () => openFritzWeb(context, widget.id),
+                      icon: const Icon(Icons.open_in_browser_rounded),
+                      label: const Text('Oberfläche der Box öffnen')),
+                ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// Alle Funktionen (TR-064)
+// =============================================================================
+class FritzFunctionsPage extends StatefulWidget {
+  final int id;
+  final String name;
+  const FritzFunctionsPage({super.key, required this.id, required this.name});
+  @override
+  State<FritzFunctionsPage> createState() => _FritzFunctionsPageState();
+}
+
+class _FritzFunctionsPageState extends State<FritzFunctionsPage> {
+  final _key = GlobalKey<AsyncViewState<List<Map<String, dynamic>>>>();
+  String _q = '';
+  bool _onlyRead = false;
+  bool _fresh = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return Scaffold(
+      appBar: AppBar(title: Text('Alle Funktionen · ${widget.name}'), actions: [
+        IconButton(
+            tooltip: 'Neu von der Box holen',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () {
+              _fresh = true;
+              _key.currentState?.reload();
+            }),
+      ]),
+      body: AsyncView<List<Map<String, dynamic>>>(
+        key: _key,
+        load: () async {
+          final fresh = _fresh;
+          _fresh = false;
+          return ((await context.session.api!
+                  .getRaw('/api/fritzbox/${widget.id}/tr064', {if (fresh) 'fresh': 'true'})) as List)
+              .cast<Map<String, dynamic>>();
+        },
+        builder: (context, services, reload) {
+          final needle = _q.trim().toLowerCase();
+          final shown = <Map<String, dynamic>>[];
+          for (final s in services) {
+            var actions = ((s['actions'] as List?) ?? const []).cast<Map<String, dynamic>>();
+            if (_onlyRead) actions = actions.where((a) => a['readonly'] == true).toList();
+            if (needle.isNotEmpty && !_str(s['name']).toLowerCase().contains(needle)) {
+              actions = actions.where((a) => _str(a['name']).toLowerCase().contains(needle)).toList();
+            }
+            if (actions.isNotEmpty) shown.add({...s, 'actions': actions});
+          }
+          return ListView(padding: const EdgeInsets.all(12), children: [
+            Text('Alles, was die Box über TR-064 anbietet – so, wie sie es selbst beschreibt. Lesen ändert nichts; '
+                'alles andere fragt vorher nach und steht im Systemtagebuch.',
+                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            TextField(
+              decoration: const InputDecoration(isDense: true, hintText: 'Dienst oder Funktion suchen …', prefixIcon: Icon(Icons.search_rounded)),
+              onChanged: (v) => setState(() => _q = v),
+            ),
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('nur lesende Funktionen'),
+                value: _onlyRead,
+                onChanged: (v) => setState(() => _onlyRead = v)),
+            for (final s in shown)
+              ExpansionTile(
+                key: PageStorageKey(s['service']),
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded: needle.isNotEmpty,
+                title: Text('${s['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(':${s['version']} · ${(s['actions'] as List).length} Funktionen', style: const TextStyle(fontSize: 12)),
+                children: [
+                  for (final a in (s['actions'] as List).cast<Map<String, dynamic>>())
+                    ListTile(
+                      dense: true,
+                      leading: Icon(a['readonly'] == true ? Icons.visibility_outlined : Icons.edit_outlined,
+                          size: 18, color: a['readonly'] == true ? cs.onSurfaceVariant : const Color(0xFFF5A524)),
+                      title: Text(_str(a['name']), style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => FritzActionPage(id: widget.id, name: widget.name, service: s, action: a))),
+                    ),
+                ],
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+class FritzActionPage extends StatefulWidget {
+  final int id;
+  final String name;
+  final Map<String, dynamic> service;
+  final Map<String, dynamic> action;
+  const FritzActionPage(
+      {super.key, required this.id, required this.name, required this.service, required this.action});
+  @override
+  State<FritzActionPage> createState() => _FritzActionPageState();
+}
+
+class _FritzActionPageState extends State<FritzActionPage> {
+  late final List<Map<String, dynamic>> _args =
+      ((widget.action['in'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  late final Map<String, TextEditingController> _ctrl = {
+    for (final a in _args)
+      if (((a['allowed'] as List?) ?? const []).isEmpty && a['type'] != 'boolean')
+        _str(a['name']): TextEditingController(text: _str(a['default'])),
+  };
+  late final Map<String, String> _choice = {
+    for (final a in _args)
+      if (((a['allowed'] as List?) ?? const []).isNotEmpty)
+        _str(a['name']): _str(a['default']).isNotEmpty ? _str(a['default']) : _str((a['allowed'] as List).first)
+      else if (a['type'] == 'boolean')
+        _str(a['name']): _str(a['default']).isNotEmpty ? _str(a['default']) : '0',
+  };
+  Map<String, dynamic>? _result;
+  bool _busy = false;
+  Object? _error;
+
+  bool get _readonly => widget.action['readonly'] == true;
+
+  @override
+  void dispose() {
+    for (final c in _ctrl.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    if (!_readonly &&
+        !await confirmDialog(context, '${widget.action['name']} ausführen?',
+            'Das ändert etwas an „${widget.name}“.', action: 'Ausführen', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+    });
+    try {
+      final args = {
+        for (final e in _ctrl.entries) e.key: e.value.text,
+        ..._choice,
+      };
+      final r = await context.session.api!.postJson('/api/fritzbox/${widget.id}/tr064', {
+        'service': widget.service['service'],
+        'action': widget.action['name'],
+        'args': args,
+        'confirm': !_readonly,
+      });
+      if (mounted) setState(() => _result = (r['result'] as Map?)?.cast<String, dynamic>() ?? {});
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return Scaffold(
+      appBar: AppBar(title: Text('${widget.action['name']}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Row(children: [
+          Pill(_readonly ? 'liest' : 'ändert', color: _readonly ? cs.onSurfaceVariant : const Color(0xFFF5A524)),
+          const SizedBox(width: 8),
+          Expanded(child: Text('${widget.service['name']}', style: const TextStyle(fontWeight: FontWeight.w600))),
+        ]),
+        const SizedBox(height: 4),
+        Text('${widget.service['service']}', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
+        const SizedBox(height: 12),
+        if (_args.isEmpty) Text('Keine Angaben nötig.', style: TextStyle(color: cs.onSurfaceVariant)),
+        for (final a in _args)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _choice.containsKey(_str(a['name']))
+                ? DropdownButtonFormField<String>(
+                    initialValue: _choice[_str(a['name'])],
+                    decoration: InputDecoration(labelText: '${a['name']} (${a['type']})'),
+                    items: [
+                      for (final v in (((a['allowed'] as List?) ?? const []).isNotEmpty
+                          ? (a['allowed'] as List).map((e) => '$e')
+                          : const ['1', '0']))
+                        DropdownMenuItem(value: v, child: Text(v)),
+                    ],
+                    onChanged: (v) => setState(() => _choice[_str(a['name'])] = v ?? ''),
+                  )
+                : TextField(
+                    controller: _ctrl[_str(a['name'])],
+                    keyboardType: RegExp(r'^(ui|i)\d$').hasMatch(_str(a['type'])) ? TextInputType.number : TextInputType.text,
+                    decoration: InputDecoration(labelText: '${a['name']} (${a['type']})'),
+                  ),
+          ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          style: _readonly ? null : FilledButton.styleFrom(backgroundColor: const Color(0xFFE5484D)),
+          onPressed: _busy ? null : _run,
+          icon: _busy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(_readonly ? Icons.visibility_rounded : Icons.play_arrow_rounded),
+          label: Text(_readonly ? 'Lesen' : 'Ausführen'),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('$_error',
+                style: const TextStyle(color: Color(0xFFE5484D))),
+          ),
+        if (_result != null) ...[
+          const SectionHeader('Antwort der Box'),
+          if (_result!.isEmpty) Text('Ausgeführt – keine Rückgabewerte.', style: TextStyle(color: cs.onSurfaceVariant)),
+          for (final e in _result!.entries) _kv(context, e.key, _str(e.value)),
+        ],
+      ]),
+    );
+  }
+}
