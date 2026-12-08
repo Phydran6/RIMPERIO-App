@@ -2,7 +2,7 @@
 // Datei:        lib/core/notifications.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.12.00.00
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Benachrichtigungen. Der Server kennt keinen Push-Dienst — die
 //               App fragt deshalb neue Meldungen ab, mit dem Geräteschlüssel
@@ -17,7 +17,10 @@
 //               App-Version auf GitHub gibt (lib/core/app_update.dart). Solange
 //               ein Update offen ist, kommt einmal am Tag eine Benachrichtigung
 //               (im Hintergrund nur 8–21 Uhr); Tippen öffnet Mehr → App-Update.
+//               Tippen auf eine Meldung öffnet sie samt System, um das es geht
+//               (Payload 'n:' + JSON mit „target“, lib/screens/notification_open.dart).
 // ---------------------------------------------------------------------------
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -34,6 +37,20 @@ const _channelId = 'rimperio_alerts';
 const _updateChannelId = 'rimperio_app_update';
 const _updateNotificationId = 0x52494D; // fest: neue Version ersetzt die alte Meldung
 const appUpdatePayload = 'app_update';
+
+/// Payload einer Meldung vom Server: 'n:' + JSON (Meldung samt Ziel).
+const notificationPayloadPrefix = 'n:';
+
+/// Aus dem Payload einer angetippten Benachrichtigung die Meldung zurückholen.
+Map<String, dynamic>? notificationFromPayload(String? payload) {
+  if (payload == null || !payload.startsWith(notificationPayloadPrefix)) return null;
+  try {
+    final d = jsonDecode(payload.substring(notificationPayloadPrefix.length));
+    return d is Map<String, dynamic> ? d : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 final _plugin = FlutterLocalNotificationsPlugin();
 bool _initialized = false;
@@ -281,6 +298,13 @@ class Notifications {
       id: (n['id'] as int?) ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
       title: n['title'] as String? ?? 'RIMPERIO',
       body: n['body'] as String? ?? '',
+      // Tippen führt zur Meldung und zum System (lib/screens/notification_open.dart).
+      payload: notificationPayloadPrefix +
+          jsonEncode({
+            for (final k in const ['id', 'title', 'level', 'created_at', 'category', 'action', 'link', 'target'])
+              if (n[k] != null) k: n[k],
+            if (n['body'] != null) 'body': '${n['body']}'.length > 1500 ? '${n['body']}'.substring(0, 1500) : n['body'],
+          }),
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
