@@ -273,7 +273,7 @@ jobs:
 
       # Zuerst Universal-APK und AAB, danach die APKs je Prozessortyp: ältere
       # App-Ausgaben nehmen die erste APK des Releases.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.name }}
           target_commitish: ${{ github.sha }}

@@ -4,7 +4,7 @@
 // Autor:        Phydran6
 // Version:      2026.12.08.12.00.00
 //
-// Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, Logs (eigener Bereich),
+// Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
 //               Dienste-Status, Agent-Update,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
@@ -19,6 +19,7 @@ import '../core/storage.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'agent_update_page.dart';
+import 'ai_connect_page.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
 import 'chat_page.dart';
@@ -227,6 +228,12 @@ class _MorePageState extends State<MorePage> {
             title: 'Analyse-Chat',
             subtitle: '„Was ist los?“ – prüft Logs, Alarme und Checks selbst',
             onTap: () => ChatPage.open(context)),
+        if (s.isAdmin)
+          _area(caps, 'ai-connect',
+              icon: Icons.add_link_rounded,
+              title: 'KI verbinden',
+              subtitle: 'Open WebUI, Ollama, Claude, ChatGPT oder n8n – mit Assistent',
+              onTap: () => AiConnectPage.open(context)),
         ListTile(
           leading: const Icon(Icons.receipt_long_rounded),
           title: const Text('Logs'),
