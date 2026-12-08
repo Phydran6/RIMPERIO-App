@@ -1,0 +1,728 @@
+// ---------------------------------------------------------------------------
+// Datei:        lib/screens/ai_connect_page.dart
+// Projekt:      RIMPERIO-App
+// Autor:        Phydran6
+// Version:      2026.12.07.20.00.00
+//
+// Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
+//               Übersicht: was ist verbunden, testen, trennen, für Benutzer
+//               freigeben. Darunter die Wege nach Art – eigene KI im Netz
+//               (Open WebUI, Ollama, OpenAI-kompatibel), KI-Dienst (Claude über
+//               die Anthropic Console, ChatGPT) und Workflow (n8n). Ein Tipp
+//               öffnet den Assistenten für genau diesen Weg: Adresse, Schlüssel
+//               (mit Knopf zur Schlüssel-Seite im Browser), Modelle laden und
+//               wählen, verbinden und gleich testen.
+//               Server: GET/PUT /api/ai/config, POST /api/ai/models, POST /api/ai/test.
+//               Was die Wege können, liefert der Server (Katalog) – neue Wege
+//               erscheinen ohne App-Update unter „Weitere“.
+// ---------------------------------------------------------------------------
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/api.dart';
+import '../ui/scope.dart';
+import '../ui/widgets.dart';
+
+/// Kurzer Name und Symbol je Weg; unbekannte Wege nehmen den Namen vom Server.
+const _short = <String, String>{
+  'openwebui': 'Open WebUI',
+  'ollama': 'Ollama',
+  'openai_compatible': 'OpenAI-kompatibel',
+  'anthropic': 'Claude',
+  'openai': 'ChatGPT',
+  'n8n_local': 'n8n auf diesem Server',
+  'n8n_external': 'n8n extern',
+};
+
+const _subtitle = <String, String>{
+  'openwebui': 'Deine Open-WebUI-Instanz – Modell aus der Liste wählen',
+  'ollama': 'Direkt an Ollama im eigenen Netz, ohne Schlüssel',
+  'openai_compatible': 'LM Studio, vLLM, LiteLLM, LocalAI …',
+  'anthropic': 'Schlüssel in der Anthropic Console erstellen und einfügen',
+  'openai': 'Schlüssel auf der OpenAI-Plattform erstellen und einfügen',
+  'n8n_local': 'Workflow im n8n-Container neben RIMPERIO',
+  'n8n_external': 'Webhook eines n8n außerhalb dieses Servers',
+};
+
+const _groups = <(String, List<String>)>[
+  ('Eigene KI im Netz', ['openwebui', 'ollama', 'openai_compatible']),
+  ('KI-Dienst im Internet', ['anthropic', 'openai']),
+  ('Workflow', ['n8n_local', 'n8n_external']),
+];
+
+IconData _icon(String id) => switch (id) {
+      'openwebui' => Icons.forum_outlined,
+      'ollama' => Icons.memory_rounded,
+      'openai_compatible' => Icons.hub_outlined,
+      'anthropic' => Icons.auto_awesome_rounded,
+      'openai' => Icons.chat_bubble_outline_rounded,
+      'n8n_local' || 'n8n_external' => Icons.account_tree_outlined,
+      _ => Icons.psychology_outlined,
+    };
+
+/// Das Theme macht Knöpfe volle Breite; in Zeilen und neben Text kompakt.
+final _compact = ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(0, 44)));
+
+String _name(Map<String, dynamic> p) => _short[p['id']] ?? '${p['label'] ?? p['id']}';
+
+Future<void> _openUrl(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url.trim());
+  final ok = uri != null && uri.hasScheme && await launchUrl(uri, mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) showInfo(context, 'Konnte $url nicht öffnen.');
+}
+
+/// Probelauf auf dem Server und Ergebnis als Dialog. true = Verbindung steht.
+Future<bool> _runTest(BuildContext context) async {
+  final api = context.session.api!;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(children: [
+        CircularProgressIndicator(),
+        SizedBox(width: 20),
+        Expanded(child: Text('Frage die KI mit einer Beispielzeile …')),
+      ]),
+    ),
+  );
+  Map<String, dynamic>? res;
+  Object? err;
+  try {
+    res = await api.postJson('/api/ai/test', const {}, timeout: const Duration(seconds: 150));
+  } catch (e) {
+    err = e;
+  }
+  if (!context.mounted) return false;
+  Navigator.of(context, rootNavigator: true).pop();
+  final ok = res?['ok'] == true;
+  final text = err != null
+      ? (err is ApiException ? err.message : '$err')
+      : ok
+          ? 'Antwort${res?['model'] != null ? ' von ${res!['model']}' : ''}:\n\n${res?['answer'] ?? ''}'
+          : '${res?['message'] ?? 'Keine Antwort.'}';
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+          size: 36, color: ok ? const Color(0xFF30A46C) : const Color(0xFFE5484D)),
+      title: Text(ok ? 'Verbindung steht' : 'Test fehlgeschlagen'),
+      content: SingleChildScrollView(child: SelectableText(text)),
+      actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+    ),
+  );
+  return ok;
+}
+
+// =============================================================================
+// Übersicht
+// =============================================================================
+class AiConnectPage extends StatefulWidget {
+  const AiConnectPage({super.key});
+
+  static Future<void> open(BuildContext context) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiConnectPage()));
+
+  @override
+  State<AiConnectPage> createState() => _AiConnectPageState();
+}
+
+class _AiConnectPageState extends State<AiConnectPage> {
+  final _view = GlobalKey<AsyncViewState<Map<String, dynamic>>>();
+
+  Future<void> _reload() async => _view.currentState?.reload();
+
+  Future<void> _put(Map<String, Object?> body, String done) async {
+    try {
+      await context.session.api!.putJson('/api/ai/config', body);
+      if (mounted) showInfo(context, done);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    await _reload();
+  }
+
+  Future<void> _disconnect() async {
+    final ok = await confirmDialog(context, 'KI trennen?',
+        'Analyse-Chat, Log-Auswertung und KI-Einschätzung der Updates sind danach aus. '
+            'Ein gespeicherter Schlüssel wird gelöscht.',
+        action: 'Trennen', danger: true);
+    if (ok) await _put({'provider': 'off', 'clear_api_key': true}, 'KI getrennt.');
+  }
+
+  Future<void> _wizard(Map<String, dynamic> provider, Map<String, dynamic> config) async {
+    final changed = await AiProviderWizard.open(context, provider, config);
+    if (changed == true) await _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('KI verbinden')),
+      body: AsyncView<Map<String, dynamic>>(
+        key: _view,
+        load: () => context.session.api!.getJson('/api/ai/config'),
+        builder: (context, data, reload) {
+          final config = Map<String, dynamic>.from(data['config'] as Map? ?? const {});
+          final providers = [
+            for (final p in (data['providers'] as List? ?? const []))
+              if (p is Map && p['id'] != 'off') Map<String, dynamic>.from(p)
+          ];
+          final byId = {for (final p in providers) p['id'] as String: p};
+          final known = _groups.expand((g) => g.$2).toSet();
+          final current = '${config['provider'] ?? 'off'}';
+
+          Widget tile(Map<String, dynamic> p) {
+            final active = p['id'] == current;
+            return ListTile(
+              leading: Icon(_icon('${p['id']}'), color: active ? context.cs.primary : null),
+              title: Text(_name(p)),
+              subtitle: Text(_subtitle[p['id']] ?? '${p['hint'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: active
+                  ? Icon(Icons.check_circle_rounded, color: context.cs.primary)
+                  : const Icon(Icons.chevron_right),
+              onTap: () => _wizard(p, config),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                _StatusCard(
+                  config: config,
+                  provider: byId[current],
+                  onTest: () => _runTest(context),
+                  onEdit: byId[current] == null ? null : () => _wizard(byId[current]!, config),
+                  onDisconnect: _disconnect,
+                ),
+                if (current != 'off')
+                  SwitchListTile(
+                    secondary: const Icon(Icons.group_outlined),
+                    title: const Text('Auch für Benutzer freigeben'),
+                    subtitle: const Text('Sonst können nur Administratoren Logs an die KI geben'),
+                    value: config['enabled_for_users'] == true,
+                    onChanged: (v) => _put({'enabled_for_users': v},
+                        v ? 'Für alle Benutzer freigegeben.' : 'Nur noch für Administratoren.'),
+                  ),
+                for (final g in _groups)
+                  if (g.$2.any(byId.containsKey)) ...[
+                    SectionHeader(g.$1),
+                    for (final id in g.$2)
+                      if (byId[id] != null) tile(byId[id]!),
+                  ],
+                if (providers.any((p) => !known.contains(p['id']))) ...[
+                  const SectionHeader('Weitere'),
+                  for (final p in providers)
+                    if (!known.contains(p['id'])) tile(p),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  final Map<String, dynamic> config;
+  final Map<String, dynamic>? provider;
+  final VoidCallback onTest;
+  final VoidCallback? onEdit;
+  final VoidCallback onDisconnect;
+  const _StatusCard(
+      {required this.config, required this.provider, required this.onTest, required this.onEdit, required this.onDisconnect});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final on = provider != null;
+    final model = '${config['model'] ?? ''}';
+    final url = '${config['webhook_url'] ?? ''}';
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(on ? _icon('${provider!['id']}') : Icons.power_off_outlined,
+                size: 32, color: on ? cs.primary : cs.outline),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(on ? 'Verbunden: ${_name(provider!)}' : 'Keine KI verbunden',
+                    style: Theme.of(context).textTheme.titleMedium),
+                if (on && model.isNotEmpty) Text('Modell: $model'),
+                if (on && url.isNotEmpty)
+                  Text(url, style: TextStyle(color: cs.outline), maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (on && provider!['local'] == true)
+                  Text('Logdaten bleiben im eigenen Netz', style: TextStyle(color: cs.outline)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text(
+            on
+                ? 'Die KI beantwortet den Analyse-Chat, erklärt Logzeilen und schätzt Updates ein.'
+                : 'Unten einen Weg wählen – der Assistent führt durch Adresse, Schlüssel und Modell.',
+            style: TextStyle(color: cs.outline),
+          ),
+          if (on) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                  style: _compact,
+                  onPressed: onTest, icon: const Icon(Icons.play_arrow_rounded), label: const Text('Testen')),
+              if (onEdit != null)
+                OutlinedButton.icon(
+                    style: _compact,
+                    onPressed: onEdit, icon: const Icon(Icons.tune_rounded), label: const Text('Ändern')),
+              TextButton.icon(
+                  onPressed: onDisconnect, icon: const Icon(Icons.link_off_rounded), label: const Text('Trennen')),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// Assistent je Weg
+// =============================================================================
+
+/// Was der Assistent je Weg zusätzlich erklärt. Fehlt ein Eintrag, reicht der
+/// Hinweis des Servers.
+class _Guide {
+  final String? url;     // zur Adresse
+  final String? key;     // zum Schlüssel
+  final String? keyButton;
+  final String? models;  // wenn die Liste leer bleibt
+  final String? webhook;
+  const _Guide({this.url, this.key, this.keyButton, this.models, this.webhook});
+}
+
+const _guides = <String, _Guide>{
+  'anthropic': _Guide(
+    key: '1. Anthropic Console öffnen und anmelden (eigenes Konto – ein Claude-Abo auf claude.ai '
+        'gilt hier nicht).\n'
+        '2. Unter „Billing“ Guthaben aufladen – ohne Guthaben lehnt die API ab.\n'
+        '3. „API Keys“ → „Create Key“, Name z. B. RIMPERIO, den Schlüssel (sk-ant-…) kopieren '
+        'und hier einfügen.',
+    keyButton: 'Anthropic Console öffnen',
+  ),
+  'openai': _Guide(
+    key: '1. OpenAI-Plattform öffnen und anmelden (ein ChatGPT-Plus-Abo gilt hier nicht).\n'
+        '2. Unter „Billing“ Guthaben aufladen.\n'
+        '3. „API keys“ → „Create new secret key“, den Schlüssel (sk-…) kopieren und hier einfügen.',
+    keyButton: 'OpenAI-Plattform öffnen',
+  ),
+  'openwebui': _Guide(
+    url: 'Die Adresse, unter der du Open WebUI im Browser öffnest. Sie muss vom RIMPERIO-Server '
+        'aus erreichbar sein.',
+    keyButton: 'Open WebUI öffnen',
+    models: 'Keine Modelle? In Open WebUI unter Admin-Bereich → Einstellungen → Verbindungen '
+        'prüfen, ob Ollama bzw. ein Anbieter eingetragen ist.',
+  ),
+  'ollama': _Guide(
+    url: 'Ollama hört von Haus aus nur auf dem eigenen Rechner. Dort einmal\n'
+        '  sudo systemctl edit ollama\n'
+        'und unter [Service] Environment="OLLAMA_HOST=0.0.0.0" eintragen, dann\n'
+        '  sudo systemctl restart ollama\n'
+        'Unter Windows/macOS die Umgebungsvariable OLLAMA_HOST=0.0.0.0 setzen und Ollama neu starten.',
+    models: 'Noch kein Modell? Auf dem Ollama-Rechner z. B. „ollama pull llama3.2“ ausführen '
+        'und dann neu laden.',
+  ),
+  'openai_compatible': _Guide(
+    url: 'LM Studio: Developer → „Start Server“ und „Serve on Local Network“ einschalten '
+        '(Port 1234). vLLM, LiteLLM, LocalAI: die Basis-Adresse des Servers.',
+  ),
+  'n8n_local': _Guide(
+    webhook: '1. n8n als Zusatzdienst installieren (Weboberfläche → RIMPERIO-Server → Zusatzdienste).\n'
+        '2. In n8n einen Workflow mit einem „Webhook“-Knoten (POST, Pfad „rimperio“) anlegen; am Ende '
+        'ein „Respond to Webhook“-Knoten mit der Antwort der KI.\n'
+        '3. Workflow aktivieren. Die Adresse unten passt dann schon.',
+  ),
+  'n8n_external': _Guide(
+    webhook: 'Im Webhook-Knoten die „Production URL“ kopieren (nicht die Test-URL) und den Workflow '
+        'aktivieren. Zur Absicherung im Knoten „Header Auth“ wählen und denselben Header unten '
+        'eintragen.',
+  ),
+};
+
+class AiProviderWizard extends StatefulWidget {
+  final Map<String, dynamic> provider;
+  final Map<String, dynamic> config;
+  const AiProviderWizard({super.key, required this.provider, required this.config});
+
+  /// true, wenn etwas gespeichert wurde.
+  static Future<bool?> open(BuildContext context, Map<String, dynamic> provider, Map<String, dynamic> config) =>
+      Navigator.of(context)
+          .push<bool>(MaterialPageRoute(builder: (_) => AiProviderWizard(provider: provider, config: config)));
+
+  @override
+  State<AiProviderWizard> createState() => _AiProviderWizardState();
+}
+
+class _AiProviderWizardState extends State<AiProviderWizard> {
+  late final String _id = '${widget.provider['id']}';
+  late final bool _same = widget.config['provider'] == _id;
+  late final _Guide _guide = _guides[_id] ?? const _Guide();
+
+  late final _url = TextEditingController(
+      text: _same ? '${widget.config['webhook_url'] ?? ''}' : '${widget.provider['default_url'] ?? ''}');
+  final _key = TextEditingController();
+  late final _model = TextEditingController(
+      text: _same && '${widget.config['model'] ?? ''}'.isNotEmpty
+          ? '${widget.config['model']}'
+          : '${widget.provider['default_model'] ?? ''}');
+  late final _header = TextEditingController(text: _same ? '${widget.config['webhook_header'] ?? ''}' : '');
+  late bool _verifyTls = _same ? widget.config['verify_tls'] != false : true;
+
+  bool _showKey = false;
+  bool _loadingModels = false;
+  bool _allModels = false;
+  bool _saving = false;
+  List<Map<String, dynamic>>? _models;
+  String? _modelsError;
+
+  bool get _needsUrl => widget.provider['needs_url'] == true;
+  bool get _needsKey => widget.provider['needs_key'] == true;
+  bool get _keyOptional => widget.provider['key_optional'] == true;
+  bool get _hasKey => _needsKey || _keyOptional;
+  bool get _keySaved => _same && widget.config['api_key_set'] == true;
+  bool get _isWebhook => _id.startsWith('n8n');
+  bool get _hasModels => !_isWebhook;
+
+  @override
+  void initState() {
+    super.initState();
+    // Schon eingerichtet: die Liste gleich zeigen.
+    if (_same && _hasModels) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadModels(quiet: true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _key.dispose();
+    _model.dispose();
+    _header.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = d?.text?.trim() ?? '';
+    if (t.isEmpty) {
+      if (mounted) showInfo(context, 'Die Zwischenablage ist leer.');
+      return;
+    }
+    setState(() => _key.text = t);
+  }
+
+  Future<void> _loadModels({bool quiet = false}) async {
+    if (_needsUrl && _url.text.trim().isEmpty) {
+      setState(() => _modelsError = 'Bitte zuerst die Adresse eintragen.');
+      return;
+    }
+    if (_needsKey && _key.text.trim().isEmpty && !_keySaved) {
+      setState(() => _modelsError = 'Bitte zuerst den Schlüssel einfügen.');
+      return;
+    }
+    setState(() {
+      _loadingModels = true;
+      _modelsError = null;
+    });
+    try {
+      final r = await context.session.api!.postJson('/api/ai/models', {
+        'provider': _id,
+        'webhook_url': _url.text.trim(),
+        'api_key': _key.text.trim(),
+        'verify_tls': _verifyTls,
+      });
+      final list = [
+        for (final m in (r['models'] as List? ?? const []))
+          if (m is Map && m['id'] != null) Map<String, dynamic>.from(m)
+      ];
+      if (!mounted) return;
+      setState(() {
+        _models = list;
+        final err = '${r['error'] ?? ''}';
+        _modelsError = err.isNotEmpty ? err : (list.isEmpty ? (_guide.models ?? 'Die Gegenstelle nennt keine Modelle.') : null);
+        // Adresse so übernehmen, wie der Server sie verstanden hat.
+        final base = '${r['base'] ?? ''}';
+        if (_needsUrl && !_isWebhook && base.isNotEmpty) _url.text = base;
+        final ids = list.map((m) => '${m['id']}').toList();
+        if (list.isNotEmpty && !ids.contains(_model.text.trim())) _model.text = ids.first;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _modelsError = e is ApiException ? e.message : '$e');
+      if (!quiet) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _loadingModels = false);
+    }
+  }
+
+  String? _missing() {
+    if (_needsUrl && _url.text.trim().isEmpty) return 'Bitte die Adresse eintragen.';
+    if (_needsKey && _key.text.trim().isEmpty && !_keySaved) return 'Bitte den Schlüssel einfügen.';
+    if (_hasModels && _model.text.trim().isEmpty && widget.provider['default_model'].toString().isEmpty) {
+      return 'Bitte ein Modell wählen – „Modelle laden“ zeigt, was es gibt.';
+    }
+    return null;
+  }
+
+  Future<void> _connect() async {
+    final miss = _missing();
+    if (miss != null) {
+      showInfo(context, miss);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await context.session.api!.putJson('/api/ai/config', {
+        'provider': _id,
+        if (_hasModels) 'model': _model.text.trim(),
+        'webhook_url': _url.text.trim(),
+        'verify_tls': _verifyTls,
+        if (_key.text.trim().isNotEmpty) 'api_key': _key.text.trim(),
+        if (_isWebhook) 'webhook_header': _header.text.trim(),
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showError(context, e);
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    final ok = await _runTest(context);
+    if (ok && mounted) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final p = widget.provider;
+    var n = 0;
+    final keyUrl = '${p['key_url'] ?? ''}';
+    final keyHint = '${p['key_hint'] ?? ''}';
+
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_name(p))),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(_icon(_id), color: cs.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${p['hint'] ?? ''}'),
+                      if (p['local'] == true) ...[
+                        const SizedBox(height: 6),
+                        Text('Läuft der Dienst im eigenen Netz, verlassen die Logdaten es nicht.',
+                            style: TextStyle(color: cs.outline)),
+                      ],
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+            if (_isWebhook && _guide.webhook != null) _Step(++n, 'Workflow vorbereiten', child: Text(_guide.webhook!)),
+            if (_needsUrl)
+              _Step(++n, _isWebhook ? 'Webhook-Adresse' : 'Adresse',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (_guide.url != null) ...[Text(_guide.url!), const SizedBox(height: 12)],
+                    TextField(
+                      controller: _url,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: _isWebhook ? 'Webhook-URL' : 'Adresse',
+                        hintText: '${p['url_placeholder'] ?? ''}'.isNotEmpty
+                            ? '${p['url_placeholder']}'
+                            : (_isWebhook ? 'https://n8n.firma.de/webhook/rimperio' : 'https://…'),
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Zertifikat prüfen'),
+                      subtitle: const Text('Aus nur für selbst signierte Zertifikate im eigenen Netz'),
+                      value: _verifyTls,
+                      onChanged: (v) => setState(() => _verifyTls = v),
+                    ),
+                  ])),
+            if (_hasKey)
+              _Step(++n, _needsKey ? 'Schlüssel' : 'Schlüssel (meist nicht nötig)',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (_guide.key != null) ...[Text(_guide.key!), const SizedBox(height: 8)],
+                    if (keyHint.isNotEmpty) ...[Text(keyHint), const SizedBox(height: 8)],
+                    if (keyUrl.isNotEmpty)
+                      OutlinedButton.icon(
+                        style: _compact,
+                        onPressed: () => _openUrl(context, keyUrl),
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        label: Text(_guide.keyButton ?? 'Schlüssel-Seite öffnen'),
+                      )
+                    else if (_needsUrl && _guide.keyButton != null)
+                      OutlinedButton.icon(
+                        style: _compact,
+                        onPressed: () => _url.text.trim().isEmpty
+                            ? showInfo(context, 'Erst die Adresse eintragen.')
+                            : _openUrl(context, _url.text.trim()),
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        label: Text(_guide.keyButton!),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _key,
+                      obscureText: !_showKey,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: InputDecoration(
+                        labelText: 'API-Schlüssel',
+                        helperText: _keySaved ? 'Leer lassen = gespeicherten Schlüssel behalten' : null,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'Einfügen',
+                            icon: const Icon(Icons.content_paste_rounded),
+                            onPressed: _paste,
+                          ),
+                          IconButton(
+                            tooltip: _showKey ? 'Verbergen' : 'Anzeigen',
+                            icon: Icon(_showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                            onPressed: () => setState(() => _showKey = !_showKey),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ])),
+            if (_isWebhook)
+              _Step(++n, 'Absicherung (optional)',
+                  child: TextField(
+                    controller: _header,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Header',
+                      hintText: 'X-Auth: geheim',
+                      border: OutlineInputBorder(),
+                    ),
+                  )),
+            if (_hasModels)
+              _Step(++n, 'Modell',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    FilledButton.tonalIcon(
+                      style: _compact,
+                      onPressed: _loadingModels ? null : () => _loadModels(),
+                      icon: _loadingModels
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.download_rounded),
+                      label: Text(_models == null ? 'Modelle laden' : 'Neu laden'),
+                    ),
+                    if (_modelsError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_modelsError!, style: TextStyle(color: cs.error)),
+                    ],
+                    if (_models != null && _models!.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final m in (_allModels ? _models! : _models!.take(24)))
+                          ChoiceChip(
+                            label: Text('${m['label'] ?? m['id']}'),
+                            selected: _model.text.trim() == '${m['id']}',
+                            onSelected: (_) => setState(() => _model.text = '${m['id']}'),
+                          ),
+                      ]),
+                      if (!_allModels && _models!.length > 24)
+                        TextButton(
+                          onPressed: () => setState(() => _allModels = true),
+                          child: Text('Alle ${_models!.length} zeigen'),
+                        ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _model,
+                      autocorrect: false,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Modell',
+                        helperText: '${p['default_model'] ?? ''}'.isNotEmpty
+                            ? 'Vorgabe: ${p['default_model']}'
+                            : 'Aus der Liste wählen oder von Hand eintragen',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ])),
+            _Step(++n, 'Verbinden und testen',
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    'Speichert die Angaben auf dem Server und schickt eine erfundene Beispielzeile an die KI – '
+                    'echte Logs gehen dabei nicht raus.',
+                    style: TextStyle(color: cs.outline),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _connect,
+                      icon: _saving
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.link_rounded),
+                      label: Text(_same ? 'Speichern und testen' : 'Verbinden'),
+                    ),
+                  ),
+                ])),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Step extends StatelessWidget {
+  final int number;
+  final String title;
+  final Widget child;
+  const _Step(this.number, this.title, {required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(
+          radius: 14,
+          backgroundColor: cs.primaryContainer,
+          child: Text('$number', style: TextStyle(fontSize: 13, color: cs.onPrimaryContainer)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+            ),
+            child,
+          ]),
+        ),
+      ]),
+    );
+  }
+}
