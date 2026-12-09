@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.19.00.00
+// Version:      2026.12.09.17.50.43
 //
 // Beschreibung: FRITZ!Box über einen RIMPERIO-Agent im selben Netz (Sonde) —
 //               Zustand, Internet, WLAN, Geräte im Heimnetz, FRITZ!OS-Update.
@@ -12,11 +12,14 @@
 //               der Weboberfläche. Ab Server 0.16.0 (Fähigkeit „fritzbox-full“)
 //               zusätzlich der Abschnitt „Alles an der Box“: Oberfläche der
 //               Box, Protokolle, Einstellungen, Sicherung, alle Funktionen
-//               (fritzbox_tools.dart).
+//               (fritzbox_tools.dart). Ab Server 0.21.0 (Fähigkeit
+//               „system-access“) „Zugang“: Kennwort, TOTP oder
+//               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
+import 'system_access.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'fritzbox_tools.dart';
@@ -318,6 +321,13 @@ class _FritzBoxDetailPageState extends State<FritzBoxDetailPage> {
                   subtitle: 'Konfiguration der Box sichern',
                   onTap: () => _push(FritzBackupPage(id: widget.id, name: '${d['name']}')),
                 ),
+                if (admin && systemAccess(context))
+                  _ToolTile(
+                    icon: Icons.key_rounded,
+                    title: 'Zugang',
+                    subtitle: 'Kennwort, TOTP oder Vaultwarden-Eintrag zuordnen',
+                    onTap: () => _push(SystemAccessPage(kind: 'fritzbox', id: widget.id, name: '${d['name']}')),
+                  ),
                 if (admin)
                   _ToolTile(
                     icon: Icons.apps_rounded,
