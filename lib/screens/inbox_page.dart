@@ -2,18 +2,18 @@
 // Datei:        lib/screens/inbox_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.2.0
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Meldungseingang (/api/app/notifications) — Freigaben,
-//               Fehlschläge, Alarme. Wischen markiert als gelesen.
+//               Fehlschläge, Alarme. Wischen markiert als gelesen. Tippen
+//               öffnet die Meldung mit dem Weg zum System, um das es geht
+//               (lib/screens/notification_open.dart).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
-import 'patches_page.dart';
-import 'server_page.dart';
-import 'systems_page.dart';
+import 'notification_open.dart';
 
 class InboxPage extends StatefulWidget {
   final void Function(int unread)? onUnreadChanged;
@@ -129,17 +129,8 @@ class _InboxPageState extends State<InboxPage> {
                         _decideUpdate(n);
                         return;
                       }
-                      if (!read) _markRead([n['id'] as int]);
-                      // Systemliste bestätigen: direkt die Liste dieses Rechners öffnen.
-                      final uid = (n['data'] as Map?)?['agent_uid'];
-                      if (n['action'] == 'confirm_systems' && uid != null) {
-                        SystemDetailPage.open(context, '$uid', host: (n['data'] as Map?)?['hostname'] as String?);
-                        return;
-                      }
-                      if (n['category'] == 'patch') PatchesPage.open(context);
-                      if (n['action'] == 'rimperio_update') {
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ServerPage()));
-                      }
+                      // Die Meldung selbst markiert sich als gelesen; zurück: neu laden.
+                      NotificationDetailPage.open(context, n).then((_) => _key.currentState?.reload());
                     },
                   );
                   if (read) return tile;

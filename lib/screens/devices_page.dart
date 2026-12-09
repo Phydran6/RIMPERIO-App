@@ -2,7 +2,7 @@
 // Datei:        lib/screens/devices_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.23.30.00
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Geräte mit Online-Zustand (/api/app/devices). Antippen zeigt,
 //               was mit dem Gerät geht: Logs, Analyse-Chat, und bei Rechnern mit
@@ -16,6 +16,7 @@ import '../ui/widgets.dart';
 import 'agent_shell_page.dart';
 import 'chat_page.dart';
 import 'console_page.dart';
+import 'device_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
 import 'rdp_page.dart';
@@ -135,6 +136,16 @@ class _DevicesPageState extends State<DevicesPage> {
             title: Text(host, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text([if (e['os'] != null) e['os'], if (e['ip'] != null) e['ip']].join(' · ')),
           ),
+          if (uid != null)
+            ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: const Text('Rechner'),
+              subtitle: const Text('Zustand, Agent-Version, Live-Verbindung, Agent-Update'),
+              onTap: () {
+                Navigator.pop(ctx);
+                DevicePage.open(context, uid, host: host);
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.receipt_long_outlined),
             title: const Text('Logs'),

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/home_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.12.00.00
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Gerüst der App mit unterer Navigationsleiste (Übersicht,
 //               Geräte, Meldungen, Mehr). Logs sind ein eigener Bereich unter
@@ -27,6 +27,7 @@ import 'dashboard_page.dart';
 import 'devices_page.dart';
 import 'inbox_page.dart';
 import 'more_page.dart';
+import 'notification_open.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -70,11 +71,21 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
-  /// Benachrichtigung „neue App-Version“ angetippt → gleich zur Seite.
+  /// Benachrichtigung angetippt: „neue App-Version“ → gleich zur Seite;
+  /// eine Meldung → Meldungen, die Meldung selbst und darüber das System.
   void _onNotificationOpened() {
-    if (!mounted || Notifications.opened.value != appUpdatePayload) return;
+    final payload = Notifications.opened.value;
+    if (!mounted || payload == null) return;
+    if (payload == appUpdatePayload) {
+      Notifications.opened.value = null;
+      AppUpdatePage.open(context);
+      return;
+    }
+    final n = notificationFromPayload(payload);
+    if (n == null) return;
     Notifications.opened.value = null;
-    AppUpdatePage.open(context);
+    setState(() => _tab = 2);
+    NotificationDetailPage.openWithTarget(context, n);
   }
 
   /// Tägliche Prüfung auf eine neue App-Version; erinnert einmal am Tag
