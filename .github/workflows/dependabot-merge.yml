@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/dependabot-merge.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.08.22.30.00
+# Version:      2026.12.09.17.00.00
 # Beschreibung: Dependabot-PRs ohne Handarbeit zusammenführen.
 #
 # Ablauf: Dependabot öffnet einen PR (.github/dependabot.yml) -> die CI läuft
@@ -67,9 +67,11 @@ jobs:
               echo "PR #$number zusammengeführt: $title"
               [ "$sec" = 0 ] || security=1
             else
-              echo "PR #$number liess sich nicht zusammenführen (Konflikt?) - Dependabot frischt ihn auf."
+              # Meist: Konflikt oder geaenderter Workflow hinter main - Dependabot
+              # setzt den PR bei Konflikten selbst neu auf, die CI laeuft erneut.
+              echo "PR #$number liess sich (noch) nicht zusammenführen."
             fi
           done
           # Ein Merge mit dem GITHUB_TOKEN startet keine Workflows - bei
           # Sicherheitsupdates die CI auf main ausdrücklich anstoßen (= Release).
-          if [ "$security" = 1 ]; then gh workflow run ci.yml --ref main; fi
+          if [ "$security" = 1 ]; then gh workflow run ci.yml --ref main -R "$REPO"; fi

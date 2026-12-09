@@ -2,7 +2,7 @@
 # Datei:        .github/dependabot.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.07.20.00.00
+# Version:      2026.12.09.17.00.00
 # Beschreibung: Abhängigkeiten der App aktuell halten, ohne Handarbeit.
 #               Dependabot öffnet PRs für Dart-/Flutter-Pakete und
 #               GitHub-Actions; ist die CI grün, führt dependabot-merge.yml
@@ -28,6 +28,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Alle Actions in EINEM PR (auch Hauptversionen): Einzel-PRs, die dieselbe
+    # ci.yml aendern, liessen sich nach dem ersten nicht mehr automatisch
+    # zusammenfuehren (GITHUB_TOKEN darf geaenderte Workflows nicht mischen).
     groups:
       actions:
-        update-types: [minor, patch]
+        patterns: ["*"]
