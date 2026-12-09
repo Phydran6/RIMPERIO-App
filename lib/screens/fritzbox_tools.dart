@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_tools.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.19.00.00
+// Version:      2026.12.08.22.35.00
 //
 // Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
 //               Fähigkeit „fritzbox-full“):
@@ -745,9 +745,12 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text('${fullTime(r['started_at'] as String?)} · ${_status[r['status']] ?? r['status']}'),
-                  subtitle: Text(_str(r['error']).isNotEmpty
-                      ? _str(r['error'])
-                      : '${fmtBytes(r['size_bytes'])} · FRITZ!OS ${(r['detail'] as Map?)?['firmware'] ?? '–'}'),
+                  subtitle: r['status'] == 'running' && _str((r['detail'] as Map?)?['confirm']).isNotEmpty
+                      ? Text(_str((r['detail'] as Map)['confirm']),
+                          style: const TextStyle(color: RimTheme.gold, fontWeight: FontWeight.w600))
+                      : Text(_str(r['error']).isNotEmpty
+                          ? _str(r['error'])
+                          : '${fmtBytes(r['size_bytes'])} · FRITZ!OS ${(r['detail'] as Map?)?['firmware'] ?? '–'}'),
                 ),
               const SectionHeader('Wiederherstellen'),
               Text('Datei in der Weboberfläche herunterladen (Backup → Läufe), dann Oberfläche der Box öffnen → '
