@@ -1,0 +1,396 @@
+// ---------------------------------------------------------------------------
+// Datei:        lib/screens/backup_job_edit_page.dart
+// Projekt:      RIMPERIO-App
+// Autor:        Phydran6
+// Version:      2026.12.09.20.15.00
+//
+// Beschreibung: Backup-Auftrag bearbeiten (Administratoren, nicht im
+//               Mandanten-Konto): Name, Quelle (RIMPERIO-Bereiche bzw. Ordner
+//               und Ausnahmen eines Rechners; NAS, FRITZ!Box und Proxmox
+//               bleiben wie angelegt), Ort, Verschlüsselung und eigener
+//               Schlüssel, Zeitplan (täglich, wöchentlich, alle n Stunden,
+//               nur von Hand), Aufbewahrung, „überfällig ab“, aktiv, Notiz.
+//               Speichert mit PUT /api/backups/jobs/{id} – dieselben Regeln
+//               wie die Weboberfläche (Backup → Aufträge).
+// ---------------------------------------------------------------------------
+import 'package:flutter/material.dart';
+
+import '../ui/scope.dart';
+import '../ui/widgets.dart';
+
+const _days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const _types = {'daily': 'täglich', 'weekly': 'wöchentl.', 'hourly': 'stündl.', 'manual': 'von Hand'};
+
+/// Darf der angemeldete Benutzer Aufträge ändern? Mandanten sehen sie nur.
+bool canEditBackupJobs(BuildContext context) => context.session.isAdmin && context.session.isProvider;
+
+class BackupJobEditPage extends StatefulWidget {
+  final Map<String, dynamic> job;
+  const BackupJobEditPage({super.key, required this.job});
+
+  /// Liefert true, wenn gespeichert wurde.
+  static Future<bool> open(BuildContext context, Map<String, dynamic> job) async =>
+      await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => BackupJobEditPage(job: job))) == true;
+
+  @override
+  State<BackupJobEditPage> createState() => _BackupJobEditPageState();
+}
+
+class _BackupJobEditPageState extends State<BackupJobEditPage> {
+  late final Map<String, dynamic> _j = widget.job;
+  late final String _kind = '${_j['kind']}';
+  late final Map<String, dynamic> _source = Map<String, dynamic>.from((_j['source'] as Map?) ?? const {});
+  late final Map<String, dynamic> _schedule = Map<String, dynamic>.from((_j['schedule'] as Map?) ?? const {});
+
+  late final _name = TextEditingController(text: '${_j['name'] ?? ''}');
+  late final _note = TextEditingController(text: '${_j['note'] ?? ''}');
+  late final _paths = TextEditingController(text: _lines(_source['paths']));
+  late final _excludes = TextEditingController(text: _lines(_source['excludes']));
+  late final _keepLast = TextEditingController(text: '${_j['keep_last'] ?? 14}');
+  late final _keepDays = TextEditingController(text: '${_j['keep_days'] ?? 0}');
+  late final _maxAge = TextEditingController(text: '${_j['max_age_hours'] ?? 0}');
+  late final _everyHours = TextEditingController(text: '${_schedule['every_hours'] ?? 6}');
+
+  late String _type = _types.containsKey(_schedule['type']) ? '${_schedule['type']}' : 'daily';
+  late String _time = '${_schedule['time'] ?? '02:30'}';
+  late final Set<int> _weekdays = {
+    for (final d in (_schedule['days'] as List?) ?? const [6])
+      if (d is int && d >= 0 && d <= 6) d,
+  };
+  late int? _targetId = _j['target_id'] as int?;
+  late bool _encrypt = _j['encrypt'] != false;
+  late bool _ownKey = _j['key_secret_id'] != null;
+  late bool _enabled = _j['enabled'] != false;
+  late final Set<String> _scopes = {for (final s in (_source['scopes'] as List?) ?? const []) '$s'};
+
+  List<Map<String, dynamic>> _targets = const [];
+  List<Map<String, dynamic>> _scopeCatalog = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _loadError;
+
+  /// NAS-Aufgabe und Proxmox sichern auf ihr eigenes Ziel – ohne Ort, ohne Aufbewahrung hier.
+  bool get _ownStorage => _kind == 'nas_task' || _kind == 'pve';
+
+  static String _lines(Object? v) => ((v as List?) ?? const []).map((e) => '$e').join('\n');
+  static List<String> _split(String text) =>
+      text.split('\n').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  static int _int(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
+
+  /// Orte außerhalb des Servers – RIMPERIO speichert selbst keine Sicherungen.
+  List<Map<String, dynamic>> get _usable =>
+      _targets.where((t) => t['enabled'] != false && t['kind'] != 'local').toList();
+
+  /// Sensible RIMPERIO-Bereiche gehen nur verschlüsselt (leer = Standardumfang).
+  bool get _needsEncrypt {
+    if (_kind != 'rimperio') return false;
+    final list = _scopes.isEmpty
+        ? _scopeCatalog.where((s) => s['default'] == true)
+        : _scopeCatalog.where((s) => _scopes.contains(s['id']));
+    return list.any((s) => s['sensitive'] == true);
+  }
+
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Sitzung erst hier erreichbar (nicht in initState); nur einmal laden.
+    if (!_started) {
+      _started = true;
+      _loadRefs();
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _note, _paths, _excludes, _keepLast, _keepDays, _maxAge, _everyHours]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadRefs() async {
+    final api = context.session.api!;
+    try {
+      final targets = _ownStorage
+          ? const <Map<String, dynamic>>[]
+          : ((await api.getRaw('/api/backups/targets')) as List).cast<Map<String, dynamic>>();
+      var catalog = const <Map<String, dynamic>>[];
+      if (_kind == 'rimperio') {
+        final ov = await api.getJson('/api/backup/overview');
+        catalog = ((ov['scopes'] as List?) ?? const []).cast<Map<String, dynamic>>();
+      }
+      if (!mounted) return;
+      setState(() {
+        _targets = targets;
+        _scopeCatalog = catalog;
+        if (_needsEncrypt) _encrypt = true;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadError = 'Orte bzw. Bereiche nicht geladen: $e';
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final p = _time.split(':');
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.tryParse(p.first) ?? 2, minute: int.tryParse(p.length > 1 ? p[1] : '') ?? 30),
+    );
+    if (t != null) {
+      setState(() => _time = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
+    }
+  }
+
+  String? _check() {
+    if (_name.text.trim().isEmpty) return 'Bitte einen Namen angeben.';
+    if (_kind == 'files' && _split(_paths.text).isEmpty) return 'Bitte mindestens einen Ordner angeben.';
+    if (!_ownStorage && !_usable.any((t) => t['id'] == _targetId)) {
+      return _usable.isEmpty
+          ? 'Es gibt keinen Ort außerhalb des Servers – bitte in der Weboberfläche unter Backup → Orte einen anlegen.'
+          : 'Bitte einen Ort wählen, wohin gesichert wird.';
+    }
+    if (_type == 'weekly' && _weekdays.isEmpty) return 'Für „wöchentlich“ mindestens einen Wochentag wählen.';
+    if (_type == 'hourly' && (_int(_everyHours) < 1 || _int(_everyHours) > 168)) {
+      return '„Alle … Stunden“: 1 bis 168.';
+    }
+    if (!_ownStorage && _int(_keepLast) <= 0 && _int(_keepDays) <= 0) {
+      return 'Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.';
+    }
+    return null;
+  }
+
+  Future<void> _save() async {
+    final problem = _check();
+    if (problem != null) {
+      showError(context, problem);
+      return;
+    }
+    final source = Map<String, dynamic>.from(_source);
+    if (_kind == 'files') {
+      source['paths'] = _split(_paths.text);
+      source['excludes'] = _split(_excludes.text);
+    }
+    if (_kind == 'rimperio') source['scopes'] = _scopes.toList();
+    // Wochentage nur bei „wöchentlich“ – der Server wertet „days“ sonst
+    // auch bei „täglich“ aus.
+    final schedule = <String, dynamic>{
+      'tz': _schedule['tz'] ?? 'Europe/Berlin',
+      'type': _type,
+      if (_type == 'daily' || _type == 'weekly') 'time': _time,
+      if (_type == 'weekly') 'days': (_weekdays.toList()..sort()),
+      if (_type == 'hourly') 'every_hours': _int(_everyHours),
+    };
+    final encrypt = !_ownStorage && (_encrypt || _needsEncrypt);
+    final body = <String, dynamic>{
+      'name': _name.text.trim(),
+      'kind': _kind,
+      'source': source,
+      'target_id': _ownStorage ? null : _targetId,
+      'encrypt': encrypt,
+      'own_key': encrypt && _ownKey,
+      'schedule': schedule,
+      'keep_last': _ownStorage ? (_j['keep_last'] ?? 0) : _int(_keepLast).clamp(0, 1000),
+      'keep_days': _ownStorage ? (_j['keep_days'] ?? 0) : _int(_keepDays).clamp(0, 3650),
+      'max_age_hours': _int(_maxAge).clamp(0, 24 * 90),
+      'enabled': _enabled,
+      'note': _note.text.trim(),
+    };
+    setState(() => _busy = true);
+    try {
+      await context.session.api!.putJson('/api/backups/jobs/${_j['id']}', body);
+      if (!mounted) return;
+      showInfo(context, '„${body['name']}“ gespeichert.');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _number(TextEditingController c, String label, {String? helper}) => TextField(
+        controller: c,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final muted = TextStyle(color: cs.onSurfaceVariant, fontSize: 13);
+    final saveButton = IconButton(
+      tooltip: 'Speichern',
+      onPressed: _busy || _loading ? null : _save,
+      icon: _busy
+          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.save_rounded),
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Auftrag bearbeiten'), actions: [saveButton]),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 32), children: [
+              if (_loadError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_loadError!, style: const TextStyle(color: Color(0xFFE5484D), fontSize: 13)),
+                ),
+              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name')),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Aktiv'),
+                subtitle: const Text('Aus = läuft nicht nach Zeitplan, „Jetzt sichern“ geht weiter'),
+                value: _enabled,
+                onChanged: (v) => setState(() => _enabled = v),
+              ),
+
+              // ---- Quelle -------------------------------------------------
+              SectionHeader('Quelle · ${_j['kind_label'] ?? _kind}'),
+              if (_kind == 'rimperio') ...[
+                Text('Keine Auswahl = Standardumfang.', style: muted),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final s in _scopeCatalog)
+                    Tooltip(
+                      message: '${s['hint'] ?? ''}',
+                      child: FilterChip(
+                        label: Text('${s['label']}'),
+                        avatar: s['sensitive'] == true ? const Icon(Icons.lock_outline, size: 16) : null,
+                        selected: _scopes.contains(s['id']),
+                        onSelected: (v) => setState(() {
+                          v ? _scopes.add('${s['id']}') : _scopes.remove('${s['id']}');
+                          if (_needsEncrypt) _encrypt = true;
+                        }),
+                      ),
+                    ),
+                ]),
+              ] else if (_kind == 'files') ...[
+                Text('${_j['source_label'] ?? ''}'.split(':').first, style: muted),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _paths,
+                  minLines: 2,
+                  maxLines: 6,
+                  decoration: const InputDecoration(labelText: 'Ordner (je Zeile einer)', hintText: '/etc\n/home'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _excludes,
+                  minLines: 1,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Ausnahmen (je Zeile eine)', hintText: '*.tmp\nnode_modules'),
+                ),
+              ] else ...[
+                Text('${_j['source_label'] ?? ''}'),
+                const SizedBox(height: 4),
+                Text('Die Quelle ändern: in der Weboberfläche unter Backup → Aufträge.', style: muted),
+              ],
+
+              // ---- Ort und Verschlüsselung -------------------------------
+              if (!_ownStorage) ...[
+                const SectionHeader('Ort'),
+                if (_usable.isEmpty)
+                  const Text('Kein Ort außerhalb des Servers vorhanden – anlegen in der Weboberfläche: Backup → Orte.',
+                      style: TextStyle(color: Color(0xFFE5484D), fontSize: 13))
+                else
+                  DropdownButton<int>(
+                    isExpanded: true,
+                    value: _usable.any((t) => t['id'] == _targetId) ? _targetId : null,
+                    hint: const Text('Ort wählen'),
+                    items: [
+                      for (final t in _usable)
+                        DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} (${t['kind']})')),
+                    ],
+                    onChanged: (v) => setState(() => _targetId = v),
+                  ),
+                if ((_j['target'] as Map?)?['kind'] == 'local')
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text('Bisher ein Ordner auf dem RIMPERIO-Server – bitte einen Ort außerhalb wählen.',
+                        style: TextStyle(color: Color(0xFFE5484D), fontSize: 13)),
+                  ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Verschlüsseln (empfohlen)'),
+                  subtitle: _needsEncrypt
+                      ? const Text('Sensible Bereiche (Benutzer, Token, Zugangsdaten) nur verschlüsselt')
+                      : null,
+                  value: _encrypt || _needsEncrypt,
+                  onChanged: _needsEncrypt ? null : (v) => setState(() => _encrypt = v),
+                ),
+                if (_encrypt || _needsEncrypt)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Eigener Schlüssel für diesen Auftrag'),
+                    subtitle: const Text('Sonst der Standard-Backup-Schlüssel'),
+                    value: _ownKey,
+                    onChanged: (v) => setState(() => _ownKey = v),
+                  ),
+              ],
+
+              // ---- Zeitplan -----------------------------------------------
+              const SectionHeader('Zeitplan'),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: [for (final e in _types.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+                selected: {_type},
+                onSelectionChanged: (v) => setState(() {
+                  _type = v.first;
+                  if (_type == 'weekly' && _weekdays.isEmpty) _weekdays.add(6);
+                }),
+              ),
+              if (_type == 'daily' || _type == 'weekly')
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.schedule_rounded),
+                  title: const Text('Uhrzeit'),
+                  trailing: Text(_time, style: context.tt.titleMedium),
+                  onTap: _pickTime,
+                ),
+              if (_type == 'weekly')
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (var i = 0; i < 7; i++)
+                    FilterChip(
+                      label: Text(_days[i]),
+                      selected: _weekdays.contains(i),
+                      onSelected: (v) => setState(() => v ? _weekdays.add(i) : _weekdays.remove(i)),
+                    ),
+                ]),
+              if (_type == 'hourly') _number(_everyHours, 'Alle … Stunden (1–168)'),
+              if (_type == 'manual')
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('Läuft nur über „Jetzt sichern“.', style: muted),
+                ),
+
+              // ---- Aufbewahrung -------------------------------------------
+              const SectionHeader('Aufbewahrung und Überwachung'),
+              if (!_ownStorage) ...[
+                _number(_keepLast, 'Behalten: letzte n Sicherungen', helper: '0 = nur nach Tagen'),
+                const SizedBox(height: 8),
+                _number(_keepDays, '… aber mindestens (Tage)'),
+                const SizedBox(height: 8),
+              ],
+              _number(_maxAge, 'Melden, wenn älter als (Stunden)', helper: '0 = aus dem Zeitplan ableiten'),
+              const SizedBox(height: 8),
+              TextField(controller: _note, decoration: const InputDecoration(labelText: 'Notiz')),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _busy ? null : _save,
+                icon: _busy
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.save_rounded),
+                label: const Text('Speichern'),
+              ),
+            ]),
+    );
+  }
+}
