@@ -2,11 +2,12 @@
 // Datei:        test/ai_connect_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.20.00.00
+// Version:      2026.12.09.17.30.00
 //
 // Beschreibung: Mehr → KI verbinden gegen einen simulierten Server: Übersicht
 //               nach Art, Assistent für Ollama (Adresse, Modelle laden, wählen,
-//               verbinden, Test) und für Claude (Schlüssel, Knopf zur Console).
+//               verbinden, Test), für Claude (Schlüssel, Knopf zur Console) und
+//               für OpenRouter (Liste ohne Schlüssel, Suche, Vorgabe bleibt).
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -35,6 +36,11 @@ final providers = [
     'key_optional': true, 'needs_url': true, 'url_placeholder': 'http://192.168.1.50:11434', 'local': true,
     'key_hint': 'Nur falls ein Reverse Proxy davor einen Bearer-Token verlangt.',
   },
+  {
+    'id': 'openrouter', 'label': 'OpenRouter — viele Modelle, ein Schlüssel', 'hint': 'Über openrouter.ai.',
+    'needs_key': true, 'needs_url': false, 'default_model': 'openrouter/auto',
+    'key_url': 'https://openrouter.ai/settings/keys', 'key_hint': 'Schlüssel beginnt mit sk-or-…',
+  },
   {'id': 'n8n_local', 'label': 'n8n', 'hint': 'n8n-Container', 'needs_url': true, 'default_url': 'http://rimperio-n8n:5678/webhook/rimperio'},
   {'id': 'kuenftig', 'label': 'Neuer Weg', 'hint': 'Kennt die App noch nicht'},
 ];
@@ -47,6 +53,14 @@ Session _session() {
       'GET /api/ai/config' => {
           'config': {'provider': 'off', 'model': '', 'webhook_url': '', 'api_key_set': false},
           'providers': providers,
+        },
+      'POST /api/ai/models' when (jsonDecode(r.body) as Map)['provider'] == 'openrouter' => {
+          'models': [
+            for (var i = 0; i < 40; i++) {'id': 'meta-llama/llama-$i', 'label': 'Meta: Llama $i'},
+            {'id': 'google/gemini-2.5-pro', 'label': 'Google: Gemini 2.5 Pro · 1.25 \$ / 10 \$ je 1 Mio. Token'},
+          ],
+          'error': '',
+          'base': '',
         },
       'POST /api/ai/models' => {
           'models': [
@@ -157,13 +171,47 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('OpenRouter: Liste ohne Schlüssel, Suche, Vorgabe bleibt', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('KI-DIENST IM INTERNET'), findsOneWidget);
+    await t.tap(find.text('OpenRouter'));
+    await t.pumpAndSettle();
+
+    expect(find.text('OpenRouter öffnen'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Adresse'), findsNothing);
+    await t.tap(find.text('Modelle laden'));
+    await t.pumpAndSettle();
+    expect(sent['POST /api/ai/models']!.single, containsPair('provider', 'openrouter'));
+    // Vorgabe steht nicht in der Liste und bleibt trotzdem.
+    expect(find.widgetWithText(TextField, 'openrouter/auto'), findsOneWidget);
+    expect(find.text('Alle 41 zeigen'), findsOneWidget);
+
+    await t.enterText(find.widgetWithText(TextField, 'Modelle durchsuchen'), 'gemini');
+    await t.pumpAndSettle();
+    expect(find.byType(ChoiceChip), findsOneWidget);
+    expect(find.textContaining('Alle '), findsNothing);
+    await t.tap(find.textContaining('Gemini 2.5 Pro'));
+    await t.pumpAndSettle();
+
+    await t.enterText(find.widgetWithText(TextField, 'API-Schlüssel'), 'sk-or-test');
+    await t.tap(find.text('Verbinden'));
+    await t.pumpAndSettle();
+    final put = sent['PUT /api/ai/config']!.single as Map;
+    expect(put['provider'], 'openrouter');
+    expect(put['model'], 'google/gemini-2.5-pro');
+    expect(put['api_key'], 'sk-or-test');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Handy hochkant: Assistenten laufen nicht über', (t) async {
     t.view.physicalSize = const Size(360, 740);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    for (final name in ['Ollama', 'Claude']) {
+    for (final name in ['Ollama', 'Claude', 'OpenRouter']) {
       await t.tap(find.text(name));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
