@@ -2,7 +2,7 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.17.30.00
+// Version:      2026.12.09.19.00.00
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
@@ -11,8 +11,9 @@
 //               die Anthropic Console, ChatGPT, OpenRouter) und Workflow (n8n). Ein Tipp
 //               öffnet den Assistenten für genau diesen Weg: Adresse, Schlüssel
 //               (mit Knopf zur Schlüssel-Seite im Browser), Modelle laden und
-//               wählen (lange Listen wie bei OpenRouter mit Suche), verbinden
-//               und gleich testen.
+//               wählen (lange Listen wie bei OpenRouter mit Suche und „Nur
+//               kostenlose“, Hinweis wenn ein Modell Guthaben braucht),
+//               verbinden und gleich testen.
 //               Server: GET/PUT /api/ai/config, POST /api/ai/models, POST /api/ai/test.
 //               Was die Wege können, liefert der Server (Katalog) – neue Wege
 //               erscheinen ohne App-Update unter „Weitere“.
@@ -325,14 +326,16 @@ const _guides = <String, _Guide>{
   ),
   'openrouter': _Guide(
     key: '1. openrouter.ai öffnen und anmelden.\n'
-        '2. Unter „Credits“ Guthaben aufladen – abgerechnet wird je nach Modell.\n'
-        '3. „Keys“ → „Create Key“, Name z. B. RIMPERIO, den Schlüssel (sk-or-…) kopieren und hier '
+        '2. „Keys“ → „Create Key“, Name z. B. RIMPERIO, den Schlüssel (sk-or-…) kopieren und hier '
         'einfügen.\n'
+        'Kostenlos geht es ohne Guthaben: Modell „openrouter/free“ (Vorgabe) oder eines mit „:free“ – mit '
+        'Tageslimit, und die Anbieter dürfen die Eingaben teils zum Training nutzen. Alle anderen Modelle '
+        'brauchen Guthaben (unter „Credits“ aufladen).\n'
         'Die Logzeilen gehen an OpenRouter und an den Anbieter des Modells. Unter „Settings → Privacy“ '
         'lässt sich festlegen, dass sie nicht gespeichert oder zum Training genutzt werden.',
     keyButton: 'OpenRouter öffnen',
     models: 'Die Modellliste kam nicht – den Namen als „anbieter/modell“ eintragen, z. B. '
-        'anthropic/claude-sonnet-4.5, oder bei „openrouter/auto“ bleiben.',
+        'google/gemma-4-31b-it:free, oder bei „openrouter/free“ bleiben.',
   ),
   'openwebui': _Guide(
     url: 'Die Adresse, unter der du Open WebUI im Browser öffnest. Sie muss vom RIMPERIO-Server '
@@ -400,6 +403,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   bool _showKey = false;
   bool _loadingModels = false;
   bool _allModels = false;
+  bool? _freeOnly; // null: an, solange ein kostenloses Modell gewählt ist
   bool _saving = false;
   List<Map<String, dynamic>>? _models;
   String? _modelsError;
@@ -417,12 +421,30 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   /// Ab so vielen Modellen gibt es eine Suche (OpenRouter: mehrere hundert).
   static const _manyModels = 24;
 
-  /// Modelle, die zur Suche passen (ohne Suche: alle).
+  /// Der Server kennzeichnet kostenlose Modelle (OpenRouter: `free`).
+  bool get _hasFreeInfo => _models?.any((m) => m['free'] == true) ?? false;
+
+  static bool _isFreeId(String id) => id == 'openrouter/free' || id.endsWith(':free');
+
+  bool get _onlyFree => _hasFreeInfo && (_freeOnly ?? _isFreeId(_model.text.trim()));
+
+  /// Das gewählte Modell steht in der Liste und kostet Guthaben.
+  bool get _selectedIsPaid {
+    if (!_hasFreeInfo) return false;
+    final id = _model.text.trim();
+    final m = _models!.where((m) => m['id'] == id).firstOrNull;
+    return m != null && m['free'] != true;
+  }
+
+  /// Modelle, die zu Suche und Filter passen (ohne beides: alle).
   List<Map<String, dynamic>> get _matches {
     final all = _models ?? const <Map<String, dynamic>>[];
     final q = _filter.text.trim().toLowerCase();
-    if (q.isEmpty) return all;
-    return all.where((m) => '${m['id']} ${m['label'] ?? ''}'.toLowerCase().contains(q)).toList();
+    final onlyFree = _onlyFree;
+    return all
+        .where((m) => !onlyFree || m['free'] == true)
+        .where((m) => q.isEmpty || '${m['id']} ${m['label'] ?? ''}'.toLowerCase().contains(q))
+        .toList();
   }
 
   int get _matchCount => _matches.length;
@@ -495,7 +517,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
         if (_needsUrl && !_isWebhook && base.isNotEmpty) _url.text = base;
         final ids = list.map((m) => '${m['id']}').toList();
         final current = _model.text.trim();
-        // Die Vorgabe des Servers (z. B. openrouter/auto) bleibt, auch wenn sie nicht in der Liste steht.
+        // Die Vorgabe des Servers (z. B. openrouter/free) bleibt, auch wenn sie nicht in der Liste steht.
         final keep = current.isNotEmpty && current == '${widget.provider['default_model'] ?? ''}';
         if (list.isNotEmpty && !ids.contains(current) && !keep) _model.text = ids.first;
       });
@@ -677,6 +699,18 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                       const SizedBox(height: 8),
                       Text(_modelsError!, style: TextStyle(color: cs.error)),
                     ],
+                    if (_hasFreeInfo) ...[
+                      const SizedBox(height: 12),
+                      FilterChip(
+                        avatar: const Icon(Icons.money_off_rounded, size: 18),
+                        label: const Text('Nur kostenlose'),
+                        selected: _onlyFree,
+                        onSelected: (v) => setState(() {
+                          _freeOnly = v;
+                          _allModels = false;
+                        }),
+                      ),
+                    ],
                     if (_models != null && _models!.length > _manyModels) ...[
                       const SizedBox(height: 12),
                       TextField(
@@ -708,7 +742,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                             onSelected: (_) => setState(() => _model.text = '${m['id']}'),
                           ),
                       ]),
-                      if (_filter.text.trim().isNotEmpty && _shownModels.isEmpty)
+                      if ((_filter.text.trim().isNotEmpty || _onlyFree) && _shownModels.isEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text('Kein Modell passt zur Suche.', style: TextStyle(color: cs.outline)),
@@ -732,6 +766,17 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                         border: const OutlineInputBorder(),
                       ),
                     ),
+                    if (_selectedIsPaid) ...[
+                      const SizedBox(height: 8),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(Icons.info_outline_rounded, size: 18, color: cs.tertiary),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('Dieses Modell kostet Guthaben beim Anbieter. Ohne Guthaben '
+                              '„Nur kostenlose“ wählen, z. B. openrouter/free.'),
+                        ),
+                      ]),
+                    ],
                   ])),
             _Step(++n, 'Verbinden und testen',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
