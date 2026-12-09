@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.00.30.00
+// Version:      2026.12.09.17.50.43
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -18,7 +18,7 @@
 //               laufen im Wartungsfenster von selbst, Kritisches (und alles nach
 //               einem Fehlschlag) wartet auf „Freigeben“; nach jedem Update
 //               prüft der Server die Dienste (Ergebnis je Vorgang).
-//               Zugang (ab Server 0.20.0): Passwort, TOTP oder
+//               Zugang (ab Server 0.21.0): Passwort, TOTP oder
 //               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
 import 'dart:async';
