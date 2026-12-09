@@ -2,11 +2,11 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.20.00.00
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
-//               Dienste-Status,
+//               Dienste-Status, Agent-Update,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
 // ---------------------------------------------------------------------------
@@ -18,6 +18,7 @@ import '../core/notifications.dart';
 import '../core/storage.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'agent_update_page.dart';
 import 'ai_connect_page.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
@@ -285,6 +286,11 @@ class _MorePageState extends State<MorePage> {
               onTap: () => ServerPage.open(context)),
         _area(caps, 'snmp-status',
             icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
+        _area(caps, 'agent-update',
+            icon: Icons.upgrade_rounded,
+            title: 'Agent-Update',
+            subtitle: 'Agents von Hand oder automatisch aktualisieren',
+            onTap: () => AgentUpdatePage.open(context)),
         if (s.isProvider)
           _area(caps, 'service-status',
               icon: Icons.monitor_heart_outlined,
