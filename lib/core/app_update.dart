@@ -2,7 +2,7 @@
 // Datei:        lib/core/app_update.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.09.18.30.00
 //
 // Beschreibung: App-Update aus dem GitHub-Release — wie beim Server:
 //                 * einmal täglich automatisch (beim Öffnen der App und in
@@ -346,8 +346,14 @@ class InstallStatus {
       _ => const InstallStatus(InstallState.idle),
     };
   }
-  bool get busy =>
-      state == InstallState.downloading || state == InstallState.installing || state == InstallState.confirm;
+  /// Läuft gerade etwas, das kein zweiter Start stören darf (Knopf gesperrt).
+  /// Die Rückfrage von Android ([InstallState.confirm]) zählt nicht dazu: geht
+  /// sie verloren (App geschlossen, Benachrichtigung weggewischt), muss ein
+  /// neuer Versuch möglich sein – Android verwirft dabei die alte Sitzung.
+  bool get busy => state == InstallState.downloading || state == InstallState.installing;
+
+  /// Stand weiter bei Android abfragen (auch während der Rückfrage).
+  bool get active => busy || state == InstallState.confirm;
 }
 
 class AppUpdate {
@@ -520,7 +526,7 @@ class AppUpdate {
 
   static void _apply(InstallStatus st) {
     status.value = st;
-    if (st.busy) {
+    if (st.active) {
       _poll ??= Timer.periodic(const Duration(milliseconds: 800), (_) => refreshStatus());
     } else {
       _poll?.cancel();
