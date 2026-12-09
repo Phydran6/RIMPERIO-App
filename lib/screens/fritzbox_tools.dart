@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_tools.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.19.00.00
+// Version:      2026.12.09.00.30.00
 //
 // Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
 //               Fähigkeit „fritzbox-full“):
@@ -12,7 +12,8 @@
 //               * Einstellungen: WLAN (an/aus, Name, Schlüssel, Kanal,
 //                 sichtbar), Portfreigaben (anlegen, an/aus, entfernen)
 //               * Sicherung: jetzt sichern, Kennwort der Sicherung,
-//                 Backup-Aufträge und Läufe
+//                 Backup-Aufträge und Läufe; verlangt die Box eine
+//                 Bestätigung (Fehler 866), führt ein Knopf zum Zugang (TOTP)
 //               * Alle Funktionen: jede TR-064-Aktion der Box mit Formular
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'nas_page.dart' show fmtBytes;
+import 'system_access.dart';
 
 /// Kann der Server Oberfläche, Protokolle, Einstellungen, Sicherung, TR-064?
 bool fritzFull(BuildContext context) => context.session.hasCapability('fritzbox-full');
@@ -739,6 +741,18 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                         : null,
                   ),
                 ),
+              if (admin && systemAccess(context) && runs.isNotEmpty && _str(runs.first['error']).contains('866')) ...[
+                const SizedBox(height: 8),
+                Text('Die Box verlangt für die Sicherung eine zusätzliche Bestätigung. RIMPERIO bestätigt selbst, sobald '
+                    'im Zugang der Box ein TOTP-Schlüssel hinterlegt ist – oder ein Vaultwarden-Eintrag mit TOTP zugeordnet.',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                const SizedBox(height: 6),
+                FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => SystemAccessPage(kind: 'fritzbox', id: widget.id, name: widget.name))),
+                    icon: const Icon(Icons.key_rounded),
+                    label: const Text('Zugang mit TOTP einrichten')),
+              ],
               if (runs.isNotEmpty) const SectionHeader('Letzte Läufe'),
               for (final r in runs)
                 ListTile(

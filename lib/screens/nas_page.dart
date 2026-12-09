@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.23.30.00
+// Version:      2026.12.09.00.30.00
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -14,6 +14,8 @@
 //               Container (Synology Container Manager, TrueNAS-Apps, ab
 //               Server 0.11.0): Zustand, Neustart/Anhalten/Starten, neue Images
 //               einspielen; Compose-Projekte starten/anhalten.
+//               Zugang (ab Server 0.19.0): Passwort, TOTP oder
+//               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -23,6 +25,7 @@ import '../ui/scope.dart';
 import 'agent_shell_page.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'system_access.dart';
 
 String _statusLevel(String? s) => switch (s) {
       'ok' => 'info',
@@ -338,6 +341,15 @@ class _NasDetailPageState extends State<NasDetailPage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text('${d['last_error']}', style: const TextStyle(color: Color(0xFFE5484D))),
+                ),
+              if (admin && systemAccess(context))
+                ListTile(
+                  leading: const Icon(Icons.key_rounded),
+                  title: const Text('Zugang'),
+                  subtitle: const Text('Passwort, TOTP oder Vaultwarden-Eintrag zuordnen'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => SystemAccessPage(kind: 'nas', id: widget.id, name: '${d['name']}'))),
                 ),
               if (problems.isNotEmpty) ...[
                 const SectionHeader('Probleme'),
