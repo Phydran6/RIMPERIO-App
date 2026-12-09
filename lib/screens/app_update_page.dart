@@ -2,7 +2,7 @@
 // Datei:        lib/screens/app_update_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.09.18.30.00
 //
 // Beschreibung: Mehr → App-Update. Installierte und neueste Version
 //               (GitHub-Release), „Jetzt prüfen“, tägliche Prüfung an/aus und
@@ -11,6 +11,8 @@
 //               die App geschlossen wird; geladen wird nur die APK für den
 //               Prozessor des Geräts. Aus dem Play Store installiert: Verweis auf Play;
 //               iOS bzw. ohne Selbst-Update: Verweis aufs Release.
+//               Wartet Android auf die Rückfrage, bleibt „Erneut versuchen“
+//               frei – die Rückfrage kann verloren gehen (App geschlossen).
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -185,7 +187,9 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
     return FilledButton.icon(
       onPressed: st.busy ? null : () => _install(r),
       icon: const Icon(Icons.system_update_rounded),
-      label: Text(st.state == InstallState.failed ? 'Erneut versuchen$size' : 'Herunterladen und installieren$size'),
+      label: Text(st.state == InstallState.failed || st.state == InstallState.confirm
+          ? 'Erneut versuchen$size'
+          : 'Herunterladen und installieren$size'),
     );
   }
 
@@ -222,7 +226,8 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
       case InstallState.confirm:
         return Text('Android fragt jetzt nach – „Aktualisieren“ bzw. „Installieren“ tippen. '
             'Ist die App geschlossen, kommt die Rückfrage als Benachrichtigung. '
-            'Danach meldet RIMPERIO die neue Version per Benachrichtigung.',
+            'Danach meldet RIMPERIO die neue Version per Benachrichtigung. '
+            'Kommt keine Rückfrage, „Erneut versuchen“ tippen.',
             style: TextStyle(color: cs.onSurfaceVariant));
       case InstallState.done:
         return const Text('Update installiert.', style: TextStyle(color: Color(0xFF30A46C)));

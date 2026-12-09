@@ -2,7 +2,7 @@
 // Datei:        test/app_update_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.09.18.30.00
 //
 // Beschreibung: App-Update: Versionen lesen und vergleichen, Release von
 //               GitHub auswerten (APK, Prüfsumme, Versionscode), tägliche
@@ -176,7 +176,12 @@ void main() {
     expect(dl.progress, 0.5);
     expect(dl.waiting, isTrue);
     expect(dl.busy, isTrue);
-    expect(InstallStatus.fromNative({'state': 'confirm'}).busy, isTrue);
+    // Rückfrage von Android: weiter abfragen, aber neuer Versuch möglich
+    // (sonst hängt der Knopf, wenn die Rückfrage verloren geht).
+    final c = InstallStatus.fromNative({'state': 'confirm'});
+    expect(c.busy, isFalse);
+    expect(c.active, isTrue);
+    expect(InstallStatus.fromNative({'state': 'installing'}).busy, isTrue);
     expect(InstallStatus.fromNative({'state': 'idle'}).busy, isFalse);
     expect(InstallStatus.fromNative({}).state, InstallState.idle);
     final f = InstallStatus.fromNative({'state': 'failed', 'status': 6, 'message': 'x'});

@@ -2,7 +2,7 @@
 // Datei:        scripts/android/AppUpdater.kt  (Vorlage)
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.09.18.30.00
 //
 // Beschreibung: App-Update, das ohne geöffnete App zu Ende läuft.
 //               scripts/setup_platforms.sh kopiert diese Vorlage neben die
@@ -25,6 +25,11 @@
 //
 //               Den Zustand hält eine SharedPreferences-Datei, damit die App
 //               nach dem Öffnen wieder sieht, wie weit das Update ist.
+//               Hängengebliebene Zustände (Rückfrage weggewischt oder nach dem
+//               Schließen der App verloren, Abbruch beim Einspielen) erkennt
+//               progress() an der Installer-Sitzung bzw. an der Zeit und gibt
+//               den Weg für „Erneut versuchen“ frei; ein neuer Start verwirft
+//               die alte Sitzung.
 //               Die Empfänger stehen nur in der APK im Manifest
 //               (scripts/self_update_permission.sh), nicht im Play-Bundle.
 // ---------------------------------------------------------------------------
@@ -56,6 +61,9 @@ object AppUpdater {
     private const val FILE_NAME = "rimperio-update.apk"
     private const val CHANNEL_ID = "app_update"
     private const val NOTIFY_ID = 7301
+
+    /** Länger „installing“ heißt: unterwegs abgebrochen (App beendet o. ä.). */
+    private const val INSTALL_STALE_MS = 3 * 60 * 1000L
     const val ACTION_INSTALL_STATUS = "de.phytech.rimperio.UPDATE_INSTALL_STATUS"
 
     /** Sichtbare MainActivity (für die Rückfrage von Android und Statusmeldungen). */
@@ -93,6 +101,9 @@ object AppUpdater {
         }
         val dm = ctx.getSystemService(DownloadManager::class.java)
         if (running >= 0) runCatching { dm.remove(running) }
+        // Alte Installer-Sitzung (z. B. eine nie beantwortete Rückfrage) verwerfen.
+        abandonSession(ctx)
+        pendingConfirm = null
         val target = file(ctx)
         if (target.exists()) target.delete()
 
@@ -115,6 +126,7 @@ object AppUpdater {
             .putString("state", "downloading")
             .remove("message")
             .remove("status")
+            .remove("since")
             .apply()
         cancelNotification(ctx)
         publish(ctx)
@@ -126,6 +138,7 @@ object AppUpdater {
         val id = p.getLong("id", -1L)
         if (id >= 0) runCatching { ctx.getSystemService(DownloadManager::class.java).remove(id) }
         file(ctx).delete()
+        abandonSession(ctx)
         pendingConfirm = null
         p.edit().clear().apply()
         cancelNotification(ctx)
@@ -190,6 +203,13 @@ object AppUpdater {
                 }
             }
         }
+        if (state == "confirm" || state == "installing") {
+            val stale = stuck(ctx, state)
+            if (stale != null) {
+                fail(ctx, stale.first, stale.second, notify = false)
+                state = "failed"
+            }
+        }
         val waiting = state == "downloading" &&
             query(ctx, p.getLong("id", -1L))?.status.let {
                 it == DownloadManager.STATUS_PAUSED || it == DownloadManager.STATUS_PENDING
@@ -203,6 +223,41 @@ object AppUpdater {
             "status" to (if (p.contains("status")) p.getInt("status", 0) else null),
             "version" to p.getString("version", null),
         )
+    }
+
+    /**
+     * Hängt das Update fest? Dann Meldung und Statuscode, sonst null.
+     *  * „confirm“: Android hat die Sitzung verworfen (Rückfrage abgebrochen
+     *    oder weggewischt, ohne dass eine Rückmeldung kam).
+     *  * „installing“: die Sitzung gibt es nicht (mehr) und es dauert schon
+     *    zu lange – die App wurde unterwegs beendet.
+     */
+    private fun stuck(ctx: Context, state: String): Pair<String, Int?>? {
+        val p = prefs(ctx)
+        val id = p.getInt("session", -1)
+        val alive = id >= 0 && runCatching {
+            ctx.packageManager.packageInstaller.getSessionInfo(id) != null
+        }.getOrDefault(true)
+        return when (state) {
+            "confirm" -> if (alive) null
+                else Pair("Installation abgebrochen.", PackageInstaller.STATUS_FAILURE_ABORTED)
+            "installing" -> {
+                val since = p.getLong("since", 0L)
+                val old = since > 0 && System.currentTimeMillis() - since > INSTALL_STALE_MS
+                if (old && !alive) Pair("Update unterbrochen – bitte erneut versuchen.", null) else null
+            }
+            else -> null
+        }
+    }
+
+    /** Offene Installer-Sitzung dieses Updates verwerfen (falls es eine gibt). */
+    private fun abandonSession(ctx: Context) {
+        val p = prefs(ctx)
+        val id = p.getInt("session", -1)
+        if (id >= 0) {
+            runCatching { ctx.packageManager.packageInstaller.abandonSession(id) }
+            p.edit().remove("session").apply()
+        }
     }
 
     private fun publish(ctx: Context) {
@@ -226,6 +281,7 @@ object AppUpdater {
         if (status != null) e.putInt("status", status) else e.remove("status")
         e.apply()
         file(ctx).delete()
+        abandonSession(ctx)
         if (notify && foreground?.get() == null) {
             notify(ctx, "App-Update fehlgeschlagen", message, null)
         }
@@ -239,7 +295,7 @@ object AppUpdater {
         val p = prefs(ctx)
         synchronized(this) {
             if (id < 0 || p.getLong("id", -2L) != id || p.getString("state", null) != "downloading") return
-            p.edit().putString("state", "installing").commit()
+            p.edit().putString("state", "installing").putLong("since", System.currentTimeMillis()).commit()
         }
         publish(ctx)
         val st = query(ctx, id)
@@ -294,6 +350,9 @@ object AppUpdater {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val sessionId = installer.createSession(params)
+        // Merken, damit progress() eine verworfene Sitzung erkennt und ein
+        // neuer Versuch sie aufräumen kann.
+        prefs(ctx).edit().putInt("session", sessionId).commit()
         installer.openSession(sessionId).use { session ->
             file.inputStream().use { input ->
                 session.openWrite("rimperio.apk", 0, file.length()).use { out ->
