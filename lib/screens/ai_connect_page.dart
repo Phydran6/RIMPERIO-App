@@ -2,16 +2,17 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.20.00.00
+// Version:      2026.12.09.17.30.00
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
 //               freigeben. Darunter die Wege nach Art – eigene KI im Netz
 //               (Open WebUI, Ollama, OpenAI-kompatibel), KI-Dienst (Claude über
-//               die Anthropic Console, ChatGPT) und Workflow (n8n). Ein Tipp
+//               die Anthropic Console, ChatGPT, OpenRouter) und Workflow (n8n). Ein Tipp
 //               öffnet den Assistenten für genau diesen Weg: Adresse, Schlüssel
 //               (mit Knopf zur Schlüssel-Seite im Browser), Modelle laden und
-//               wählen, verbinden und gleich testen.
+//               wählen (lange Listen wie bei OpenRouter mit Suche), verbinden
+//               und gleich testen.
 //               Server: GET/PUT /api/ai/config, POST /api/ai/models, POST /api/ai/test.
 //               Was die Wege können, liefert der Server (Katalog) – neue Wege
 //               erscheinen ohne App-Update unter „Weitere“.
@@ -31,6 +32,7 @@ const _short = <String, String>{
   'openai_compatible': 'OpenAI-kompatibel',
   'anthropic': 'Claude',
   'openai': 'ChatGPT',
+  'openrouter': 'OpenRouter',
   'n8n_local': 'n8n auf diesem Server',
   'n8n_external': 'n8n extern',
 };
@@ -41,13 +43,14 @@ const _subtitle = <String, String>{
   'openai_compatible': 'LM Studio, vLLM, LiteLLM, LocalAI …',
   'anthropic': 'Schlüssel in der Anthropic Console erstellen und einfügen',
   'openai': 'Schlüssel auf der OpenAI-Plattform erstellen und einfügen',
+  'openrouter': 'Ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral …',
   'n8n_local': 'Workflow im n8n-Container neben RIMPERIO',
   'n8n_external': 'Webhook eines n8n außerhalb dieses Servers',
 };
 
 const _groups = <(String, List<String>)>[
   ('Eigene KI im Netz', ['openwebui', 'ollama', 'openai_compatible']),
-  ('KI-Dienst im Internet', ['anthropic', 'openai']),
+  ('KI-Dienst im Internet', ['anthropic', 'openai', 'openrouter']),
   ('Workflow', ['n8n_local', 'n8n_external']),
 ];
 
@@ -57,6 +60,7 @@ IconData _icon(String id) => switch (id) {
       'openai_compatible' => Icons.hub_outlined,
       'anthropic' => Icons.auto_awesome_rounded,
       'openai' => Icons.chat_bubble_outline_rounded,
+      'openrouter' => Icons.alt_route_rounded,
       'n8n_local' || 'n8n_external' => Icons.account_tree_outlined,
       _ => Icons.psychology_outlined,
     };
@@ -319,6 +323,17 @@ const _guides = <String, _Guide>{
         '3. „API keys“ → „Create new secret key“, den Schlüssel (sk-…) kopieren und hier einfügen.',
     keyButton: 'OpenAI-Plattform öffnen',
   ),
+  'openrouter': _Guide(
+    key: '1. openrouter.ai öffnen und anmelden.\n'
+        '2. Unter „Credits“ Guthaben aufladen – abgerechnet wird je nach Modell.\n'
+        '3. „Keys“ → „Create Key“, Name z. B. RIMPERIO, den Schlüssel (sk-or-…) kopieren und hier '
+        'einfügen.\n'
+        'Die Logzeilen gehen an OpenRouter und an den Anbieter des Modells. Unter „Settings → Privacy“ '
+        'lässt sich festlegen, dass sie nicht gespeichert oder zum Training genutzt werden.',
+    keyButton: 'OpenRouter öffnen',
+    models: 'Die Modellliste kam nicht – den Namen als „anbieter/modell“ eintragen, z. B. '
+        'anthropic/claude-sonnet-4.5, oder bei „openrouter/auto“ bleiben.',
+  ),
   'openwebui': _Guide(
     url: 'Die Adresse, unter der du Open WebUI im Browser öffnest. Sie muss vom RIMPERIO-Server '
         'aus erreichbar sein.',
@@ -374,6 +389,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   late final _url = TextEditingController(
       text: _same ? '${widget.config['webhook_url'] ?? ''}' : '${widget.provider['default_url'] ?? ''}');
   final _key = TextEditingController();
+  final _filter = TextEditingController();
   late final _model = TextEditingController(
       text: _same && '${widget.config['model'] ?? ''}'.isNotEmpty
           ? '${widget.config['model']}'
@@ -395,6 +411,24 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   bool get _keySaved => _same && widget.config['api_key_set'] == true;
   bool get _isWebhook => _id.startsWith('n8n');
   bool get _hasModels => !_isWebhook;
+  // Die Modellliste von OpenRouter ist öffentlich - laden geht auch ohne Schlüssel.
+  bool get _modelsNeedKey => _needsKey && _id != 'openrouter';
+
+  /// Ab so vielen Modellen gibt es eine Suche (OpenRouter: mehrere hundert).
+  static const _manyModels = 24;
+
+  /// Modelle, die zur Suche passen (ohne Suche: alle).
+  List<Map<String, dynamic>> get _matches {
+    final all = _models ?? const <Map<String, dynamic>>[];
+    final q = _filter.text.trim().toLowerCase();
+    if (q.isEmpty) return all;
+    return all.where((m) => '${m['id']} ${m['label'] ?? ''}'.toLowerCase().contains(q)).toList();
+  }
+
+  int get _matchCount => _matches.length;
+
+  List<Map<String, dynamic>> get _shownModels =>
+      _allModels ? _matches : _matches.take(_manyModels).toList();
 
   @override
   void initState() {
@@ -411,6 +445,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   void dispose() {
     _url.dispose();
     _key.dispose();
+    _filter.dispose();
     _model.dispose();
     _header.dispose();
     super.dispose();
@@ -431,7 +466,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
       setState(() => _modelsError = 'Bitte zuerst die Adresse eintragen.');
       return;
     }
-    if (_needsKey && _key.text.trim().isEmpty && !_keySaved) {
+    if (_modelsNeedKey && _key.text.trim().isEmpty && !_keySaved) {
       setState(() => _modelsError = 'Bitte zuerst den Schlüssel einfügen.');
       return;
     }
@@ -459,7 +494,10 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
         final base = '${r['base'] ?? ''}';
         if (_needsUrl && !_isWebhook && base.isNotEmpty) _url.text = base;
         final ids = list.map((m) => '${m['id']}').toList();
-        if (list.isNotEmpty && !ids.contains(_model.text.trim())) _model.text = ids.first;
+        final current = _model.text.trim();
+        // Die Vorgabe des Servers (z. B. openrouter/auto) bleibt, auch wenn sie nicht in der Liste steht.
+        final keep = current.isNotEmpty && current == '${widget.provider['default_model'] ?? ''}';
+        if (list.isNotEmpty && !ids.contains(current) && !keep) _model.text = ids.first;
       });
     } catch (e) {
       if (!mounted) return;
@@ -639,20 +677,46 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                       const SizedBox(height: 8),
                       Text(_modelsError!, style: TextStyle(color: cs.error)),
                     ],
+                    if (_models != null && _models!.length > _manyModels) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _filter,
+                        autocorrect: false,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'Modelle durchsuchen',
+                          hintText: 'z. B. claude, gpt, gemini, llama, free',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          border: const OutlineInputBorder(),
+                          suffixIcon: _filter.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Leeren',
+                                  icon: const Icon(Icons.clear_rounded),
+                                  onPressed: () => setState(_filter.clear),
+                                ),
+                        ),
+                      ),
+                    ],
                     if (_models != null && _models!.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final m in (_allModels ? _models! : _models!.take(24)))
+                        for (final m in _shownModels)
                           ChoiceChip(
                             label: Text('${m['label'] ?? m['id']}'),
                             selected: _model.text.trim() == '${m['id']}',
                             onSelected: (_) => setState(() => _model.text = '${m['id']}'),
                           ),
                       ]),
-                      if (!_allModels && _models!.length > 24)
+                      if (_filter.text.trim().isNotEmpty && _shownModels.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text('Kein Modell passt zur Suche.', style: TextStyle(color: cs.outline)),
+                        ),
+                      if (!_allModels && _matchCount > _manyModels)
                         TextButton(
                           onPressed: () => setState(() => _allModels = true),
-                          child: Text('Alle ${_models!.length} zeigen'),
+                          child: Text('Alle $_matchCount zeigen'),
                         ),
                     ],
                     const SizedBox(height: 12),
