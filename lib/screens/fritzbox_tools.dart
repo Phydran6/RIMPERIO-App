@@ -49,6 +49,10 @@ Future<void> openFritzWeb(BuildContext context, int id) async {
 
 String _str(Object? v) => v == null ? '' : '$v';
 
+/// Ist ein Lauf an der zusätzlichen Bestätigung der Box gescheitert (866 bzw.
+/// „an der Box nicht bestätigt“, Server ab 0.19.1)?
+bool _needsConfirm(String error) => error.contains('866') || error.contains('nicht bestätigt');
+
 Widget _kv(BuildContext context, String k, String v) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -741,10 +745,11 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                         : null,
                   ),
                 ),
-              if (admin && systemAccess(context) && runs.isNotEmpty && _str(runs.first['error']).contains('866')) ...[
+              if (admin && systemAccess(context) && runs.isNotEmpty && _needsConfirm(_str(runs.first['error']))) ...[
                 const SizedBox(height: 8),
-                Text('Die Box verlangt für die Sicherung eine zusätzliche Bestätigung. RIMPERIO bestätigt selbst, sobald '
-                    'im Zugang der Box ein TOTP-Schlüssel hinterlegt ist – oder ein Vaultwarden-Eintrag mit TOTP zugeordnet.',
+                Text('Die Box verlangt für die Sicherung eine zusätzliche Bestätigung. Ohne Tastendruck bestätigt RIMPERIO '
+                    'selbst, sobald im Zugang der Box ein TOTP-Schlüssel hinterlegt ist – oder ein Vaultwarden-Eintrag mit '
+                    'TOTP zugeordnet.',
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                 const SizedBox(height: 6),
                 FilledButton.tonalIcon(
@@ -759,9 +764,12 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text('${fullTime(r['started_at'] as String?)} · ${_status[r['status']] ?? r['status']}'),
-                  subtitle: Text(_str(r['error']).isNotEmpty
-                      ? _str(r['error'])
-                      : '${fmtBytes(r['size_bytes'])} · FRITZ!OS ${(r['detail'] as Map?)?['firmware'] ?? '–'}'),
+                  subtitle: r['status'] == 'running' && _str((r['detail'] as Map?)?['confirm']).isNotEmpty
+                      ? Text(_str((r['detail'] as Map)['confirm']),
+                          style: const TextStyle(color: RimTheme.gold, fontWeight: FontWeight.w600))
+                      : Text(_str(r['error']).isNotEmpty
+                          ? _str(r['error'])
+                          : '${fmtBytes(r['size_bytes'])} · FRITZ!OS ${(r['detail'] as Map?)?['firmware'] ?? '–'}'),
                 ),
               const SectionHeader('Wiederherstellen'),
               Text('Datei in der Weboberfläche herunterladen (Backup → Läufe), dann Oberfläche der Box öffnen → '

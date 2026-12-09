@@ -2,11 +2,13 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.26.22.00.00
+// Version:      2026.12.08.22.35.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
-//               Protokoll, Probe-Wiederherstellung („Prüfen“).
+//               Protokoll, Probe-Wiederherstellung („Prüfen“). Wartet ein
+//               Lauf auf eine Bestätigung an der FRITZ!Box, steht der Hinweis
+//               (Taste drücken / Code wählen) direkt am Auftrag.
 //               Quelle: /api/backups. Anlegen geht in der Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -169,6 +171,19 @@ class _BackupsPageState extends State<BackupsPage> {
                           if (j['next_run_at'] != null) Pill('nächster ${_when(j['next_run_at'] as String?)}', color: cs.outline),
                         ]),
                       ),
+                      if ((j['last_run'] as Map?)?['status'] == 'running' &&
+                          ((j['last_run'] as Map)['detail'] as Map?)?['confirm'] != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Icon(Icons.touch_app_outlined, size: 18, color: RimTheme.gold),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text('${((j['last_run'] as Map)['detail'] as Map)['confirm']}',
+                                  style: const TextStyle(color: RimTheme.gold, fontWeight: FontWeight.w600, fontSize: 13)),
+                            ),
+                          ]),
+                        ),
                       if ((j['last_run'] as Map?)?['error'] != null)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

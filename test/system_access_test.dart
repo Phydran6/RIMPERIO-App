@@ -25,6 +25,9 @@ import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <http.Request>[];
 bool linked = false;
+const _err866 = 'X_AVM-DE_GetConfigFile: zusätzliche Bestätigung an der Box nötig '
+    '[Box: Fehler 866 „second factor authentication required“, Benutzer „Philipp“]';
+String runError = _err866;
 
 Map<String, dynamic> _state() => {
       'secret': {
@@ -61,6 +64,7 @@ Object? _route(http.Request r) {
         ],
       };
     case '/api/fritzbox/1/backups':
+    case '/api/fritzbox/2/backups':
       return {
         'jobs': [
           {'id': 7, 'name': 'Homelab', 'kind': 'fritz_config', 'target': {'id': 1, 'name': 'NAS1'},
@@ -68,8 +72,7 @@ Object? _route(http.Request r) {
         ],
         'runs': [
           {'id': 3, 'job_id': 7, 'status': 'error', 'started_at': '2026-12-08T22:09:19Z', 'size_bytes': null,
-           'detail': {}, 'error': 'X_AVM-DE_GetConfigFile: zusätzliche Bestätigung an der Box nötig '
-               '[Box: Fehler 866 „second factor authentication required“, Benutzer „Philipp“]'},
+           'detail': {}, 'error': runError},
         ],
         'export_secret_id': 12,
       };
@@ -113,6 +116,7 @@ void main() {
   setUp(() {
     requests.clear();
     linked = false;
+    runError = _err866;
   });
 
   testWidgets('Zugang: Vaultwarden-Eintrag suchen und zuordnen', (t) async {
@@ -160,7 +164,19 @@ void main() {
     await t.tap(find.text('Zugang mit TOTP einrichten'));
     await t.pumpAndSettle();
     expect(find.text('Zugang · Homelab'), findsOneWidget);
+  });
 
+  testWidgets('Sicherung: auch nach abgelaufener Bestätigung an der Box (ohne „866“)', (t) async {
+    _big(t);
+    // Server 0.19.1+: Weg über die Taste lief ab - Meldung ohne „866“
+    runError = 'X_AVM-DE_GetConfigFile: an der Box nicht bestätigt – eine Taste an der Box drücken';
+    await t.pumpWidget(_wrap(_session(), const FritzBackupPage(id: 2, name: 'Homelab')));
+    await t.pumpAndSettle();
+    expect(find.text('Zugang mit TOTP einrichten'), findsOneWidget);
+  });
+
+  testWidgets('Sicherung: ohne system-access kein Knopf', (t) async {
+    _big(t);
     await t.pumpWidget(_wrap(_session(access: false), const FritzBackupPage(id: 1, name: 'Homelab')));
     await t.pumpAndSettle();
     expect(find.text('Zugang mit TOTP einrichten'), findsNothing);
