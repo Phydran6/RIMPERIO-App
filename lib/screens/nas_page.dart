@@ -14,6 +14,10 @@
 //               Container (Synology Container Manager, TrueNAS-Apps, ab
 //               Server 0.11.0): Zustand, Neustart/Anhalten/Starten, neue Images
 //               einspielen; Compose-Projekte starten/anhalten.
+//               Updates nach Stufe (ab Server 0.18.0): Grundpatch und Wichtig
+//               laufen im Wartungsfenster von selbst, Kritisches (und alles nach
+//               einem Fehlschlag) wartet auf „Freigeben“; nach jedem Update
+//               prüft der Server die Dienste (Ergebnis je Vorgang).
 //               Zugang (ab Server 0.19.0): Passwort, TOTP oder
 //               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
@@ -124,6 +128,9 @@ class _NasCard extends StatelessWidget {
                   if ((upd['packages'] ?? 0) as int > 0) Pill('${upd['packages']} Pakete', color: cs.primary),
                   if ((upd['containers'] ?? 0) as int > 0)
                     Pill('${upd['containers']} Container', color: cs.primary, icon: Icons.view_in_ar_rounded),
+                  if ((upd['needs_approval'] ?? 0) as int > 0)
+                    Pill('${upd['needs_approval']} Freigabe nötig',
+                        color: const Color(0xFFE5484D), icon: Icons.verified_user_outlined),
                   if (n['temperature'] != null) Pill('${n['temperature']} °C', color: cs.outline),
                   Pill('gelesen ${relativeTime(n['last_ok_at'] as String?)}', color: cs.outline),
                   if (n['via_agent'] is Map)
@@ -197,6 +204,63 @@ class _NasDetailPageState extends State<NasDetailPage> {
       _timer = Timer(const Duration(seconds: 5), () => _key.currentState?.reload());
     }
     return d;
+  }
+
+  /// Updates freigeben, die nicht von selbst laufen (Kritisch, nach Fehlschlag).
+  Future<void> _approve(List<String> keys) async {
+    try {
+      final r = await context.session.api!.postJson('/api/nas/${widget.id}/approve', {'keys': keys});
+      final n = ((r['approved'] as List?) ?? const []).length;
+      if (mounted) {
+        showInfo(context, n > 0 ? '$n Update(s) freigegeben – sie laufen im nächsten Wartungsfenster, mit Dienste-Check.'
+            : 'Nichts freizugeben.');
+      }
+      await _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  List<Widget> _planSection(BuildContext context, Map<String, dynamic> d, bool admin) {
+    final plan = ((d['update_plan'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    if (plan.isEmpty) return const [];
+    final waiting = plan.where((i) => i['needs_approval'] == true && i['approved'] != true && i['mode'] != 'off').toList();
+    final cs = context.cs;
+    Color tierColor(String? t) => switch (t) {
+          'critical' => const Color(0xFFE5484D),
+          'important' => cs.primary,
+          _ => cs.outline,
+        };
+    String doing(Map<String, dynamic> i) {
+      if (i['mode'] == 'off') return 'Automatik aus';
+      if (i['mode'] == 'notify') return 'nur melden';
+      if (i['needs_approval'] == true && i['approved'] != true) return 'Freigabe nötig';
+      if (i['approved'] == true) return 'freigegeben – im nächsten Fenster';
+      return 'läuft im nächsten Fenster von selbst';
+    }
+
+    const area = {'packages': 'Paket', 'containers': 'Container', 'dsm': 'Firmware'};
+    return [
+      const SectionHeader('Was läuft von selbst?'),
+      for (final i in plan)
+        ListTile(
+          dense: true,
+          leading: Pill('${i['tier_label'] ?? i['tier']}', color: tierColor(i['tier'] as String?)),
+          title: Text('${area[i['area']] ?? ''} ${i['name']} → ${i['available']}'),
+          subtitle: Text('${doing(i)} · ${i['reason'] ?? ''}'),
+          trailing: admin && i['needs_approval'] == true && i['approved'] != true && i['mode'] != 'off'
+              ? TextButton(onPressed: () => _approve(['${i['key']}']), child: const Text('Freigeben'))
+              : null,
+        ),
+      if (admin && waiting.length > 1)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: FilledButton.tonal(
+            onPressed: () => _approve(waiting.map((i) => '${i['key']}').toList()),
+            child: Text('Alle ${waiting.length} freigeben'),
+          ),
+        ),
+    ];
   }
 
   Future<void> _refresh(bool updates) async {
@@ -399,6 +463,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
                 ),
               SectionHeader('Updates', trailing: Text('geprüft ${relativeTime(upd['checked_at'] as String?)}',
                   style: TextStyle(color: cs.outline, fontSize: 12))),
+              ..._planSection(context, d, admin),
               ListTile(
                 leading: const Icon(Icons.system_update_rounded),
                 title: Text(dsm['available'] == true ? 'DSM ${dsm['version']}' : 'DSM aktuell'),
@@ -468,6 +533,16 @@ class _NasDetailPageState extends State<NasDetailPage> {
                     }),
                     subtitle: Text('${relativeTime(j['started_at'] as String?)}${j['error'] != null ? ' · ${j['error']}' : ''}'),
                     children: [
+                      for (final r in (((j['target'] as Map?)?['results'] as List?) ?? const []).cast<Map>())
+                        ListTile(
+                          dense: true,
+                          leading: Icon(r['ok'] == true ? Icons.verified_outlined : Icons.error_outline,
+                              color: r['ok'] == true ? const Color(0xFF30A46C) : const Color(0xFFE5484D)),
+                          title: Text('${r['name']} ${r['to'] ?? ''}'),
+                          subtitle: Text(r['ok'] == true
+                              ? (r['checked'] == true ? 'Dienste-Check bestanden – bestätigt' : 'eingespielt')
+                              : ((r['problems'] as List?) ?? const []).take(3).join('; ')),
+                        ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: SelectableText(

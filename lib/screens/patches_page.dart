@@ -2,10 +2,10 @@
 // Datei:        lib/screens/patches_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.25.22.00.00
+// Version:      2026.12.08.12.00.00
 //
 // Beschreibung: Patchmanagement unterwegs — offene Freigaben samt
-//               KI-Einschätzung, Stufe (Normal/Wichtig/Kritisch) und
+//               KI-Einschätzung, Stufe (Grundpatch/Wichtig/Kritisch) und
 //               Dringlichkeit (sofort/zeitnah/irgendwann)
 //               freigeben/ablehnen/zurückstellen; alle
 //               offenen Updates je Rechner und Container sehen und die
@@ -334,9 +334,9 @@ class TierPills {
     final tier = switch (item['tier']) {
       'critical' => 'Kritisch: wird nie ohne Freigabe installiert.',
       'important' => item['escalated'] == true
-          ? 'Eigentlich normal, wegen eines erkannten Risikos auf „Wichtig“ hochgestuft.'
+          ? 'Eigentlich ein Grundpatch – auf „Wichtig“ hochgestuft, weil er auf einem anderen Rechner fehlschlug.'
           : 'Wichtig: läuft von selbst – Freigabe nur, weil es Fehler auslösen könnte.',
-      'normal' => 'Normal: läuft von selbst.',
+      'normal' => 'Grundpatch: läuft immer von selbst, ohne Freigabe.',
       _ => null,
     };
     final urgency = switch (item['urgency']) {
@@ -372,7 +372,7 @@ class _Runs extends StatelessWidget {
                   final status = r['status'] as String? ?? '';
                   return ListTile(
                     onTap: () => Navigator.of(context)
-                        .push(MaterialPageRoute(builder: (_) => _RunDetailPage(id: r['id'] as int))),
+                        .push(MaterialPageRoute(builder: (_) => PatchRunPage(id: r['id'] as int))),
                     leading: _RunIcon(status),
                     title: Text('${r['host']} · ${r['items']} Updates'),
                     subtitle: Text([
@@ -690,9 +690,9 @@ class _InstallState extends State<_Install> {
       };
 }
 
-class _RunDetailPage extends StatelessWidget {
+class PatchRunPage extends StatelessWidget {
   final int id;
-  const _RunDetailPage({required this.id});
+  const PatchRunPage({super.key, required this.id});
 
   @override
   Widget build(BuildContext context) {
