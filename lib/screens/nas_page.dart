@@ -18,7 +18,7 @@
 //               laufen im Wartungsfenster von selbst, Kritisches (und alles nach
 //               einem Fehlschlag) wartet auf „Freigeben“; nach jedem Update
 //               prüft der Server die Dienste (Ergebnis je Vorgang).
-//               Zugang (ab Server 0.19.0): Passwort, TOTP oder
+//               Zugang (ab Server 0.20.0): Passwort, TOTP oder
 //               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
 import 'dart:async';

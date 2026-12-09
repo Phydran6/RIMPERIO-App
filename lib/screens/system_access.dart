@@ -4,7 +4,7 @@
 // Autor:        Phydran6
 // Version:      2026.12.09.00.30.00
 //
-// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS) – ab Server 0.19.0,
+// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS) – ab Server 0.20.0,
 //               Fähigkeit „system-access“:
 //               * anzeigen, welcher Zugang benutzt wird (Benutzer, Passwort
 //                 und TOTP vorhanden?, Vaultwarden oder lokal)

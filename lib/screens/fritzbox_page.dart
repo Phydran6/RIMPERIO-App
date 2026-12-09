@@ -12,7 +12,7 @@
 //               der Weboberfläche. Ab Server 0.16.0 (Fähigkeit „fritzbox-full“)
 //               zusätzlich der Abschnitt „Alles an der Box“: Oberfläche der
 //               Box, Protokolle, Einstellungen, Sicherung, alle Funktionen
-//               (fritzbox_tools.dart). Ab Server 0.19.0 (Fähigkeit
+//               (fritzbox_tools.dart). Ab Server 0.20.0 (Fähigkeit
 //               „system-access“) „Zugang“: Kennwort, TOTP oder
 //               Vaultwarden-Eintrag zuordnen (system_access.dart).
 // ---------------------------------------------------------------------------
