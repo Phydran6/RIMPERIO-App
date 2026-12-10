@@ -2,11 +2,14 @@
 // Datei:        lib/main.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.09.19.30.00
 //
 // Beschreibung: Einstieg. Je nach Sitzungszustand: Einrichtung → Anmeldung →
 //               Sperrbildschirm (Biometrie) → App. Beim Zurückkehren nach
 //               mehr als zwei Minuten im Hintergrund sperrt die App erneut.
+//               Alle Seiten enden über der Navigationsleiste des Handys
+//               (Android zeichnet sonst bis unter die Leiste, der letzte
+//               Eintrag einer Liste war dann nicht anklickbar).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -69,6 +72,12 @@ class _RimperioAppState extends State<RimperioApp> with WidgetsBindingObserver {
         debugShowCheckedModeBanner: false,
         theme: RimTheme.dark(),
         locale: const Locale('de'),
+        builder: (context, child) => ColoredBox(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          // Unten, links und rechts Platz für die Systemleisten lassen – für jede
+          // Seite, jedes Blatt und jeden Dialog. Oben regelt das die AppBar.
+          child: SafeArea(top: false, child: child ?? const SizedBox.shrink()),
+        ),
         home: ListenableBuilder(
           listenable: widget.session,
           builder: (context, _) {
