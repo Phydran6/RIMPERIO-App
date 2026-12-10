@@ -2,13 +2,14 @@
 // Datei:        lib/screens/server_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.2.0
+// Version:      2026.12.10.12.00.00
 //
 // Beschreibung: RIMPERIO selbst aktualisieren — installierter und
 //               verfügbarer Stand, Update starten (vorher Sicherung) und das
 //               Protokoll mitlesen. Während des Updates ist der Server kurz
 //               nicht erreichbar; die Seite fragt einfach weiter.
-//               Quelle: /api/app/server/update.
+//               Quelle: /api/app/server/update. Die Zusatzdienste (Open
+//               WebUI & Co.) haben ihre eigene Seite – Verweis unten.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -17,6 +18,7 @@ import 'package:flutter/material.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'containers_page.dart';
 
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key});
@@ -210,6 +212,18 @@ class _ServerPageState extends State<ServerPage> {
                   padding: const EdgeInsets.all(10),
                   child: SelectableText(_log.isEmpty ? '…' : _log.join('\n'),
                       style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Color(0xFFE5E7EB))),
+                ),
+              ],
+              if (context.session.isAdmin && context.session.hasCapability('server-containers')) ...[
+                const SizedBox(height: 8),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.extension_outlined),
+                    title: const Text('Zusatzdienste'),
+                    subtitle: const Text('Open WebUI, n8n, Portainer, Caddy & Co. werden getrennt aktualisiert'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => ContainersPage.open(context),
+                  ),
                 ),
               ],
               if ((st['notes'] ?? '').toString().isNotEmpty) ...[
