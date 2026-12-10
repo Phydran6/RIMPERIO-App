@@ -2,13 +2,15 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.22.35.00
+// Version:      2026.12.09.20.15.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
 //               Protokoll, Probe-Wiederherstellung („Prüfen“). Wartet ein
 //               Lauf auf eine Bestätigung an der FRITZ!Box, steht der Hinweis
 //               (Taste drücken / Code wählen) direkt am Auftrag.
+//               Administratoren (nicht im Mandanten-Konto) bearbeiten einen
+//               Auftrag über den Stift bzw. Antippen (backup_job_edit_page).
 //               Quelle: /api/backups. Anlegen geht in der Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -18,6 +20,7 @@ import 'package:flutter/material.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'backup_job_edit_page.dart';
 import 'nas_page.dart' show fmtBytes;
 
 Color _runColor(String? s, ColorScheme cs) => switch (s) {
@@ -77,9 +80,14 @@ class _BackupsPageState extends State<BackupsPage> {
     }
   }
 
+  Future<void> _edit(Map<String, dynamic> j) async {
+    if (await BackupJobEditPage.open(context, j)) _key.currentState?.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
+    final editable = canEditBackupJobs(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Backup'), actions: [
         IconButton(
@@ -146,14 +154,23 @@ class _BackupsPageState extends State<BackupsPage> {
                         title: Text('${j['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text('${j['kind_label']}\n${j['source_label'] ?? ''}'),
                         isThreeLine: true,
+                        onTap: editable ? () => _edit(j) : null,
                         trailing: admin
-                            ? IconButton.filledTonal(
-                                tooltip: 'Jetzt sichern',
-                                icon: j['running'] == true
-                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                    : const Icon(Icons.play_arrow_rounded),
-                                onPressed: j['running'] == true ? null : () => _run(j),
-                              )
+                            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                                if (editable)
+                                  IconButton(
+                                    tooltip: 'Bearbeiten',
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () => _edit(j),
+                                  ),
+                                IconButton.filledTonal(
+                                  tooltip: 'Jetzt sichern',
+                                  icon: j['running'] == true
+                                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                                      : const Icon(Icons.play_arrow_rounded),
+                                  onPressed: j['running'] == true ? null : () => _run(j),
+                                ),
+                              ])
                             : null,
                       ),
                       Padding(
@@ -168,6 +185,7 @@ class _BackupsPageState extends State<BackupsPage> {
                                 color: _runColor((j['last_run'] as Map)['status'] as String?, cs))
                           else
                             Pill('noch nie', color: cs.outline),
+                          if (j['enabled'] == false) Pill('pausiert', color: cs.outline, icon: Icons.pause_rounded),
                           if (j['next_run_at'] != null) Pill('nächster ${_when(j['next_run_at'] as String?)}', color: cs.outline),
                         ]),
                       ),
