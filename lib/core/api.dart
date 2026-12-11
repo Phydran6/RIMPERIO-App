@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.22.00.00
+// Version:      2026.12.10.12.00.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -152,12 +152,14 @@ class Api {
 
   // ---- App-Schnittstelle --------------------------------------------------
 
-  Future<Map<String, dynamic>> getJson(String path, [Map<String, Object?>? query]) async {
+  /// [timeout]: länger als die üblichen 20 s – etwa für die erste Prüfung der
+  /// Zusatzdienste, bei der der Server Registries und GitHub fragt.
+  Future<Map<String, dynamic>> getJson(String path, [Map<String, Object?>? query, Duration? timeout]) async {
     final q = <String, String>{
       for (final e in (query ?? const {}).entries)
         if (e.value != null && '${e.value}'.isNotEmpty) e.key: '${e.value}',
     };
-    final res = await _send(() => _http.get(server.resolve(path, q), headers: _headers));
+    final res = await _send(() => _http.get(server.resolve(path, q), headers: _headers), timeout: timeout);
     return _decode(res) as Map<String, dynamic>;
   }
 

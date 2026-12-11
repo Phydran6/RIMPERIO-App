@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.12.00.00
+// Version:      2026.12.10.12.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -23,6 +23,7 @@ import 'ai_connect_page.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
 import 'chat_page.dart';
+import 'containers_page.dart';
 import 'db_updates_page.dart';
 import 'fritzbox_page.dart';
 import 'log_hub_page.dart';
@@ -284,6 +285,12 @@ class _MorePageState extends State<MorePage> {
               title: 'RIMPERIO-Server',
               subtitle: 'Version und Update des Servers',
               onTap: () => ServerPage.open(context)),
+        if (s.isAdmin && s.isProvider)
+          _area(caps, 'server-containers',
+              icon: Icons.extension_outlined,
+              title: 'Zusatzdienste',
+              subtitle: 'Open WebUI, n8n, Portainer & Co.: Version, Neuigkeiten, selbst aktualisieren',
+              onTap: () => ContainersPage.open(context)),
         _area(caps, 'snmp-status',
             icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
         _area(caps, 'agent-update',
