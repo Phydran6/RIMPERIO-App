@@ -2,7 +2,7 @@
 // Datei:        test/containers_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.11.18.10.00
 //
 // Beschreibung: Zusatzdienste gegen einen simulierten Server: Open WebUI mit
 //               laufender und neuer Version, „Was ist neu?“, Update mit
@@ -83,7 +83,7 @@ Session _session() {
   s.server = ServerAddress.parse('https://rmm.test');
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
-    'server': {'capabilities': ['server-containers', 'server-update'], 'version': '0.23.0'},
+    'server': {'capabilities': ['server-containers', 'server-update'], 'version': '0.24.0'},
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
   };
   return s;

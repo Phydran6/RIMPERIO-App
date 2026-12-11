@@ -2,7 +2,7 @@
 // Datei:        lib/screens/containers_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.11.18.10.00
 //
 // Beschreibung: Zusatzdienste des RIMPERIO-Servers selbst aktualisieren –
 //               Open WebUI, n8n, Portainer, Caddy, PostgreSQL & Co. Je Dienst
@@ -12,7 +12,7 @@
 //               dann Image holen und Container neu erzeugen – im Hintergrund
 //               auf dem Server, die Seite zeigt den Fortschritt und darf
 //               zwischendurch geschlossen werden.
-//               Quelle: /api/app/server/containers (Server 0.23.0).
+//               Quelle: /api/app/server/containers (Server 0.24.0).
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
