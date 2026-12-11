@@ -2,14 +2,18 @@
 // Datei:        lib/screens/system_access.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.17.50.43
+// Version:      2026.12.10.21.30.00
 //
 // Beschreibung: Zugang eines Systems (FRITZ!Box, NAS) – ab Server 0.21.0,
 //               Fähigkeit „system-access“:
 //               * anzeigen, welcher Zugang benutzt wird (Benutzer, Passwort
-//                 und TOTP vorhanden?, Vaultwarden oder lokal)
+//                 und TOTP vorhanden?, Vaultwarden oder lokal) – live aus
+//                 Vaultwarden gelesen, RIMPERIO hat nur die Referenz
+//               * Vorschlag des passenden Vaultwarden-Eintrags (Server 0.22.0:
+//                 …/suggest) zum Bestätigen – jeder andere bleibt wählbar
 //               * einen vorhandenen Vaultwarden-Eintrag suchen und zuordnen –
-//                 RIMPERIO liest ihn bei jedem Lauf, samt TOTP
+//                 RIMPERIO liest ihn bei jedem Lauf, samt TOTP; ohne Suchwort
+//                 alle Einträge, nicht lesbare werden gezählt
 //               * Benutzer, Passwort und TOTP-Schlüssel jederzeit ändern
 //               Bei einer FRITZ!Box prüft der Server die Anmeldung vorher.
 // ---------------------------------------------------------------------------
@@ -40,6 +44,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
   final _pw = TextEditingController();
   final _totp = TextEditingController();
   List<Map<String, dynamic>>? _items;
+  String _searchNote = '';
   bool _busy = false;
   bool _dropTotp = false;
   bool _obscure = true;
@@ -60,12 +65,116 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
     setState(() => _busy = true);
     try {
       final r = await context.session.api!.getJson('/api/vault/items', {'q': _q.text.trim()});
-      if (mounted) setState(() => _items = ((r['items'] as List?) ?? const []).cast<Map<String, dynamic>>());
+      if (mounted) {
+        setState(() {
+          _items = ((r['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          final total = r['total'];
+          _searchNote = [
+            if (total is num) '${_items!.length} von $total Anmelde-Einträgen',
+            _s(r['message']),
+          ].where((x) => x.isNotEmpty).join(' – ');
+        });
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Zustand des Zugangs – und (ab Server 0.22.0) der Vorschlag des passenden Eintrags.
+  Future<Map<String, dynamic>> _load() async {
+    final api = context.session.api!;
+    final d = Map<String, dynamic>.of(await api.getJson(_path));
+    if (d['vault_active'] == true) {
+      try {
+        d['_suggest'] = await api.getJson('$_path/suggest');
+      } catch (_) {
+        // älterer Server oder Vaultwarden gerade nicht erreichbar – die Suche bleibt
+      }
+    }
+    return d;
+  }
+
+  Widget _tile(Map<String, dynamic> i, String linkedId) {
+    final cs = context.cs;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        i['has_totp'] == true ? Icons.verified_user_rounded : Icons.person_rounded,
+        color: i['has_totp'] == true ? const Color(0xFF30A46C) : cs.outline,
+      ),
+      title: Text(_s(i['name'])),
+      subtitle: Text(
+        [
+          _s(i['username']),
+          _s(i['organization']).isNotEmpty ? _s(i['organization']) : _s(i['folder']),
+          if (i['has_totp'] == true) 'TOTP',
+        ].where((x) => x.isNotEmpty).join(' · '),
+      ),
+      trailing: _s(i['id']) == linkedId
+          ? const Chip(label: Text('benutzt'))
+          : TextButton(onPressed: _busy ? null : () => _link(i), child: const Text('Zuordnen')),
+    );
+  }
+
+  List<Widget> _suggestion(Map<String, dynamic> d, String linkedId, TextStyle muted) {
+    final sg = d['_suggest'];
+    if (sg is! Map) return const [];
+    final best = sg['best'] is Map ? Map<String, dynamic>.from(sg['best'] as Map) : null;
+    final others = ((sg['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((i) => best == null || i['id'] != best['id'])
+        .take(3)
+        .toList();
+    if (best == null && others.isEmpty) return const [];
+    final isCurrent = best != null && _s(best['id']) == linkedId;
+    final why = best == null ? '' : ((best['why'] as List?) ?? const []).join(', ');
+    return [
+      if (best != null)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isCurrent ? 'Zugeordnet ist der passende Eintrag' : 'Vorschlag aus Vaultwarden',
+                  style: TextStyle(color: context.cs.primary, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(_s(best['name']), style: const TextStyle(fontSize: 16)),
+                Text(
+                  [
+                    _s(best['username']).isEmpty ? 'ohne Benutzer' : 'Benutzer ${_s(best['username'])}',
+                    if (best['has_totp'] == true) 'mit TOTP' else if (_isBox) 'ohne TOTP',
+                    if (why.isNotEmpty) why,
+                  ].join(' · '),
+                  style: muted,
+                ),
+                if (!isCurrent) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : () => _link(best),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Übernehmen'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('… oder unten einen anderen Eintrag wählen.', style: muted),
+                ],
+              ],
+            ),
+          ),
+        ),
+      if (others.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(best == null ? 'Passende Einträge' : 'Weitere passende Einträge', style: muted),
+        ),
+        for (final i in others) _tile(i, linkedId),
+      ],
+    ];
   }
 
   Future<bool> _put(Map<String, Object?> body, String done) async {
@@ -127,7 +236,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
       appBar: AppBar(title: Text('Zugang · ${widget.name}')),
       body: AsyncView<Map<String, dynamic>>(
         key: _key,
-        load: () => context.session.api!.getJson(_path),
+        load: _load,
         builder: (context, d, reload) {
           final secret = d['secret'] as Map?;
           final linkedId = secret?['backend'] == 'vaultwarden' ? _s(secret?['external_id']) : '';
@@ -147,7 +256,11 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                     children: [
                       ListTile(
                         leading: const Icon(Icons.key_rounded),
-                        title: Text(_s(secret?['name']).isEmpty ? 'Kein Zugang hinterlegt' : _s(secret?['name'])),
+                        title: Text(
+                          _s(d['entry_name']).isNotEmpty
+                              ? _s(d['entry_name'])
+                              : (_s(secret?['name']).isEmpty ? 'Kein Zugang hinterlegt' : _s(secret?['name'])),
+                        ),
                         subtitle: Text(where),
                       ),
                       ListTile(
@@ -174,8 +287,10 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                     child: Text(_s(d['message']), style: const TextStyle(color: Color(0xFFE5484D), fontSize: 13)),
                   ),
                 Text(
-                  'RIMPERIO liest den Zugang bei jedem Gebrauch – ein geändertes Passwort oder TOTP in Vaultwarden gilt beim '
-                  'nächsten Lauf.${_isBox ? ' Verlangt die Box für die Sicherung eine zusätzliche Bestätigung (Fehler 866), '
+                  '${secret?['backend'] == 'vaultwarden' ? 'In RIMPERIO liegt nur eine verschlüsselte Referenz auf den '
+                            'Vaultwarden-Eintrag. ' : ''}'
+                  'RIMPERIO liest den Zugang bei jedem Gebrauch live – ein geändertes Passwort oder TOTP in Vaultwarden gilt '
+                  'sofort.${_isBox ? ' Verlangt die Box für die Sicherung eine zusätzliche Bestätigung (Fehler 866), '
                             'bestätigt RIMPERIO mit dem TOTP. Dafür an der Box unter System → FRITZ!Box-Benutzer → '
                             '${_s(d['username']).isEmpty ? 'Benutzer' : _s(d['username'])} → „Bestätigung per App (Einmalkennwort)“ '
                             'einen Authenticator einrichten und den Einrichtungsschlüssel hier oder im Vaultwarden-Eintrag als TOTP '
@@ -186,6 +301,8 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                 if (d['vault_active'] != true)
                   Text('Vaultwarden ist nicht angebunden (Weboberfläche: Integrationen → Vaultwarden).', style: muted)
                 else ...[
+                  ..._suggestion(d, linkedId, muted),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -193,7 +310,11 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                           controller: _q,
                           textInputAction: TextInputAction.search,
                           onSubmitted: (_) => _search(),
-                          decoration: const InputDecoration(hintText: 'Suchen: Name, Benutzer, Adresse', isDense: true),
+                          decoration: const InputDecoration(
+                            hintText: 'Suchen: Name, Benutzer, Adresse',
+                            helperText: 'leer = alle Einträge',
+                            isDense: true,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -204,30 +325,17 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                       ),
                     ],
                   ),
+                  if (_searchNote.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_searchNote, style: muted),
+                    ),
                   if (_items != null && _items!.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text('Keine passenden Anmelde-Einträge.', style: muted),
                     ),
-                  for (final i in _items ?? const <Map<String, dynamic>>[])
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        i['has_totp'] == true ? Icons.verified_user_rounded : Icons.person_rounded,
-                        color: i['has_totp'] == true ? const Color(0xFF30A46C) : cs.outline,
-                      ),
-                      title: Text(_s(i['name'])),
-                      subtitle: Text(
-                        [
-                          _s(i['username']),
-                          _s(i['organization']).isNotEmpty ? _s(i['organization']) : _s(i['folder']),
-                          if (i['has_totp'] == true) 'TOTP',
-                        ].where((x) => x.isNotEmpty).join(' · '),
-                      ),
-                      trailing: _s(i['id']) == linkedId
-                          ? const Chip(label: Text('benutzt'))
-                          : TextButton(onPressed: _busy ? null : () => _link(i), child: const Text('Zuordnen')),
-                    ),
+                  for (final i in _items ?? const <Map<String, dynamic>>[]) _tile(i, linkedId),
                   const SizedBox(height: 4),
                   Text(
                     'Der Eintrag bleibt dein Eintrag: RIMPERIO benennt ihn nicht um und löscht ihn nie.',

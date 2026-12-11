@@ -2,12 +2,13 @@
 // Datei:        test/system_access_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.00.30.00
+// Version:      2026.12.10.21.30.00
 //
 // Beschreibung: Zugang eines Systems gegen einen simulierten Server: Anzeige
 //               (Vaultwarden, Passwort, TOTP), Vaultwarden-Eintrag suchen und
 //               nach Rückfrage zuordnen, Passwort/TOTP ändern; Knopf
-//               „Zugang mit TOTP einrichten“ nach Fehler 866 in der Sicherung.
+//               „Zugang mit TOTP einrichten“ nach Fehler 866 in der Sicherung;
+//               Vorschlag des passenden Eintrags übernehmen, Zahl der Einträge.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -25,6 +26,7 @@ import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <http.Request>[];
 bool linked = false;
+bool suggest = false;
 const _err866 = 'X_AVM-DE_GetConfigFile: zusätzliche Bestätigung an der Box nötig '
     '[Box: Fehler 866 „second factor authentication required“, Benutzer „Philipp“]';
 String runError = _err866;
@@ -54,8 +56,32 @@ Object? _route(http.Request r) {
         if (b['cipher_id'] == 'c1') linked = true;
       }
       return _state();
+    case '/api/vault/systems/fritzbox/1/suggest':
+      if (!suggest) return {'detail': 'Not Found'};
+      return {
+        'system': 'FRITZ!Box Homelab',
+        'current': linked ? 'c1' : '',
+        'best': {
+          'id': 'c1',
+          'name': 'FRITZ!Box Homelab',
+          'username': 'Backup',
+          'uri': 'http://192.168.10.1',
+          'has_password': true,
+          'has_totp': true,
+          'folder': '',
+          'organization': '',
+          'score': 87,
+          'why': ['Adresse passt', 'Name passt', 'mit TOTP'],
+        },
+        'items': [
+          {'id': 'c1', 'name': 'FRITZ!Box Homelab', 'username': 'Backup', 'has_password': true, 'has_totp': true},
+          {'id': 'c3', 'name': 'Fritz!Box User', 'username': 'Philipp', 'has_password': true, 'has_totp': false},
+        ],
+      };
     case '/api/vault/items':
       return {
+        'total': 40,
+        'unreadable': 0,
         'items': [
           {'id': 'c1', 'name': 'FRITZ!Box Homelab', 'username': 'Philipp', 'uri': 'http://fritz.box',
            'has_password': true, 'has_totp': true, 'folder': 'Netzwerk', 'organization': ''},
@@ -116,6 +142,7 @@ void main() {
   setUp(() {
     requests.clear();
     linked = false;
+    suggest = false;
     runError = _err866;
   });
 
@@ -141,6 +168,32 @@ void main() {
     expect(jsonDecode(put.body), {'cipher_id': 'c1', 'test': true});
     expect(find.text('Vaultwarden · zugeordnet'), findsOneWidget);
     expect(find.text('benutzt'), findsOneWidget);
+  });
+
+  testWidgets('Zugang: Vorschlag aus Vaultwarden übernehmen', (t) async {
+    _big(t);
+    suggest = true;
+    await t.pumpWidget(_wrap(_session(), const SystemAccessPage(kind: 'fritzbox', id: 1, name: 'Homelab')));
+    await t.pumpAndSettle();
+    expect(find.text('Vorschlag aus Vaultwarden'), findsOneWidget);
+    expect(find.textContaining('Benutzer Backup · mit TOTP'), findsOneWidget);
+    expect(find.text('Fritz!Box User'), findsOneWidget); // andere bleiben wählbar
+    await t.tap(find.text('Übernehmen'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Zuordnen'));
+    await t.pumpAndSettle();
+    expect(jsonDecode(_sent('PUT', '/api/vault/systems/fritzbox/1').single.body), {'cipher_id': 'c1', 'test': true});
+    expect(find.text('Zugeordnet ist der passende Eintrag'), findsOneWidget);
+    expect(find.text('Übernehmen'), findsNothing);
+  });
+
+  testWidgets('Zugang: Suche nennt die Zahl der Einträge', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session(), const SystemAccessPage(kind: 'fritzbox', id: 1, name: 'Homelab')));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Suchen'));
+    await t.pumpAndSettle();
+    expect(find.text('2 von 40 Anmelde-Einträgen'), findsOneWidget);
   });
 
   testWidgets('Zugang: Passwort und TOTP ändern', (t) async {
