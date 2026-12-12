@@ -2,10 +2,13 @@
 // Datei:        lib/screens/pve_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.21.00.00
+// Version:      2026.12.12.14.00.00
 //
-// Beschreibung: Proxmox in der App — Updates der Knoten selbst (Liste,
-//               Paketlisten auffrischen, Upgrade mit Live-Ausgabe, Neustart),
+// Beschreibung: Proxmox in der App — ab Server 0.25.0 („pve-manage“) mit
+//               Übersicht, Gästen, Knoten, Tasks und Hosts komplett
+//               verwalten (lib/screens/pve_manage.dart). Dazu Updates der
+//               Knoten selbst (Liste, Paketlisten auffrischen, Upgrade mit
+//               Live-Ausgabe, Neustart),
 //               rollierender Patch-Lauf über alle Knoten („Alle Knoten
 //               patchen“) samt Zeitplan im Wartungsfenster und Verlauf,
 //               Shell des Knotens, Konsole der Container/VMs und den
@@ -19,6 +22,7 @@ import 'package:flutter/material.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'console_page.dart';
+import 'pve_manage.dart';
 
 class PvePage extends StatelessWidget {
   const PvePage({super.key});
@@ -28,19 +32,31 @@ class PvePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final patching = context.session.hasCapability('pve-patching');
+    final s = context.session;
+    final patching = s.hasCapability('pve-patching');
+    // Ab Server 0.25.0: Proxmox komplett verwalten (Gäste, Snapshots,
+    // Sicherungen, Hardware, Knoten, Tasks, Hosts).
+    final manage = s.hasCapability('pve-manage');
+    final tabs = <(String, Widget)>[
+      if (manage) ('Übersicht', const PveOverviewTab()),
+      (manage ? 'Updates' : 'Knoten & Updates', const _Nodes()),
+      if (patching) ('Patch-Lauf', const _Patching()),
+      if (!manage) ('Gäste', const _Guests()),
+      if (manage) ('Tasks', const PveTasksTab()),
+      if (manage && s.isAdmin) ('Hosts', const PveHostsTab()),
+    ];
     return DefaultTabController(
-      length: patching ? 3 : 2,
+      length: tabs.length,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Proxmox'),
-          bottom: TabBar(isScrollable: patching, tabs: [
-            const Tab(text: 'Knoten & Updates'),
-            if (patching) const Tab(text: 'Patch-Lauf'),
-            const Tab(text: 'Gäste'),
-          ]),
+          bottom: TabBar(
+            isScrollable: tabs.length > 2,
+            tabAlignment: tabs.length > 2 ? TabAlignment.start : null,
+            tabs: [for (final t in tabs) Tab(text: t.$1)],
+          ),
         ),
-        body: TabBarView(children: [const _Nodes(), if (patching) const _Patching(), const _Guests()]),
+        body: TabBarView(children: [for (final t in tabs) t.$2]),
       ),
     );
   }
@@ -593,8 +609,12 @@ class _NodesState extends State<_Nodes> {
           },
           child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
             if (hosts.isEmpty)
-              const EmptyState(
-                  icon: Icons.dns_outlined, title: 'Kein Proxmox verbunden', text: 'Einrichten in der Weboberfläche unter Integrationen.'),
+              EmptyState(
+                  icon: Icons.dns_outlined,
+                  title: 'Kein Proxmox verbunden',
+                  text: s.hasCapability('pve-manage')
+                      ? 'Einrichten unter „Hosts“.'
+                      : 'Einrichten in der Weboberfläche unter Integrationen.'),
             for (final h in hosts) ...[
               SectionHeader('${h['host']}'),
               if (h['error'] != null) Text('${h['error']}', style: TextStyle(color: cs.error)),
@@ -758,39 +778,8 @@ class _JobPageState extends State<_JobPage> {
 class _Guests extends StatelessWidget {
   const _Guests();
 
-  Future<void> _installAgent(BuildContext context, Map h, Map g) async {
-    final ok = await confirmDialog(context, 'Agent in ${g['vmid']} ${g['name']} installieren?',
-        'RIMPERIO öffnet die Shell von ${g['node']} und installiert den Agent per pct exec im Container – ohne SSH. '
-            'Braucht einen Proxmox-Zugang mit Shell-Recht (root@pam).',
-        action: 'Installieren');
-    if (!ok || !context.mounted) return;
-    final api = context.session.api!;
-    showInfo(context, 'Installation läuft (bis zu einigen Minuten) …');
-    try {
-      final token = await api.postJson('/api/agent-tokens', {
-        'name': 'App: ${g['name']}',
-        'kind': 'enroll',
-        'expires_in_hours': 24,
-        'max_uses': 1,
-        'note': 'Aus der App beim Einbinden eines Containers erzeugt.',
-      });
-      final r = await api.postJson('/api/pve/hosts/${h['id']}/lxc/${g['vmid']}/install-agent',
-          {'node': g['node'], 'secret': token['token'], 'site': 'Standard'});
-      if (!context.mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(r['ok'] == true ? 'Agent installiert' : 'Installation fehlgeschlagen'),
-          content: SingleChildScrollView(
-              child: SelectableText('${r['output'] ?? ''}'.split('\n').reversed.take(20).toList().reversed.join('\n'),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11))),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
-        ),
-      );
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
+  Future<void> _installAgent(BuildContext context, Map h, Map g) => installAgentInLxc(context,
+      hostId: h['id'] as int, node: '${g['node']}', vmid: int.parse('${g['vmid']}'), name: '${g['name']}');
 
   @override
   Widget build(BuildContext context) {

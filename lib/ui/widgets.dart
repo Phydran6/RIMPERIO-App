@@ -2,7 +2,7 @@
 // Datei:        lib/ui/widgets.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.12.14.00.00
 //
 // Beschreibung: Gemeinsame Bausteine: Lade-/Fehler-/Leer-Zustand, Zeitangaben,
 //               Kacheln, Abzeichen, Hinweis bei unverschlüsselter Verbindung.
@@ -149,36 +149,59 @@ Future<bool> confirmDialog(BuildContext context, String title, String text,
 /// Rückfrage mit Bestätigungswort (z. B. MIGRATE) für Eingriffe, die man
 /// nicht aus Versehen auslösen soll.
 Future<bool> confirmWord(BuildContext context, String title, String text, String word) async {
-  final ctrl = TextEditingController();
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: Text(title),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(text),
-          const SizedBox(height: 12),
-          TextField(
-            controller: ctrl,
-            autofocus: true,
-            textCapitalization: TextCapitalization.characters,
-            decoration: InputDecoration(labelText: 'Zur Bestätigung $word eingeben', isDense: true),
-            onChanged: (_) => setState(() {}),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 40), backgroundColor: const Color(0xFFE5484D)),
-            onPressed: ctrl.text.trim().toUpperCase() == word ? () => Navigator.pop(ctx, true) : null,
-            child: const Text('Ausführen'),
-          ),
-        ],
-      ),
-    ),
+    builder: (_) => _ConfirmWordDialog(title: title, text: text, word: word),
   );
-  ctrl.dispose();
   return ok == true;
+}
+
+/// Eigenes State-Objekt, damit das Eingabefeld erst freigegeben wird, wenn
+/// der Dialog ganz verschwunden ist (nicht schon während er ausblendet).
+class _ConfirmWordDialog extends StatefulWidget {
+  final String title;
+  final String text;
+  final String word;
+  const _ConfirmWordDialog({required this.title, required this.text, required this.word});
+
+  @override
+  State<_ConfirmWordDialog> createState() => _ConfirmWordDialogState();
+}
+
+class _ConfirmWordDialogState extends State<_ConfirmWordDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (widget.text.isNotEmpty) Text(widget.text),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(labelText: 'Zur Bestätigung ${widget.word} eingeben', isDense: true),
+          onChanged: (_) => setState(() {}),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Abbrechen')),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 40), backgroundColor: const Color(0xFFE5484D)),
+          onPressed: _ctrl.text.trim().toUpperCase() == widget.word ? () => Navigator.pop(context, true) : null,
+          child: const Text('Ausführen'),
+        ),
+      ],
+    );
+  }
 }
 
 void showInfo(BuildContext context, String msg) {
