@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.12.12.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -20,6 +20,7 @@ import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'agent_update_page.dart';
 import 'ai_connect_page.dart';
+import 'alerts_page.dart';
 import 'app_update_page.dart';
 import 'backups_page.dart';
 import 'chat_page.dart';
@@ -235,6 +236,11 @@ class _MorePageState extends State<MorePage> {
               title: 'KI verbinden',
               subtitle: 'Open WebUI, Ollama, Claude, ChatGPT oder n8n – mit Assistent',
               onTap: () => AiConnectPage.open(context)),
+        _area(caps, 'rmm-alerts',
+            icon: Icons.notification_important_rounded,
+            title: 'Alarme & RAID',
+            subtitle: 'Offene Alarme quittieren, RAID-Zustand aller Rechner',
+            onTap: () => AlertsPage.open(context)),
         ListTile(
           leading: const Icon(Icons.receipt_long_rounded),
           title: const Text('Logs'),
