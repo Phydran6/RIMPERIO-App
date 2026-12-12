@@ -2,7 +2,7 @@
 // Datei:        lib/screens/device_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.12.00.00
+// Version:      2026.12.12.15.00.00
 //
 // Beschreibung: Ein Rechner mit RIMPERIO-Agent (GET /api/rmm/agents/{uid}):
 //               Zustand, Last, Agent-Version – und alles, was man von Hand
@@ -12,6 +12,7 @@
 //                   und RDP auf dem Rechner einschalten
 //                 * Updates, Logs, Analyse-Chat
 //                 * Meldungen (quittierbar) und RAID-Zustand (Server ab 0.25.0)
+//                 * Hardware: Specs, SMART, RAM-/Treiberfehler (Server ab 0.26.0)
 //                 * Agent aktualisieren (POST /api/agent-update/agents/{uid},
 //                   Server ab 0.18.0)
 //               Ziel der Benachrichtigungen, die einen Rechner betreffen.
@@ -23,6 +24,7 @@ import '../ui/widgets.dart';
 import 'agent_shell_page.dart';
 import 'alerts_page.dart';
 import 'chat_page.dart';
+import 'hardware_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
@@ -82,6 +84,7 @@ class _DevicePageState extends State<DevicePage> {
           final remote = s.isAdmin && s.hasCapability('remote-console');
           final u = (a['agent_update'] as Map?)?.cast<String, dynamic>();
           final raid = (a['raid'] as Map?)?.cast<String, dynamic>();
+          final hw = (a['hardware'] as Map?)?.cast<String, dynamic>();
           final status = '${u?['status'] ?? ''}';
           final updColor = status == 'failed'
               ? context.cs.error
@@ -112,6 +115,9 @@ class _DevicePageState extends State<DevicePage> {
                   if (raid != null && raid['state'] != null)
                     Pill('RAID ${raidLabel[raid['state']] ?? raid['state']}',
                         color: raidColor(context, raid['state'] as String?), icon: Icons.storage_rounded),
+                  if (hw != null && (hw['state'] == 'warning' || hw['state'] == 'critical'))
+                    Pill('Hardware ${hwHealthLabel[hw['state']]}',
+                        color: hwColor(context, hw['state'] as String?), icon: Icons.memory_rounded),
                   if (raid != null && raid['state'] == null && (raid['unmonitored'] ?? 0) != 0)
                     Pill('RAID nicht überwacht', color: context.cs.error, icon: Icons.storage_rounded),
                 ]),
@@ -135,6 +141,18 @@ class _DevicePageState extends State<DevicePage> {
                   onTap: () => RaidPage.open(context, agentUid: widget.uid, host: host),
                 ),
               ],
+              if (s.hasCapability('rmm-hardware'))
+                ListTile(
+                  leading: Icon(Icons.memory_rounded, color: hwColor(context, hw?['state'] as String?)),
+                  title: const Text('Hardware'),
+                  subtitle: Text(hw == null || hw['state'] == null
+                      ? 'Specs, SMART, RAM- und Treiberfehler'
+                      : (hw['events'] ?? 0) == 0
+                          ? 'Keine Hardware-Fehler · ${hw['disks'] ?? 0} Platte(n)'
+                          : '${hw['events']} Problem(e) · ${hwHealthLabel[hw['state']] ?? hw['state']}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => HardwarePage.open(context, agentUid: widget.uid, host: host),
+                ),
               if (remote) ...[
                 const SectionHeader('Live-Verbindung'),
                 ListTile(
