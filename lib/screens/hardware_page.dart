@@ -2,12 +2,12 @@
 // Datei:        lib/screens/hardware_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.15.00.00
+// Version:      2026.12.13.20.30.00
 //
 // Beschreibung: Hardware eines Rechners: Zustand (SMART, RAM-, Treiber- und
 //               Plattenfehler, Bluescreens), Platten und alle Specs (System,
 //               BIOS, CPU, RAM-Riegel, Netzwerk, Betriebssystem, Sicherheit).
-//               Server ab 0.26.0 (Fähigkeit "rmm-hardware"):
+//               Server ab 0.27.0 (Fähigkeit "rmm-hardware"):
 //                 GET /api/rmm/agents/{uid}/hardware
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -67,7 +67,7 @@ class HardwarePage extends StatelessWidget {
                 EmptyState(
                   icon: Icons.memory_rounded,
                   title: 'Noch keine Hardware-Angaben',
-                  text: 'Der Agent schickt sie ab Version 0.26.0 mit.',
+                  text: 'Der Agent schickt sie ab Version 0.27.0 mit.',
                 ),
               ]),
             );

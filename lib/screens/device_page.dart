@@ -2,7 +2,7 @@
 // Datei:        lib/screens/device_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.15.00.00
+// Version:      2026.12.13.20.30.00
 //
 // Beschreibung: Ein Rechner mit RIMPERIO-Agent (GET /api/rmm/agents/{uid}):
 //               Zustand, Last, Agent-Version – und alles, was man von Hand
@@ -12,7 +12,8 @@
 //                   und RDP auf dem Rechner einschalten
 //                 * Updates, Logs, Analyse-Chat
 //                 * Meldungen (quittierbar) und RAID-Zustand (Server ab 0.25.0)
-//                 * Hardware: Specs, SMART, RAM-/Treiberfehler (Server ab 0.26.0)
+//                 * Hardware: Specs, SMART, RAM-/Treiberfehler (Server ab 0.27.0)
+//                 * Sicherheit: Schwachstellen, Prüfungen (Server ab 0.28.0)
 //                 * Agent aktualisieren (POST /api/agent-update/agents/{uid},
 //                   Server ab 0.18.0)
 //               Ziel der Benachrichtigungen, die einen Rechner betreffen.
@@ -25,6 +26,7 @@ import 'agent_shell_page.dart';
 import 'alerts_page.dart';
 import 'chat_page.dart';
 import 'hardware_page.dart';
+import 'security_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
@@ -85,6 +87,7 @@ class _DevicePageState extends State<DevicePage> {
           final u = (a['agent_update'] as Map?)?.cast<String, dynamic>();
           final raid = (a['raid'] as Map?)?.cast<String, dynamic>();
           final hw = (a['hardware'] as Map?)?.cast<String, dynamic>();
+          final vu = (a['vulns'] as Map?)?.cast<String, dynamic>();
           final status = '${u?['status'] ?? ''}';
           final updColor = status == 'failed'
               ? context.cs.error
@@ -152,6 +155,17 @@ class _DevicePageState extends State<DevicePage> {
                           : '${hw['events']} Problem(e) · ${hwHealthLabel[hw['state']] ?? hw['state']}'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => HardwarePage.open(context, agentUid: widget.uid, host: host),
+                ),
+              if (s.hasCapability('rmm-vulns'))
+                ListTile(
+                  leading: Icon(Icons.shield_rounded,
+                      color: scoreColor(context, vu?['state'] == null ? null : vu?['score'] as num?)),
+                  title: const Text('Sicherheit'),
+                  subtitle: Text(vu == null || vu['state'] == null
+                      ? 'Schwachstellen, Prüfungen, Support-Ende'
+                      : 'Kennzahl ${vu['score']} · ${vulnCounts(vu)}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => SecurityPage.open(context, agentUid: widget.uid, host: host),
                 ),
               if (remote) ...[
                 const SectionHeader('Live-Verbindung'),
