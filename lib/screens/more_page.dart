@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.12.00.00
+// Version:      2026.12.12.21.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -266,7 +266,9 @@ class _MorePageState extends State<MorePage> {
         _area(caps, 'pve-updates',
             icon: Icons.dns_rounded,
             title: 'Proxmox',
-            subtitle: 'Knoten-Updates, alle Knoten patchen, Zeitplan, Shell, Konsole',
+            subtitle: caps.contains('pve-manage')
+                ? 'Gäste starten/stoppen, Snapshots, Sicherungen, Hardware, Migrieren, Knoten, Updates, Tasks, Hosts'
+                : 'Knoten-Updates, alle Knoten patchen, Zeitplan, Shell, Konsole',
             onTap: () => PvePage.open(context)),
         _area(caps, 'nas',
             icon: Icons.storage_rounded,
