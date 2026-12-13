@@ -4,7 +4,7 @@
 // Autor:        Phydran6
 // Version:      2026.12.12.14.00.00
 //
-// Beschreibung: Proxmox komplett verwalten (ab Server 0.25.0, Fähigkeit
+// Beschreibung: Proxmox komplett verwalten (ab Server 0.26.0, Fähigkeit
 //               „pve-manage“): Übersicht aller Hosts mit Knoten, Gästen und
 //               Speicher; je Gast Starten/Herunterfahren/Neustart/Stopp/
 //               Pause/Reset, Snapshots (anlegen, zurückrollen, löschen),

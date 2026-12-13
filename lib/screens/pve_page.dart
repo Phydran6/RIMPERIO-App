@@ -4,7 +4,7 @@
 // Autor:        Phydran6
 // Version:      2026.12.12.14.00.00
 //
-// Beschreibung: Proxmox in der App — ab Server 0.25.0 („pve-manage“) mit
+// Beschreibung: Proxmox in der App — ab Server 0.26.0 („pve-manage“) mit
 //               Übersicht, Gästen, Knoten, Tasks und Hosts komplett
 //               verwalten (lib/screens/pve_manage.dart). Dazu Updates der
 //               Knoten selbst (Liste, Paketlisten auffrischen, Upgrade mit
@@ -34,7 +34,7 @@ class PvePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.session;
     final patching = s.hasCapability('pve-patching');
-    // Ab Server 0.25.0: Proxmox komplett verwalten (Gäste, Snapshots,
+    // Ab Server 0.26.0: Proxmox komplett verwalten (Gäste, Snapshots,
     // Sicherungen, Hardware, Knoten, Tasks, Hosts).
     final manage = s.hasCapability('pve-manage');
     final tabs = <(String, Widget)>[

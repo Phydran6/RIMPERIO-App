@@ -2,7 +2,7 @@
 // Datei:        lib/screens/device_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.12.00.00
+// Version:      2026.12.12.12.00.00
 //
 // Beschreibung: Ein Rechner mit RIMPERIO-Agent (GET /api/rmm/agents/{uid}):
 //               Zustand, Last, Agent-Version – und alles, was man von Hand
@@ -11,6 +11,7 @@
 //                 * Remotedesktop (RDP-App, ohne VPN durch den Agent-Tunnel)
 //                   und RDP auf dem Rechner einschalten
 //                 * Updates, Logs, Analyse-Chat
+//                 * Meldungen (quittierbar) und RAID-Zustand (Server ab 0.25.0)
 //                 * Agent aktualisieren (POST /api/agent-update/agents/{uid},
 //                   Server ab 0.18.0)
 //               Ziel der Benachrichtigungen, die einen Rechner betreffen.
@@ -20,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'agent_shell_page.dart';
+import 'alerts_page.dart';
 import 'chat_page.dart';
 import 'console_page.dart';
 import 'logs_page.dart';
@@ -79,6 +81,7 @@ class _DevicePageState extends State<DevicePage> {
           final online = a['online'] == true;
           final remote = s.isAdmin && s.hasCapability('remote-console');
           final u = (a['agent_update'] as Map?)?.cast<String, dynamic>();
+          final raid = (a['raid'] as Map?)?.cast<String, dynamic>();
           final status = '${u?['status'] ?? ''}';
           final updColor = status == 'failed'
               ? context.cs.error
@@ -106,8 +109,32 @@ class _DevicePageState extends State<DevicePage> {
                   Pill('Agent ${a['version'] ?? '–'}', color: context.cs.secondary),
                   if (u != null && status != 'current' && status != 'unknown')
                     Pill('${u['label']}', color: updColor, icon: Icons.system_update_alt_rounded),
+                  if (raid != null && raid['state'] != null)
+                    Pill('RAID ${raidLabel[raid['state']] ?? raid['state']}',
+                        color: raidColor(context, raid['state'] as String?), icon: Icons.storage_rounded),
+                  if (raid != null && raid['state'] == null && (raid['unmonitored'] ?? 0) != 0)
+                    Pill('RAID nicht überwacht', color: context.cs.error, icon: Icons.storage_rounded),
                 ]),
               ),
+              if (s.hasCapability('rmm-alerts')) ...[
+                const SectionHeader('Überwachung'),
+                ListTile(
+                  leading: const Icon(Icons.notification_important_outlined),
+                  title: const Text('Meldungen'),
+                  subtitle: const Text('Offene Alarme dieses Rechners – quittieren'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => AlertsPage.open(context, agentUid: widget.uid, host: host),
+                ),
+                ListTile(
+                  leading: Icon(Icons.storage_rounded, color: raidColor(context, raid?['state'] as String?)),
+                  title: const Text('RAID'),
+                  subtitle: Text(raid == null || raid['state'] == null
+                      ? ((raid?['unmonitored'] ?? 0) != 0 ? 'Controller wird nicht überwacht' : 'Kein RAID gemeldet')
+                      : '${raid['arrays']} Verbund/Verbünde · ${raidLabel[raid['state']] ?? raid['state']}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => RaidPage.open(context, agentUid: widget.uid, host: host),
+                ),
+              ],
               if (remote) ...[
                 const SectionHeader('Live-Verbindung'),
                 ListTile(
