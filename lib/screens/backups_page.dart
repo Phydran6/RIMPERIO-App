@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.20.15.00
+// Version:      2026.12.14.12.30.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
@@ -12,6 +12,9 @@
 //               Administratoren (nicht im Mandanten-Konto) bearbeiten einen
 //               Auftrag über den Stift bzw. Antippen (backup_job_edit_page).
 //               Quelle: /api/backups. Anlegen geht in der Weboberfläche.
+//               Status „pausiert“ (ab Server 0.30.0): Teil-Übertragung, z. B. zu
+//               STRATO HiDrive, wartet auf das nächste Zeitfenster – mit
+//               Fortschritt „x / y Teile“.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -27,6 +30,7 @@ Color _runColor(String? s, ColorScheme cs) => switch (s) {
       'done' => const Color(0xFF30A46C),
       'error' => const Color(0xFFE5484D),
       'running' || 'waiting' => cs.primary,
+      'paused' => const Color(0xFFF5A524),
       _ => cs.outline,
     };
 
@@ -35,9 +39,20 @@ String _runText(String? s) => switch (s) {
       'error' => 'Fehler',
       'running' => 'läuft',
       'waiting' => 'wartet auf Rechner',
+      'paused' => 'pausiert – nächstes Fenster',
       'deleted' => 'entfernt',
       _ => s ?? '–',
     };
+
+// Teil-Uebertragung (Server 0.30.0): " · 12 / 45 Teile", solange nicht fertig.
+String _partsText(Map r) {
+  final d = r['detail'];
+  if (d is! Map || r['status'] == 'done') return '';
+  final total = d['parts_total'];
+  if (total is! int || total <= 1) return '';
+  final done = (d['parts_done'] as List?)?.length ?? 0;
+  return ' · $done / $total Teile';
+}
 
 class BackupsPage extends StatefulWidget {
   const BackupsPage({super.key});
@@ -282,7 +297,7 @@ class _BackupRunsPageState extends State<BackupRunsPage> {
                             color: _runColor(r['status'] as String?, cs)),
                         title: Text('${r['job_name']}'),
                         subtitle: Text(
-                            '${relativeTime(r['started_at'] as String?)} · ${_runText(r['status'] as String?)} · ${fmtBytes(r['size_bytes'])}'),
+                            '${relativeTime(r['started_at'] as String?)} · ${_runText(r['status'] as String?)} · ${fmtBytes(r['size_bytes'])}${_partsText(r)}'),
                         children: [
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
