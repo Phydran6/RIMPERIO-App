@@ -2,11 +2,11 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.13.20.30.00
+// Version:      2026.12.15.12.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
-//               Dienste-Status, Agent-Update, Alarme & RAID, Schwachstellen,
+//               Dienste-Status, Agent-Update, Alarme & RAID, Hypervisoren, Schwachstellen,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
 // ---------------------------------------------------------------------------
@@ -28,6 +28,7 @@ import 'chat_page.dart';
 import 'containers_page.dart';
 import 'db_updates_page.dart';
 import 'fritzbox_page.dart';
+import 'hypervisors_page.dart';
 import 'log_hub_page.dart';
 import 'nas_page.dart';
 import 'patches_page.dart';
@@ -242,6 +243,11 @@ class _MorePageState extends State<MorePage> {
             title: 'Alarme & RAID',
             subtitle: 'Offene Alarme quittieren, RAID-Zustand aller Rechner',
             onTap: () => AlertsPage.open(context)),
+        _area(caps, 'hypervisors',
+            icon: Icons.dns_outlined,
+            title: 'Hypervisoren',
+            subtitle: 'Proxmox VE und Hyper-V: Knoten, Gäste, Speicher, Replikation, Sicherungen, Probleme',
+            onTap: () => HypervisorsPage.open(context)),
         _area(caps, 'rmm-vulns',
             icon: Icons.shield_rounded,
             title: 'Schwachstellen',
