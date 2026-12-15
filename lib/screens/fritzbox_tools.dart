@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_tools.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.00.30.00
+// Version:      2026.12.15.21.30.00
 //
 // Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
 //               Fähigkeit „fritzbox-full“):
@@ -13,7 +13,10 @@
 //                 sichtbar), Portfreigaben (anlegen, an/aus, entfernen)
 //               * Sicherung: jetzt sichern, Kennwort der Sicherung,
 //                 Backup-Aufträge und Läufe; verlangt die Box eine
-//                 Bestätigung (Fehler 866), führt ein Knopf zum Zugang (TOTP)
+//                 Bestätigung (Fehler 866), führt ein Knopf zum Zugang (TOTP);
+//                 Administratoren legen Aufträge direkt an – „Weiteres Ziel
+//                 hinzufügen“ sichert die Box auf beliebig viele Orte (je Ort
+//                 ein Auftrag)
 //               * Alle Funktionen: jede TR-064-Aktion der Box mit Formular
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -23,6 +26,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'backup_job_edit_page.dart';
 import 'nas_page.dart' show fmtBytes;
 import 'system_access.dart';
 
@@ -683,10 +687,19 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
     }
   }
 
+  /// Weiteres Ziel (Kopie des ersten Auftrags) bzw. erster Auftrag aus der Vorlage.
+  Future<void> _addTarget(List<Map<String, dynamic>> jobs) async {
+    final made = jobs.isEmpty
+        ? await BackupJobEditPage.createNew(context, BackupJobEditPage.fritzTemplate(widget.id, widget.name))
+        : await BackupJobEditPage.copy(context, jobs.first);
+    if (made) _key.currentState?.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.cs;
     final admin = context.session.isAdmin;
+    final editable = canEditBackupJobs(context);
     return Scaffold(
       appBar: AppBar(title: Text('Sicherung · ${widget.name}')),
       body: AsyncView<Map<String, dynamic>>(
@@ -723,8 +736,12 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
               ],
               const SectionHeader('Backup-Aufträge'),
               if (jobs.isEmpty)
-                Text('Noch kein Auftrag. Anlegen in der Weboberfläche: Backup → Aufträge → FRITZ!Box-Konfiguration '
-                    '(Zeitplan, Ort, Aufbewahrung). Er läuft auch automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.',
+                Text(
+                    editable
+                        ? 'Noch kein Auftrag. „Backup-Auftrag anlegen“ wählt Ort(e), Zeitplan und Aufbewahrung. '
+                            'Er läuft auch automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.'
+                        : 'Noch kein Auftrag. Anlegen in der Weboberfläche: Backup → Aufträge → FRITZ!Box-Konfiguration '
+                            '(Zeitplan, Ort, Aufbewahrung). Er läuft auch automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.',
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
               for (final j in jobs)
                 Card(
@@ -743,8 +760,27 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                             : TextButton(onPressed: () => _run(j), child: const Text('Jetzt')))
                         : null,
+                    onTap: editable
+                        ? () async {
+                            if (await BackupJobEditPage.open(context, j)) _key.currentState?.reload();
+                          }
+                        : null,
                   ),
                 ),
+              if (editable) ...[
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  onPressed: () => _addTarget(jobs),
+                  icon: Icon(jobs.isEmpty ? Icons.add_rounded : Icons.add_to_drive_rounded),
+                  label: Text(jobs.isEmpty ? 'Backup-Auftrag anlegen' : 'Weiteres Ziel hinzufügen'),
+                ),
+                if (jobs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Dieselbe Box zusätzlich auf weitere Orte sichern – je Ort ein Auftrag.',
+                        style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                  ),
+              ],
               if (admin && systemAccess(context) && runs.isNotEmpty && _needsConfirm(_str(runs.first['error']))) ...[
                 const SizedBox(height: 8),
                 Text('Die Box verlangt für die Sicherung eine zusätzliche Bestätigung. Ohne Tastendruck bestätigt RIMPERIO '
