@@ -9,7 +9,7 @@
 //               Hypervisor Probleme, Knoten (CPU, RAM, Laufzeit), alle Gäste
 //               (Zustand, Auslastung, Takt-Signal, Replikation, Snapshots),
 //               Speicher, ZFS-Pools, Platten, Replikation und Sicherungen.
-//               Server ab 0.35.0 (Fähigkeit "hypervisors"):
+//               Server ab 0.36.0 (Fähigkeit "hypervisors"):
 //                 GET  /api/hypervisors
 //                 GET  /api/hypervisors/{key}
 //                 POST /api/hypervisors/{key}/refresh   (Proxmox, Admin)
@@ -144,7 +144,7 @@ class HypervisorsPage extends StatelessWidget {
                   icon: Icons.dns_rounded,
                   title: 'Noch kein Hypervisor',
                   text: 'Proxmox: Host in der Weboberfläche unter Geräte → Proxmox verbinden. '
-                      'Hyper-V: RIMPERIO-Agent (ab 0.35.0) auf dem Hyper-V-Host installieren.',
+                      'Hyper-V: RIMPERIO-Agent (ab 0.36.0) auf dem Hyper-V-Host installieren.',
                 ),
               ]),
             );
