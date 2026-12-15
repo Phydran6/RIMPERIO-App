@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_manage.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.14.00.00
+// Version:      2026.12.15.22.00.00
 //
 // Beschreibung: Proxmox komplett verwalten (ab Server 0.26.0, Fähigkeit
 //               „pve-manage“): Übersicht aller Hosts mit Knoten, Gästen und
@@ -10,7 +10,8 @@
 //               Pause/Reset, Snapshots (anlegen, zurückrollen, löschen,
 //               ab Server 0.32.0 mehrere auf einmal),
 //               Sicherung jetzt, Wiederherstellen und Löschen von
-//               Sicherungen, Hardware (Name, CPU, RAM, Autostart, Schutz,
+//               Sicherungen, „Cloud“: Sicherung an einen Ort wie STRATO
+//               HiDrive (ab Server 0.34.0, pve_offsite_page), Hardware (Name, CPU, RAM, Autostart, Schutz,
 //               Tags, Notiz), Platte vergrößern, Migrieren, Klonen, Löschen;
 //               je Knoten Zustand, Speicher, Dienste, alle Gäste starten/
 //               stoppen, Neustart, Herunterfahren; Tasks mit Protokoll;
@@ -27,6 +28,7 @@ import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'console_page.dart';
 import 'device_page.dart';
+import 'pve_offsite_page.dart';
 
 const _green = Color(0xFF30A46C);
 const _red = Color(0xFFE5484D);
@@ -1518,8 +1520,22 @@ class _PveGuestPageState extends State<PveGuestPage> {
               // ---- Sicherungen
               SectionHeader('Sicherungen',
                   trailing: admin
-                      ? TextButton.icon(
-                          onPressed: () => _backupNow(d), icon: const Icon(Icons.backup_outlined, size: 18), label: const Text('Jetzt'))
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (context.session.hasCapability('pve-offsite-backup'))
+                            TextButton.icon(
+                                onPressed: () => PveOffsitePage.open(context,
+                                    hostId: widget.hostId,
+                                    node: _node,
+                                    type: widget.type,
+                                    vmid: widget.vmid,
+                                    name: '${d['name'] ?? ''}'),
+                                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                                label: const Text('Cloud')),
+                          TextButton.icon(
+                              onPressed: () => _backupNow(d),
+                              icon: const Icon(Icons.backup_outlined, size: 18),
+                              label: const Text('Jetzt')),
+                        ])
                       : null),
               if (backups.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Keine Sicherungen gefunden.')),
               for (final b in backups)
