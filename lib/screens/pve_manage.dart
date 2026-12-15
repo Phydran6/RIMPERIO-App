@@ -2,12 +2,13 @@
 // Datei:        lib/screens/pve_manage.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.15.14.00.00
 //
 // Beschreibung: Proxmox komplett verwalten (ab Server 0.26.0, Fähigkeit
 //               „pve-manage“): Übersicht aller Hosts mit Knoten, Gästen und
 //               Speicher; je Gast Starten/Herunterfahren/Neustart/Stopp/
-//               Pause/Reset, Snapshots (anlegen, zurückrollen, löschen),
+//               Pause/Reset, Snapshots (anlegen, zurückrollen, löschen,
+//               ab Server 0.32.0 mehrere auf einmal),
 //               Sicherung jetzt, Wiederherstellen und Löschen von
 //               Sicherungen, Hardware (Name, CPU, RAM, Autostart, Schutz,
 //               Tags, Notiz), Platte vergrößern, Migrieren, Klonen, Löschen;
@@ -280,6 +281,96 @@ class _TaskDialogState extends State<_TaskDialog> {
           FilledButton(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
               onPressed: () => Navigator.pop(context, ok),
+              child: const Text('Schließen')),
+      ],
+    );
+  }
+}
+
+/// Verfolgt einen Löschauftrag für mehrere Snapshots eines Gasts
+/// (GET /api/pve/manage/{id}/snapshot-jobs/{job}).
+class _SnapshotJobDialog extends StatefulWidget {
+  final int hostId;
+  final Map<String, dynamic> job;
+  const _SnapshotJobDialog({required this.hostId, required this.job});
+  @override
+  State<_SnapshotJobDialog> createState() => _SnapshotJobDialogState();
+}
+
+class _SnapshotJobDialogState extends State<_SnapshotJobDialog> {
+  late Map<String, dynamic> _job = widget.job;
+  Timer? _timer;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    try {
+      final r = await context.session.api!.getJson('/api/pve/manage/${widget.hostId}/snapshot-jobs/${_job['id']}');
+      if (!mounted) return;
+      setState(() {
+        _job = (r['job'] as Map).cast<String, dynamic>();
+        _error = null;
+      });
+      if (_job['status'] != 'running') _timer?.cancel();
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final running = _job['status'] == 'running';
+    final items = ((_job['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    final failed = (_job['failed'] as num?)?.toInt() ?? 0;
+    return AlertDialog(
+      title: Row(children: [
+        if (running)
+          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+        else
+          Icon(failed == 0 ? Icons.check_circle_rounded : Icons.error_rounded, color: failed == 0 ? _green : _red),
+        const SizedBox(width: 10),
+        Expanded(child: Text('Snapshots löschen · ${_job['done'] ?? 0}/${_job['total'] ?? items.length}')),
+      ]),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final i in items)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: switch (i['status']) {
+                  'deleted' => const Icon(Icons.check_circle_rounded, color: _green),
+                  'failed' => const Icon(Icons.cancel_rounded, color: _red),
+                  'running' => const SizedBox(
+                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                  _ => const Icon(Icons.schedule_rounded),
+                },
+                title: Text('${i['name']}'),
+                subtitle: i['error'] == null ? null : Text('${i['error']}', style: const TextStyle(color: _red)),
+              ),
+            if (_error != null) Text('$_error', style: TextStyle(color: context.cs.error, fontSize: 12)),
+          ]),
+        ),
+      ),
+      actions: [
+        if (running)
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Im Hintergrund weiter'))
+        else
+          FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: () => Navigator.pop(context),
               child: const Text('Schließen')),
       ],
     );
@@ -625,6 +716,10 @@ class _PveGuestPageState extends State<PveGuestPage> {
   final _key = GlobalKey<AsyncViewState<Map<String, dynamic>>>();
   late String _node = widget.node;
 
+  /// Mehrere Snapshots auswählen (ab Server 0.32.0, „snapshot-bulk-delete“).
+  bool _snapSelect = false;
+  final Set<String> _snapSel = {};
+
   String get _base => '/api/pve/manage/${widget.hostId}/guests/$_node/${widget.type}/${widget.vmid}';
   bool get _isVm => widget.type == 'qemu';
 
@@ -727,6 +822,40 @@ class _PveGuestPageState extends State<PveGuestPage> {
       return;
     }
     await _task('Snapshot „${s['name']}“ löschen', () => context.session.api!.delete('$_base/snapshots/${s['name']}'));
+  }
+
+  Future<void> _snapshotsDelete() async {
+    final names = _snapSel.toList();
+    if (names.isEmpty) return;
+    if (!await confirmDialog(
+            context,
+            '${names.length} Snapshot${names.length == 1 ? '' : 's'} löschen?',
+            'Die Snapshots werden auf Proxmox entfernt – einer nach dem anderen, '
+                'denn Proxmox sperrt den Gast während jedes Löschens.\n\n${names.join('\n')}',
+            action: 'Löschen',
+            danger: true) ||
+        !mounted) {
+      return;
+    }
+    Map<String, dynamic> r;
+    try {
+      r = await context.session.api!.postJson('$_base/snapshots/delete', {'names': names});
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _snapSel.clear();
+      _snapSelect = false;
+    });
+    final job = (r['job'] as Map).cast<String, dynamic>();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SnapshotJobDialog(hostId: widget.hostId, job: job),
+    );
+    _key.currentState?.reload();
   }
 
   // ---- Sicherungen ----------------------------------------------------------
@@ -1169,6 +1298,7 @@ class _PveGuestPageState extends State<PveGuestPage> {
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
+    final bulk = context.session.hasCapability('snapshot-bulk-delete');
     return AsyncView<Map<String, dynamic>>(
       key: _key,
       load: () => context.session.api!.getJson(_base),
@@ -1311,22 +1441,70 @@ class _PveGuestPageState extends State<PveGuestPage> {
 
               // ---- Snapshots
               SectionHeader('Snapshots',
-                  trailing: admin
-                      ? TextButton.icon(
-                          onPressed: () => _snapshotCreate(d), icon: const Icon(Icons.add, size: 18), label: const Text('Anlegen'))
-                      : null),
+                  trailing: !admin
+                      ? null
+                      : _snapSelect
+                          ? Row(mainAxisSize: MainAxisSize.min, children: [
+                              TextButton(
+                                  onPressed: () => setState(() {
+                                        _snapSelect = false;
+                                        _snapSel.clear();
+                                      }),
+                                  child: const Text('Abbrechen')),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(foregroundColor: _red),
+                                onPressed: _snapSel.isEmpty ? null : _snapshotsDelete,
+                                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                                label: Text('${_snapSel.length} löschen'),
+                              ),
+                            ])
+                          : Row(mainAxisSize: MainAxisSize.min, children: [
+                              if (snaps.length > 1 && bulk)
+                                TextButton.icon(
+                                    onPressed: () => setState(() => _snapSelect = true),
+                                    icon: const Icon(Icons.checklist_rounded, size: 18),
+                                    label: const Text('Auswählen')),
+                              TextButton.icon(
+                                  onPressed: () => _snapshotCreate(d),
+                                  icon: const Icon(Icons.add, size: 18),
+                                  label: const Text('Anlegen')),
+                            ])),
               if (snaps.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Keine Snapshots.')),
+              if (_snapSelect && snaps.isNotEmpty)
+                CheckboxListTile(
+                  dense: true,
+                  title: const Text('Alle auswählen'),
+                  value: snaps.every((s) => _snapSel.contains('${s['name']}')),
+                  onChanged: (v) => setState(() =>
+                      v == true ? _snapSel.addAll(snaps.map((s) => '${s['name']}')) : _snapSel.clear()),
+                ),
               for (final s in snaps)
                 ListTile(
                   dense: true,
-                  leading: Icon(Icons.photo_camera_outlined, color: s['vmstate'] == true ? cs.primary : null),
+                  onTap: _snapSelect
+                      ? () => setState(() => _snapSel.contains('${s['name']}')
+                          ? _snapSel.remove('${s['name']}')
+                          : _snapSel.add('${s['name']}'))
+                      : null,
+                  onLongPress: admin && bulk && !_snapSelect
+                      ? () => setState(() {
+                            _snapSelect = true;
+                            _snapSel.add('${s['name']}');
+                          })
+                      : null,
+                  leading: _snapSelect
+                      ? Checkbox(
+                          value: _snapSel.contains('${s['name']}'),
+                          onChanged: (v) => setState(() =>
+                              v == true ? _snapSel.add('${s['name']}') : _snapSel.remove('${s['name']}')))
+                      : Icon(Icons.photo_camera_outlined, color: s['vmstate'] == true ? cs.primary : null),
                   title: Text('${s['name']}'),
                   subtitle: Text([
                     _epoch(s['snaptime']),
                     if (s['vmstate'] == true) 'mit RAM',
                     if ('${s['description']}'.isNotEmpty) '${s['description']}',
                   ].join(' · ')),
-                  trailing: admin
+                  trailing: admin && !_snapSelect
                       ? PopupMenuButton<String>(
                           onSelected: (v) => v == 'rollback' ? _snapshotRollback(s) : _snapshotDelete(s),
                           itemBuilder: (_) => const [

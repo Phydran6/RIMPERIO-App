@@ -2,7 +2,7 @@
 // Datei:        lib/screens/patches_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.12.00.00
+// Version:      2026.12.15.14.00.00
 //
 // Beschreibung: Patchmanagement unterwegs — offene Freigaben samt
 //               KI-Einschätzung, Stufe (Grundpatch/Wichtig/Kritisch) und
@@ -11,7 +11,9 @@
 //               offenen Updates je Rechner und Container sehen und die
 //               freigegebenen sofort installieren (ein Lauf je Rechner mit
 //               Snapshot, Vorher/Nachher, Neustart und Prüfung); Läufe
-//               ansehen und im Notfall zurückrollen. Entscheiden dürfen nur
+//               ansehen und im Notfall zurückrollen; Sicherungen der Läufe
+//               (ab Server 0.32.0) mehrere auf einmal löschen
+//               (patch_snapshots_page.dart). Entscheiden dürfen nur
 //               Admins (der Server prüft das ohnehin).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -20,6 +22,7 @@ import 'package:flutter/services.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'patch_snapshots_page.dart';
 import 'systems_page.dart';
 
 class PatchesPage extends StatelessWidget {
@@ -44,6 +47,13 @@ class PatchesPage extends StatelessWidget {
         appBar: AppBar(
           title: Text(host == null ? 'Updates' : 'Updates · $host'),
           actions: [
+            // Ab Server 0.32.0: Sicherungen der Läufe ansehen, mehrere auf einmal löschen.
+            if (context.session.hasCapability('snapshot-bulk-delete'))
+              IconButton(
+                tooltip: 'Sicherungen',
+                icon: const Icon(Icons.photo_camera_outlined),
+                onPressed: () => PatchSnapshotsPage.open(context),
+              ),
             // Ab Server 0.9.0: Updates erst nach bestätigter Systemliste.
             if (context.session.hasCapability('system-list'))
               IconButton(
@@ -356,6 +366,7 @@ class _Runs extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.session;
     final key = GlobalKey<AsyncViewState<List<Map<String, dynamic>>>>();
+    final bulk = s.hasCapability('snapshot-bulk-delete');
     return AsyncView<List<Map<String, dynamic>>>(
       key: key,
       load: () async =>
@@ -365,10 +376,25 @@ class _Runs extends StatelessWidget {
         child: items.isEmpty
             ? ListView(children: const [EmptyState(icon: Icons.history_rounded, title: 'Noch keine Läufe')])
             : ListView.separated(
-                itemCount: items.length,
+                itemCount: items.length + (bulk ? 1 : 0),
                 separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
                 itemBuilder: (context, i) {
-                  final r = items[i];
+                  if (bulk && i == 0) {
+                    final open = items.where((r) => r['snapshot_state'] != null && r['snapshot_state'] != 'deleted').length;
+                    return ListTile(
+                      leading: const Icon(Icons.photo_camera_outlined, size: 32),
+                      title: const Text('Sicherungen'),
+                      subtitle: Text(open == 0
+                          ? 'Snapshots und vzdump-Sicherungen der Läufe'
+                          : '$open offen in den letzten Läufen – mehrere auf einmal löschen'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () async {
+                        await PatchSnapshotsPage.open(context);
+                        await reload();
+                      },
+                    );
+                  }
+                  final r = items[bulk ? i - 1 : i];
                   final status = r['status'] as String? ?? '';
                   return ListTile(
                     onTap: () => Navigator.of(context)
