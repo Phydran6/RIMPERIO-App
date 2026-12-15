@@ -3,7 +3,7 @@
 # Datei:        scripts/setup_platforms.sh
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.06.12.00.00
+# Version:      2026.12.15.23.30.00
 #
 # Beschreibung: Erzeugt die Plattform-Ordner (android/, ios/) und richtet sie
 #               für RIMPERIO ein: App-Name, Berechtigungen (Internet, Kamera
@@ -14,7 +14,8 @@
 #               abschaltbar), gleicher Versionscode für Teil-APKs je
 #               Prozessortyp, Desugaring für flutter_local_notifications,
 #               Rückweg der Microsoft-Anmeldung (SsoCallbackActivity,
-#               de.phytech.rimperio://), App-Symbol. Läuft lokal (Linux,
+#               de.phytech.rimperio://), keine Android-Sicherung der
+#               App-Daten (Token, Zugangsdaten), App-Symbol. Läuft lokal (Linux,
 #               macOS, Git Bash unter Windows) und in der CI gleich.
 #               Mehrfach ausführbar.
 #
@@ -121,6 +122,41 @@ fi
 if [ "${RIMPERIO_CLEARTEXT:-0}" = "1" ] && ! grep -q 'usesCleartextTraffic' "$MANIFEST"; then
   echo "==> Android: unverschlüsseltes HTTP erlaubt (RIMPERIO_CLEARTEXT=1)"
   sedi 's#<application#<application android:usesCleartextTraffic="true"#' "$MANIFEST"
+fi
+
+# Keine Android-Sicherung der App-Daten: dort liegen Sitzungs-Token,
+# Geräteschlüssel und (bei Biometrie-Anmeldung) die Zugangsdaten. Weder in die
+# Google-Cloud-Sicherung noch per Geräteumzug (Android 12+: dataExtractionRules)
+# – auf einem anderen Gerät wären sie ohnehin nicht entschlüsselbar
+# (Schlüssel im Keystore dieses Geräts), und die App käme dort mit einer
+# kaputten Ablage hoch.
+RULES="android/app/src/main/res/xml/data_extraction_rules.xml"
+if [ ! -f "$RULES" ]; then
+  echo "==> Android: App-Daten von Sicherung und Geräteumzug ausnehmen"
+  mkdir -p "$(dirname "$RULES")"
+  cat > "$RULES" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Von scripts/setup_platforms.sh angelegt: nichts sichern, nichts umziehen. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root"/>
+        <exclude domain="file"/>
+        <exclude domain="database"/>
+        <exclude domain="sharedpref"/>
+        <exclude domain="external"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root"/>
+        <exclude domain="file"/>
+        <exclude domain="database"/>
+        <exclude domain="sharedpref"/>
+        <exclude domain="external"/>
+    </device-transfer>
+</data-extraction-rules>
+XML
+fi
+if ! grep -q 'android:allowBackup' "$MANIFEST"; then
+  sedi 's#<application#<application android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"#' "$MANIFEST"
 fi
 
 # MainActivity kommt aus der Vorlage scripts/android/MainActivity.kt:
