@@ -2,13 +2,16 @@
 // Datei:        test/backup_job_edit_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.20.15.00
+// Version:      2026.12.15.21.30.00
 //
 // Beschreibung: Backup-Aufträge in der App bearbeiten, gegen einen simulierten
 //               Server: Stift am Auftrag → Bearbeiten-Seite, Name, Ordner und
 //               Zeitplan ändern, PUT /api/backups/jobs/{id} mit vollständigem
 //               Auftrag; Wochentage nur bei „wöchentlich“; Mandanten-Konten
-//               und Leser sehen keinen Stift.
+//               und Leser sehen keinen Stift. „Weiteres Ziel“: belegte Orte
+//               markiert, erster freier vorgeschlagen, je Ort ein POST mit
+//               „Name → Ort“. FRITZ!Box → Sicherung: ersten Auftrag direkt
+//               anlegen.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -19,7 +22,9 @@ import 'package:http/testing.dart';
 import 'package:rimperio_app/core/api.dart';
 import 'package:rimperio_app/core/server_address.dart';
 import 'package:rimperio_app/core/session.dart';
+import 'package:rimperio_app/screens/backup_job_edit_page.dart';
 import 'package:rimperio_app/screens/backups_page.dart';
+import 'package:rimperio_app/screens/fritzbox_tools.dart';
 import 'package:rimperio_app/ui/scope.dart';
 import 'package:rimperio_app/ui/theme.dart';
 
@@ -60,9 +65,12 @@ Map<String, dynamic> _job() => {
 
 Object? _route(http.Request r) {
   switch (r.url.path) {
+    case '/api/fritzbox/7/backups':
+      return {'jobs': <Object>[], 'runs': <Object>[]};
     case '/api/backups/overview':
       return {'jobs': 1, 'failed': 0, 'overdue': 0, 'stored_bytes': 0, 'key': null};
     case '/api/backups/jobs':
+      if (r.method == 'POST') return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>(), 'id': 9};
       return [_job()];
     case '/api/backups/jobs/3':
       return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>()};
@@ -71,6 +79,7 @@ Object? _route(http.Request r) {
         {'id': 1, 'name': 'NAS1', 'kind': 'smb', 'enabled': true},
         {'id': 2, 'name': 'Server-Ordner', 'kind': 'local', 'enabled': true},
         {'id': 4, 'name': 'Wolke', 'kind': 's3', 'enabled': true},
+        {'id': 5, 'name': 'HiDrive', 'kind': 'hidrive', 'enabled': true},
       ];
   }
   return {'detail': 'unbekannt'};
@@ -201,5 +210,85 @@ void main() {
     await t.tap(find.text('Fileserver'));
     await t.pumpAndSettle();
     expect(find.text('Auftrag bearbeiten'), findsNothing);
+  });
+
+  testWidgets('Weiteres Ziel: belegter Ort markiert, je Ort ein Auftrag', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Weiteres Ziel'));
+    await t.pumpAndSettle();
+    expect(find.text('Weiteres Ziel'), findsOneWidget);
+    expect(find.text('smb · schon vorhanden'), findsOneWidget);
+    expect(find.text('Server-Ordner'), findsNothing);
+    // erster freier Ort ist vorgeschlagen
+    expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Wolke')).value, true);
+    expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'NAS1')).value, false);
+    await t.tap(find.widgetWithText(CheckboxListTile, 'HiDrive'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, '2 Aufträge anlegen'));
+    await t.pumpAndSettle();
+
+    final posts = requests.where((r) => r.method == 'POST' && r.url.path == '/api/backups/jobs').toList();
+    expect(posts.length, 2);
+    final a = jsonDecode(posts[0].body) as Map<String, dynamic>;
+    final b = jsonDecode(posts[1].body) as Map<String, dynamic>;
+    expect([a['target_id'], b['target_id']], [4, 5]);
+    expect([a['name'], b['name']], ['Fileserver → Wolke', 'Fileserver → HiDrive']);
+    expect(a['kind'], 'files');
+    expect(a['source'], {
+      'agent_uid': 'a1',
+      'paths': ['/etc'],
+      'excludes': <String>[],
+    });
+    expect(a['keep_last'], 14);
+    expect(requests.where((r) => r.method == 'PUT'), isEmpty);
+    expect(find.text('Weiteres Ziel'), findsNothing);
+  });
+
+  testWidgets('Weiteres Ziel ohne Ort wird nicht angelegt', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Weiteres Ziel'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckboxListTile, 'Wolke'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Anlegen'));
+    await t.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'POST'), isEmpty);
+    expect(find.text('Bitte mindestens einen Ort ankreuzen.'), findsOneWidget);
+  });
+
+  testWidgets('FRITZ!Box ohne Auftrag: direkt anlegen', (t) async {
+    _big(t);
+    await t.pumpWidget(SessionScope(
+      session: _session(),
+      child: MaterialApp(theme: RimTheme.dark(), home: const FritzBackupPage(id: 7, name: 'Box')),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Backup-Auftrag anlegen'));
+    await t.pumpAndSettle();
+    expect(find.text('Auftrag anlegen'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'Anlegen'));
+    await t.pumpAndSettle();
+    final body = jsonDecode(requests.singleWhere((r) => r.method == 'POST').body) as Map<String, dynamic>;
+    expect(body['name'], 'Box – Konfiguration');
+    expect(body['kind'], 'fritz_config');
+    expect(body['source'], {'fritz_id': 7});
+    expect(body['target_id'], 1);
+    expect(body['encrypt'], true);
+    expect((body['schedule'] as Map)['type'], 'weekly');
+  });
+
+  test('Name ohne Ort und gleiche Quelle', () {
+    expect(BackupJobEditPage.baseName('Box – Konfiguration → NAS'), 'Box – Konfiguration');
+    expect(BackupJobEditPage.baseName('Fileserver'), 'Fileserver');
+    Map fritz(int id) => {
+          'kind': 'fritz_config',
+          'source': {'fritz_id': id},
+        };
+    expect(BackupJobEditPage.sameSource(fritz(1), fritz(1)), true);
+    expect(BackupJobEditPage.sameSource(fritz(2), fritz(1)), false);
   });
 }

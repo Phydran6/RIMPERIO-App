@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.14.12.30.00
+// Version:      2026.12.15.21.30.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
@@ -11,7 +11,9 @@
 //               (Taste drücken / Code wählen) direkt am Auftrag.
 //               Administratoren (nicht im Mandanten-Konto) bearbeiten einen
 //               Auftrag über den Stift bzw. Antippen (backup_job_edit_page).
-//               Quelle: /api/backups. Anlegen geht in der Weboberfläche.
+//               „Weiteres Ziel“ (Kopier-Knopf) legt für dieselbe Quelle
+//               Aufträge auf beliebig viele weitere Orte an (je Ort einer).
+//               Quelle: /api/backups. Neue Quellen legt die Weboberfläche an.
 //               Status „pausiert“ (ab Server 0.30.0): Teil-Übertragung, z. B. zu
 //               STRATO HiDrive, wartet auf das nächste Zeitfenster – mit
 //               Fortschritt „x / y Teile“.
@@ -99,6 +101,10 @@ class _BackupsPageState extends State<BackupsPage> {
     if (await BackupJobEditPage.open(context, j)) _key.currentState?.reload();
   }
 
+  Future<void> _copy(Map<String, dynamic> j) async {
+    if (await BackupJobEditPage.copy(context, j)) _key.currentState?.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
@@ -177,6 +183,12 @@ class _BackupsPageState extends State<BackupsPage> {
                                     tooltip: 'Bearbeiten',
                                     icon: const Icon(Icons.edit_outlined),
                                     onPressed: () => _edit(j),
+                                  ),
+                                if (editable && j['kind'] != 'nas_task' && j['kind'] != 'pve')
+                                  IconButton(
+                                    tooltip: 'Weiteres Ziel',
+                                    icon: const Icon(Icons.add_to_drive_rounded),
+                                    onPressed: () => _copy(j),
                                   ),
                                 IconButton.filledTonal(
                                   tooltip: 'Jetzt sichern',
