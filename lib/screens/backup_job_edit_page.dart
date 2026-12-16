@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backup_job_edit_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.21.30.00
+// Version:      2026.12.16.00.10.00
 //
 // Beschreibung: Backup-Auftrag bearbeiten oder anlegen (Administratoren,
 //               nicht im Mandanten-Konto): Name, Quelle (RIMPERIO-Bereiche
@@ -15,6 +15,10 @@
 //               viele Orte ankreuzen – je Ort ein Auftrag (POST
 //               /api/backups/jobs), gleiche Quelle und gleicher Zeitplan;
 //               Orte, auf die die Quelle schon gesichert wird, sind markiert.
+//               Proxmox-Aufträge (ab Server 0.34.0, „pve-offsite-backup“):
+//               Ort wählbar – keiner = nur Proxmox-Speicher, sonst weiter an
+//               HiDrive, S3, NAS … mit Verschlüsselung, Aufbewahrung und
+//               „Kopie zusätzlich in Proxmox behalten“.
 //               Dieselben Regeln wie die Weboberfläche (Backup → Aufträge).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -127,6 +131,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   late bool _encrypt = _j['encrypt'] != false;
   late bool _ownKey = _j['key_secret_id'] != null;
   late bool _enabled = _j['enabled'] != false;
+  late bool _keepOnPve = _source['keep_on_pve'] == true;
   late final Set<String> _scopes = {for (final s in (_source['scopes'] as List?) ?? const []) '$s'};
 
   List<Map<String, dynamic>> _targets = const [];
@@ -135,8 +140,14 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   bool _busy = false;
   String? _loadError;
 
-  /// NAS-Aufgabe und Proxmox sichern auf ihr eigenes Ziel – ohne Ort, ohne Aufbewahrung hier.
-  bool get _ownStorage => _kind == 'nas_task' || _kind == 'pve';
+  /// Kann der Server Proxmox-Sicherungen an einen Ort bringen (ab 0.34.0)?
+  bool get _pveOffsite => _kind == 'pve' && context.session.hasCapability('pve-offsite-backup');
+
+  /// Ort frei wählbar? NAS-Aufgabe nie, Proxmox erst ab Server 0.34.0.
+  bool get _canPickTarget => _kind != 'nas_task' && (_kind != 'pve' || _pveOffsite);
+
+  /// NAS-Aufgabe und Proxmox ohne Ort sichern auf ihr eigenes Ziel – ohne Ort, ohne Aufbewahrung hier.
+  bool get _ownStorage => _kind == 'nas_task' || (_kind == 'pve' && _targetId == null);
 
   static String _lines(Object? v) => ((v as List?) ?? const []).map((e) => '$e').join('\n');
   static List<String> _split(String text) =>
@@ -179,7 +190,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   Future<void> _loadRefs() async {
     final api = context.session.api!;
     try {
-      final targets = _ownStorage
+      final targets = !_canPickTarget
           ? const <Map<String, dynamic>>[]
           : ((await api.getRaw('/api/backups/targets')) as List).cast<Map<String, dynamic>>();
       final jobs = widget.create
@@ -235,6 +246,9 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   String? _check() {
     if (_name.text.trim().isEmpty) return 'Bitte einen Namen angeben.';
     if (_kind == 'files' && _split(_paths.text).isEmpty) return 'Bitte mindestens einen Ordner angeben.';
+    if (_kind == 'pve' && _targetId != null && !_usable.any((t) => t['id'] == _targetId)) {
+      return 'Bitte einen Ort wählen oder „nur Proxmox-Speicher“.';
+    }
     if (widget.create && !_ownStorage) {
       if (_usable.isEmpty) {
         return 'Es gibt keinen Ort außerhalb des Servers – bitte in der Weboberfläche unter Backup → Orte einen anlegen.';
@@ -267,6 +281,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
       source['excludes'] = _split(_excludes.text);
     }
     if (_kind == 'rimperio') source['scopes'] = _scopes.toList();
+    if (_kind == 'pve' && _pveOffsite) source['keep_on_pve'] = _targetId != null && _keepOnPve;
     // Wochentage nur bei „wöchentlich“ – der Server wertet „days“ sonst
     // auch bei „täglich“ aus.
     final schedule = <String, dynamic>{
@@ -417,35 +432,67 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
               ],
 
               // ---- Ort und Verschlüsselung -------------------------------
-              if (!_ownStorage) ...[
-                SectionHeader(widget.create ? 'Wohin – ein oder mehrere Orte' : 'Ort'),
-                if (widget.create && _usable.isNotEmpty) ...[
-                  for (final t in _usable)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: _targetIds.contains(t['id']),
-                      title: Text('${t['name']}'),
-                      subtitle: Text('${t['kind_label'] ?? t['kind']}${_used(t['id'] as int) ? ' · schon vorhanden' : ''}'),
-                      onChanged: (v) => setState(() => v == true ? _targetIds.add(t['id'] as int) : _targetIds.remove(t['id'])),
-                    ),
-                  Text('Je Ort ein eigener Auftrag – gleiche Quelle, gleicher Zeitplan, eigener Verlauf. '
-                      'Ab Server 0.33.0 fragt RIMPERIO FRITZ!Box und NAS zur selben Uhrzeit nur einmal ab.',
-                      style: muted),
-                ] else if (_usable.isEmpty)
-                  const Text('Kein Ort außerhalb des Servers vorhanden – anlegen in der Weboberfläche: Backup → Orte.',
-                      style: TextStyle(color: Color(0xFFE5484D), fontSize: 13))
-                else
-                  DropdownButton<int>(
-                    isExpanded: true,
-                    value: _usable.any((t) => t['id'] == _targetId) ? _targetId : null,
-                    hint: const Text('Ort wählen'),
-                    items: [
-                      for (final t in _usable)
-                        DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} (${t['kind']})')),
-                    ],
-                    onChanged: (v) => setState(() => _targetId = v),
+              if (_kind == 'pve' && _pveOffsite) ...[
+                const SectionHeader('Wohin'),
+                DropdownButton<int?>(
+                  isExpanded: true,
+                  value: _usable.any((t) => t['id'] == _targetId) ? _targetId : null,
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('nur Proxmox-Speicher')),
+                    for (final t in _usable)
+                      DropdownMenuItem<int?>(value: t['id'] as int, child: Text('${t['name']} (${t['kind']})')),
+                  ],
+                  // Bisher nur in Proxmox (unverschlüsselt) → mit Ort verschlüsselt vorschlagen.
+                  onChanged: (v) => setState(() {
+                    if (_targetId == null && v != null) _encrypt = true;
+                    _targetId = v;
+                  }),
+                ),
+                Text(
+                    _targetId == null
+                        ? 'Die Sicherung bleibt auf dem Proxmox-Speicher.'
+                        : 'Proxmox sichert, der Knoten schickt die Datei an RIMPERIO, RIMPERIO bringt sie an den Ort.',
+                    style: muted),
+                if (_targetId != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Kopie zusätzlich in Proxmox behalten'),
+                    subtitle: const Text('Sonst dort gelöscht, sobald sie am Ort ist'),
+                    value: _keepOnPve,
+                    onChanged: (v) => setState(() => _keepOnPve = v),
                   ),
+              ],
+              if (!_ownStorage) ...[
+                if (_kind != 'pve') ...[
+                  SectionHeader(widget.create ? 'Wohin – ein oder mehrere Orte' : 'Ort'),
+                  if (widget.create && _usable.isNotEmpty) ...[
+                    for (final t in _usable)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _targetIds.contains(t['id']),
+                        title: Text('${t['name']}'),
+                        subtitle: Text('${t['kind_label'] ?? t['kind']}${_used(t['id'] as int) ? ' · schon vorhanden' : ''}'),
+                        onChanged: (v) => setState(() => v == true ? _targetIds.add(t['id'] as int) : _targetIds.remove(t['id'])),
+                      ),
+                    Text('Je Ort ein eigener Auftrag – gleiche Quelle, gleicher Zeitplan, eigener Verlauf. '
+                        'Ab Server 0.33.0 fragt RIMPERIO FRITZ!Box und NAS zur selben Uhrzeit nur einmal ab.',
+                        style: muted),
+                  ] else if (_usable.isEmpty)
+                    const Text('Kein Ort außerhalb des Servers vorhanden – anlegen in der Weboberfläche: Backup → Orte.',
+                        style: TextStyle(color: Color(0xFFE5484D), fontSize: 13))
+                  else
+                    DropdownButton<int>(
+                      isExpanded: true,
+                      value: _usable.any((t) => t['id'] == _targetId) ? _targetId : null,
+                      hint: const Text('Ort wählen'),
+                      items: [
+                        for (final t in _usable)
+                          DropdownMenuItem(value: t['id'] as int, child: Text('${t['name']} (${t['kind']})')),
+                      ],
+                      onChanged: (v) => setState(() => _targetId = v),
+                    ),
+                ],
                 if ((_j['target'] as Map?)?['kind'] == 'local')
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
