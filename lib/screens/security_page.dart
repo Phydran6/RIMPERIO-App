@@ -2,7 +2,7 @@
 // Datei:        lib/screens/security_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.13.20.30.00
+// Version:      2026.12.17.19.25.49
 //
 // Beschreibung: Sicherheit eines Rechners bzw. aller Rechner: Kennzahl,
 //               Lücken in installierten Paketen (mit Update), aktiv
@@ -11,8 +11,14 @@
 //               (Fähigkeit "rmm-vulns"):
 //                 GET  /api/rmm/agents/{uid}/vulns, GET /api/rmm/vulns
 //                 POST /api/rmm/vulns/scan[?agent_uid=…] (Admin)
+//               Ab Server 0.37.0 ("rmm-vulns-autofix"): Stand der
+//               automatischen Behebung je Prüfung und Lücke, "braucht
+//               dich", Jetzt beheben:
+//                 POST /api/rmm/agents/{uid}/vulns/fix {"key"} (Admin)
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
+
+import '../core/api.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -49,7 +55,42 @@ String vulnCounts(Map<String, dynamic> s) => [
       '${s['high'] ?? 0} hoch',
       if ((s['config'] ?? 0) != 0) '${s['config']} Konfiguration',
       if (s['eol'] == true) 'ohne Support',
+      if ((s['needs_you'] ?? 0) != 0) '${s['needs_you']} braucht dich',
+      if ((s['fixing'] ?? 0) != 0) '${s['fixing']} wird behoben',
     ].join(' · ');
+
+const fixLabel = <String, String>{
+  'pending': 'automatisch',
+  'running': 'läuft',
+  'verify': 'wird nachgeprüft',
+  'retry': 'neuer Versuch',
+  'done': 'automatisch behoben',
+  'failed': 'Behebung fehlgeschlagen',
+  'manual': 'braucht dich',
+  'off': 'automatisch aus',
+};
+
+/// Untertitel einer Prüfung: Angabe des Agents und Stand der Behebung.
+String? checkSubtitle(Map<String, dynamic> c) {
+  final fix = (c['fix'] as Map?)?.cast<String, dynamic>();
+  final lines = <String>[
+    if ('${c['detail'] ?? ''}'.isNotEmpty) '${c['detail']}',
+    if (fix != null && (c['ok'] != true || fix['status'] == 'done'))
+      [
+        fixLabel[fix['status']] ?? '${fix['status']}',
+        if ('${fix['note'] ?? ''}'.isNotEmpty) '${fix['note']}',
+        if (fix['error'] != null && fix['status'] != 'done') '${fix['error']}',
+      ].join(' – '),
+  ];
+  return lines.isEmpty ? null : lines.join('\n');
+}
+
+bool canFixNow(Map<String, dynamic> c) {
+  final fix = (c['fix'] as Map?)?.cast<String, dynamic>();
+  if (c['ok'] == true || fix == null) return false;
+  final st = fix['status'];
+  return (fix['mode'] == 'auto' || st == 'off') && st != 'running' && st != 'verify';
+}
 
 class SecurityPage extends StatelessWidget {
   final String agentUid;
@@ -76,6 +117,8 @@ class SecurityPage extends StatelessWidget {
           final updates = ((config['updates'] as List?) ?? const []).cast<Map<String, dynamic>>();
           final eol = (config['eol'] as Map?)?.cast<String, dynamic>();
           final items = ((cve?['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          final offline = ((d['fix'] as Map?)?['offline'] as Map?)?.cast<String, dynamic>();
+          final canFix = s.isAdmin && s.hasCapability('rmm-vulns-autofix');
           if (d['cve'] == null && d['config'] == null) {
             return RefreshIndicator(
               onRefresh: reload,
@@ -113,6 +156,14 @@ class SecurityPage extends StatelessWidget {
                         })
                     : null,
               ),
+              if (offline != null)
+                ListTile(
+                  leading: Icon(Icons.cloud_off_rounded, color: context.cs.error),
+                  title: Text(offline['reboot'] == true
+                      ? 'Nach dem automatischen Neustart nicht zurück'
+                      : 'Nach der Behebung „${offline['title'] ?? ''}“ nicht zurück'),
+                  subtitle: Text('Zuletzt gesehen ${relativeTime(offline['last_seen'] as String?)}'),
+                ),
               if (eol != null)
                 ListTile(
                   leading: Icon(Icons.event_busy_rounded,
@@ -135,7 +186,14 @@ class SecurityPage extends StatelessWidget {
                         : (c['severity'] == 'high' ? context.cs.error : Colors.orange),
                   ),
                   title: Text('${c['title'] ?? ''}'),
-                  subtitle: '${c['detail'] ?? ''}'.isEmpty ? null : Text('${c['detail']}'),
+                  subtitle: checkSubtitle(c) == null ? null : Text(checkSubtitle(c)!),
+                  trailing: canFix && canFixNow(c)
+                      ? IconButton(
+                          tooltip: c['key'] == 'reboot' ? 'Jetzt neu starten' : 'Jetzt beheben',
+                          icon: Icon(c['key'] == 'reboot' ? Icons.restart_alt_rounded : Icons.build_rounded),
+                          onPressed: () => _fixNow(context, api, agentUid, c, reload),
+                        )
+                      : null,
                 ),
               if (updates.isNotEmpty) ...[
                 SectionHeader('Fehlende Sicherheitsupdates (${updates.length})'),
@@ -172,6 +230,23 @@ class SecurityPage extends StatelessWidget {
   }
 }
 
+Future<void> _fixNow(BuildContext context, Api api, String agentUid, Map<String, dynamic> c,
+    Future<void> Function() reload) async {
+  if (c['key'] == 'reboot' &&
+      !await confirmDialog(context, 'Jetzt neu starten?', 'Der Rechner startet in etwa zwei Minuten neu.',
+          action: 'Neu starten', danger: true)) {
+    return;
+  }
+  try {
+    await api.postJson('/api/rmm/agents/${Uri.encodeComponent(agentUid)}/vulns/fix', {'key': c['key']});
+    if (!context.mounted) return;
+    showInfo(context, 'Behebung gestartet – wird danach nachgeprüft.');
+    await reload();
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
 Widget _cveTile(BuildContext context, Map<String, dynamic> i) => ListTile(
       dense: true,
       leading: Icon(i['kev'] == true ? Icons.local_fire_department_rounded : Icons.bug_report_outlined,
@@ -181,6 +256,7 @@ Widget _cveTile(BuildContext context, Map<String, dynamic> i) => ListTile(
         '${vulnSeverityLabel[i['severity']] ?? i['severity']}${i['score'] != null ? ' ${(i['score'] as num).toStringAsFixed(1)}' : ''}',
         if (i['kev'] == true) 'aktiv ausgenutzt',
         '${i['installed']} → ${i['fixed']}',
+        if (i['fix'] is Map && '${(i['fix'] as Map)['note'] ?? ''}'.isNotEmpty) '${(i['fix'] as Map)['note']}',
       ].join(' · ')),
     );
 
