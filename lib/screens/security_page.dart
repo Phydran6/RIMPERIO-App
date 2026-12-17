@@ -11,7 +11,7 @@
 //               (Fähigkeit "rmm-vulns"):
 //                 GET  /api/rmm/agents/{uid}/vulns, GET /api/rmm/vulns
 //                 POST /api/rmm/vulns/scan[?agent_uid=…] (Admin)
-//               Ab Server 0.37.0 ("rmm-vulns-autofix"): Stand der
+//               Ab Server 0.38.0 ("rmm-vulns-autofix"): Stand der
 //               automatischen Behebung je Prüfung und Lücke, "braucht
 //               dich", Jetzt beheben:
 //                 POST /api/rmm/agents/{uid}/vulns/fix {"key"} (Admin)
