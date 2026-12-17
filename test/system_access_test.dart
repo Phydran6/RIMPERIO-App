@@ -2,13 +2,14 @@
 // Datei:        test/system_access_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.21.30.00
+// Version:      2026.12.17.12.00.00
 //
 // Beschreibung: Zugang eines Systems gegen einen simulierten Server: Anzeige
 //               (Vaultwarden, Passwort, TOTP), Vaultwarden-Eintrag suchen und
 //               nach Rückfrage zuordnen, Passwort/TOTP ändern; Knopf
 //               „Zugang mit TOTP einrichten“ nach Fehler 866 in der Sicherung;
-//               Vorschlag des passenden Eintrags übernehmen, Zahl der Einträge.
+//               Vorschlag des passenden Eintrags übernehmen, Zahl der Einträge;
+//               Proxmox (Token, ohne TOTP, Prüfung an Proxmox).
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -77,6 +78,17 @@ Object? _route(http.Request r) {
           {'id': 'c1', 'name': 'FRITZ!Box Homelab', 'username': 'Backup', 'has_password': true, 'has_totp': true},
           {'id': 'c3', 'name': 'Fritz!Box User', 'username': 'Philipp', 'has_password': true, 'has_totp': false},
         ],
+      };
+    case '/api/vault/systems/pve/3':
+      return {
+        'secret': {'id': 9, 'name': 'Proxmox pve1', 'backend': 'vaultwarden', 'linked': false, 'external_id': 'p1'},
+        'vault_active': false,
+        'readable': true,
+        'has_password': true,
+        'has_totp': false,
+        'username': 'root@pam!rimperio',
+        'message': '',
+        'tested': true,
       };
     case '/api/vault/items':
       return {
@@ -185,6 +197,21 @@ void main() {
     expect(jsonDecode(_sent('PUT', '/api/vault/systems/fritzbox/1').single.body), {'cipher_id': 'c1', 'test': true});
     expect(find.text('Zugeordnet ist der passende Eintrag'), findsOneWidget);
     expect(find.text('Übernehmen'), findsNothing);
+  });
+
+  testWidgets('Zugang Proxmox: Token im Tresor, ohne TOTP, vorher an Proxmox geprüft', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session(), const SystemAccessPage(kind: 'pve', id: 3, name: 'pve1')));
+    await t.pumpAndSettle();
+    expect(find.text('Token-ID / Benutzer'), findsOneWidget);
+    expect(find.text('root@pam!rimperio'), findsWidgets); // Anzeige und Hinweis im Feld
+    expect(find.text('TOTP (Einmalkennwort)'), findsNothing);
+    expect(find.textContaining('TOTP-Schlüssel'), findsNothing);
+    await t.enterText(find.widgetWithText(TextField, 'Neues Token-Geheimnis / Passwort'), 'neu-geheim');
+    await t.tap(find.text('Prüfen und speichern'));
+    await t.pumpAndSettle();
+    expect(jsonDecode(_sent('PUT', '/api/vault/systems/pve/3').single.body), {'test': true, 'password': 'neu-geheim'});
+    expect(find.text('Zugang gespeichert. Anmeldung an Proxmox geprüft.'), findsOneWidget);
   });
 
   testWidgets('Zugang: Suche nennt die Zahl der Einträge', (t) async {
