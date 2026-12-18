@@ -2,10 +2,11 @@
 // Datei:        lib/screens/system_access.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.21.30.00
+// Version:      2026.12.17.12.00.00
 //
-// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS) – ab Server 0.21.0,
-//               Fähigkeit „system-access“:
+// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS, Proxmox) – ab Server
+//               0.21.0, Fähigkeit „system-access“ (Proxmox ab Server 0.37.0,
+//               „system-access-pve“):
 //               * anzeigen, welcher Zugang benutzt wird (Benutzer, Passwort
 //                 und TOTP vorhanden?, Vaultwarden oder lokal) – live aus
 //                 Vaultwarden gelesen, RIMPERIO hat nur die Referenz
@@ -15,7 +16,9 @@
 //                 RIMPERIO liest ihn bei jedem Lauf, samt TOTP; ohne Suchwort
 //                 alle Einträge, nicht lesbare werden gezählt
 //               * Benutzer, Passwort und TOTP-Schlüssel jederzeit ändern
-//               Bei einer FRITZ!Box prüft der Server die Anmeldung vorher.
+//               Bei einer FRITZ!Box und bei Proxmox prüft der Server die
+//               Anmeldung vorher. Proxmox: Benutzer mit „!“ = API-Token, das
+//               Passwort ist sein Geheimnis; kein TOTP.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -25,10 +28,13 @@ import '../ui/widgets.dart';
 /// Kann der Server Zugänge ändern und Vaultwarden-Einträge zuordnen?
 bool systemAccess(BuildContext context) => context.session.hasCapability('system-access');
 
+/// Liegt der Proxmox-Login im Tresor und lässt er sich hier ändern? (Server 0.37.0)
+bool systemAccessPve(BuildContext context) => context.session.hasCapability('system-access-pve');
+
 String _s(Object? v) => v == null ? '' : '$v';
 
 class SystemAccessPage extends StatefulWidget {
-  /// `fritzbox` oder `nas`
+  /// `fritzbox`, `nas` oder `pve`
   final String kind;
   final int id;
   final String name;
@@ -51,6 +57,11 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
 
   String get _path => '/api/vault/systems/${widget.kind}/${widget.id}';
   bool get _isBox => widget.kind == 'fritzbox';
+  bool get _isPve => widget.kind == 'pve';
+
+  /// Prüft der Server die Anmeldung vor dem Speichern?
+  bool get _tests => _isBox || _isPve;
+  String get _testedAt => _isPve ? 'an Proxmox' : 'an der Box';
 
   @override
   void dispose() {
@@ -182,7 +193,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
     try {
       final r = await context.session.api!.putJson(_path, body);
       if (!mounted) return true;
-      showInfo(context, done + (r['tested'] == true ? ' Anmeldung an der Box geprüft.' : ''));
+      showInfo(context, done + (r['tested'] == true ? ' Anmeldung $_testedAt geprüft.' : ''));
       _key.currentState?.reload();
       return true;
     } catch (e) {
@@ -198,7 +209,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
       context,
       'Eintrag zuordnen?',
       '„${_s(i['name'])}“ (${_s(i['username']).isEmpty ? 'ohne Benutzer' : _s(i['username'])}) für „${widget.name}“ '
-          'verwenden?${_isBox ? ' Die Anmeldung wird vorher an der Box geprüft.' : ''}',
+          'verwenden?${_tests ? ' Die Anmeldung wird vorher $_testedAt geprüft.' : ''}',
       action: 'Zuordnen',
     );
     if (!ok || !mounted) return;
@@ -265,19 +276,20 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                       ),
                       ListTile(
                         dense: true,
-                        title: const Text('Benutzer'),
+                        title: Text(_isPve ? 'Token-ID / Benutzer' : 'Benutzer'),
                         trailing: Text(_s(d['username']).isEmpty ? '–' : _s(d['username'])),
                       ),
                       ListTile(
                         dense: true,
-                        title: const Text('Passwort'),
+                        title: Text(_isPve ? 'Geheimnis' : 'Passwort'),
                         trailing: Text(readable ? (d['has_password'] == true ? 'hinterlegt' : 'fehlt') : '–'),
                       ),
-                      ListTile(
-                        dense: true,
-                        title: const Text('TOTP (Einmalkennwort)'),
-                        trailing: Text(readable ? (d['has_totp'] == true ? 'hinterlegt' : 'keins') : '–'),
-                      ),
+                      if (!_isPve)
+                        ListTile(
+                          dense: true,
+                          title: const Text('TOTP (Einmalkennwort)'),
+                          trailing: Text(readable ? (d['has_totp'] == true ? 'hinterlegt' : 'keins') : '–'),
+                        ),
                     ],
                   ),
                 ),
@@ -294,7 +306,9 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                             'bestätigt RIMPERIO mit dem TOTP. Dafür an der Box unter System → FRITZ!Box-Benutzer → '
                             '${_s(d['username']).isEmpty ? 'Benutzer' : _s(d['username'])} → „Bestätigung per App (Einmalkennwort)“ '
                             'einen Authenticator einrichten und den Einrichtungsschlüssel hier oder im Vaultwarden-Eintrag als TOTP '
-                            'hinterlegen.' : ''}',
+                            'hinterlegen.' : ''}'
+                  '${_isPve ? ' Benutzer mit „!“ (z. B. root@pam!rimperio) ist ein API-Token, das Passwort des Eintrags '
+                            'sein Geheimnis; sonst meldet sich RIMPERIO mit benutzer@realm und Passwort an.' : ''}',
                   style: muted,
                 ),
                 const SectionHeader('Vaultwarden-Eintrag zuordnen'),
@@ -347,7 +361,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                   controller: _user,
                   autocorrect: false,
                   decoration: InputDecoration(
-                    labelText: 'Benutzer',
+                    labelText: _isPve ? 'Token-ID oder Benutzer' : 'Benutzer',
                     hintText: _s(d['username']).isEmpty ? 'unverändert' : _s(d['username']),
                   ),
                 ),
@@ -358,7 +372,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(
-                    labelText: 'Neues Passwort',
+                    labelText: _isPve ? 'Neues Token-Geheimnis / Passwort' : 'Neues Passwort',
                     hintText: 'leer = unverändert',
                     suffixIcon: IconButton(
                       icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded),
@@ -366,18 +380,19 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _totp,
-                  enabled: !_dropTotp,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: 'TOTP-Schlüssel (Einrichtungsschlüssel oder otpauth://)',
-                    hintText: d['has_totp'] == true ? 'hinterlegt – leer = unverändert' : 'z. B. JBSW Y3DP EHPK 3PXP',
+                if (!_isPve) const SizedBox(height: 8),
+                if (!_isPve)
+                  TextField(
+                    controller: _totp,
+                    enabled: !_dropTotp,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: 'TOTP-Schlüssel (Einrichtungsschlüssel oder otpauth://)',
+                      hintText: d['has_totp'] == true ? 'hinterlegt – leer = unverändert' : 'z. B. JBSW Y3DP EHPK 3PXP',
+                    ),
                   ),
-                ),
-                if (d['has_totp'] == true)
+                if (d['has_totp'] == true && !_isPve)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _dropTotp,
@@ -392,7 +407,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                   icon: _busy
                       ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.save_rounded),
-                  label: Text(_isBox ? 'Prüfen und speichern' : 'Speichern'),
+                  label: Text(_tests ? 'Prüfen und speichern' : 'Speichern'),
                 ),
                 const SizedBox(height: 24),
               ],

@@ -2,7 +2,7 @@
 // Datei:        test/pve_manage_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.17.12.00.00
 //
 // Beschreibung: Proxmox komplett verwalten gegen einen simulierten Server:
 //               Reiter je nach Fähigkeit, Übersicht mit Knoten und Gästen,
@@ -106,7 +106,8 @@ Object? _route(http.Request r) {
     case '/api/patching/pve/hosts':
       return [
         {'id': 7, 'name': 'pve-cluster', 'url': 'https://10.0.0.5:8006', 'auth_type': 'token',
-         'token_id': 'root@pam!rimperio', 'username': '', 'secret_set': true, 'verify_tls': false, 'enabled': true,
+         'token_id': 'root@pam!rimperio', 'username': '', 'secret_set': true, 'secret_id': 4, 'secret_in_vault': true,
+         'verify_tls': false, 'enabled': true,
          'default_storage': 'local', 'last_ok_at': '2026-12-12T10:00:00Z', 'last_error': null, 'guests': []},
       ];
     case '/api/pve/updates':
@@ -253,6 +254,29 @@ void main() {
     expect(body['username'], 'root@pam');
     expect(body['password'], 'geheim');
     expect(body.containsKey('host_id'), isFalse);
+  });
+
+  testWidgets('Hosts: Zugang (Tresor) nur mit system-access-pve', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session(), const Scaffold(body: PveHostsTab())));
+    await t.pumpAndSettle();
+    expect(find.text('Login im Tresor'), findsOneWidget);
+    await t.tap(find.byType(PopupMenuButton<String>).first);
+    await t.pumpAndSettle();
+    expect(find.text('Zugang (Tresor)'), findsNothing); // älterer Server
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+
+    await t.pumpWidget(_wrap(
+        _session(caps: const ['pve-updates', 'pve-patching', 'pve-manage', 'system-access', 'system-access-pve']),
+        const Scaffold(body: PveHostsTab())));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(PopupMenuButton<String>).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Zugang (Tresor)'));
+    await t.pumpAndSettle();
+    expect(find.text('Zugang · pve-cluster'), findsOneWidget);
+    expect(calls, contains('GET /api/vault/systems/pve/7'));
   });
 
   testWidgets('Schmales Handy (360 dp): nichts läuft über', (t) async {
