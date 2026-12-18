@@ -2,7 +2,7 @@
 // Datei:        test/hypervisors_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.12.00.00
+// Version:      2026.12.18.12.00.00
 //
 // Beschreibung: Tests für die Hilfsfunktionen der Hypervisor-Seite.
 // ---------------------------------------------------------------------------
@@ -46,5 +46,21 @@ void main() {
   test('Bezeichnungen', () {
     expect(guestStateLabel['critical'], 'Speicher weg');
     expect(heartbeatLabel['lost'], 'reagiert nicht');
+  });
+
+  test('VMware: Tools-Hinweis und Bezeichnungen', () {
+    Map<String, dynamic> vm(String status, {bool running = true, String state = 'running'}) => {
+          'state': state,
+          'tools': {'status': status, 'running': running},
+        };
+    expect(toolsHint(vm('guestToolsNotInstalled', running: false)), 'ohne VMware Tools');
+    expect(toolsHint(vm('guestToolsCurrent', running: false)), 'VMware Tools aus');
+    expect(toolsHint(vm('guestToolsTooOld')), 'VMware Tools veraltet');
+    expect(toolsHint(vm('guestToolsNeedUpgrade')), 'Tools-Update verfügbar');
+    expect(toolsHint(vm('guestToolsCurrent')), isNull);
+    expect(toolsHint(vm('guestToolsNotInstalled', state: 'stopped')), isNull);
+    expect(toolsHint({'state': 'running'}), isNull);   // Proxmox/Hyper-V: keine Tools-Angabe
+    expect(nodeStateLabel['maintenance'], 'Wartungsmodus');
+    expect(applianceLabel['database-storage'], 'Datenbank-Speicher');
   });
 }

@@ -2,22 +2,26 @@
 // Datei:        lib/screens/hypervisors_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.12.00.00
+// Version:      2026.12.18.12.00.00
 //
-// Beschreibung: Hypervisor-Überwachung (Proxmox VE, Hyper-V): Liste aller
+// Beschreibung: Hypervisor-Überwachung (Proxmox VE, VMware, Hyper-V): Liste aller
 //               Hypervisoren mit Knoten, Gästen und offenen Problemen; je
 //               Hypervisor Probleme, Knoten (CPU, RAM, Laufzeit), alle Gäste
 //               (Zustand, Auslastung, Takt-Signal, Replikation, Snapshots),
-//               Speicher, ZFS-Pools, Platten, Replikation und Sicherungen.
+//               Speicher, ZFS-Pools, Platten, Replikation und Sicherungen;
+//               VMware (Server ab 0.40.0, Fähigkeit "hypervisors-vmware"):
+//               Wartungsmodus, Hardware-Sensoren, VMware Tools, Cluster
+//               (HA/DRS), vCenter-Alarme, Lizenzen, Appliance-Zustand.
 //               Server ab 0.36.0 (Fähigkeit "hypervisors"):
 //                 GET  /api/hypervisors
 //                 GET  /api/hypervisors/{key}
-//                 POST /api/hypervisors/{key}/refresh   (Proxmox, Admin)
+//                 POST /api/hypervisors/{key}/refresh   (Proxmox/VMware, Admin)
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'system_access.dart';
 
 const guestStateLabel = <String, String>{
   'running': 'läuft',
@@ -32,10 +36,51 @@ const guestStateLabel = <String, String>{
 
 const heartbeatLabel = <String, String>{
   'ok': 'antwortet',
+  'degraded': 'antwortet verzögert',
   'lost': 'reagiert nicht',
   'error': 'Fehler im Gast',
   'none': 'kein Kontakt',
 };
+
+const nodeStateLabel = <String, String>{
+  'online': 'online',
+  'offline': 'offline',
+  'maintenance': 'Wartungsmodus',
+  'standby': 'Standby',
+  'disconnected': 'getrennt',
+  'unknown': 'unbekannt',
+};
+
+const applianceLabel = <String, String>{
+  'system': 'Gesamtzustand',
+  'storage': 'Speicherplatz',
+  'mem': 'Arbeitsspeicher',
+  'swap': 'Auslagerung',
+  'load': 'Last',
+  'database-storage': 'Datenbank-Speicher',
+  'applmgmt': 'Dienste',
+  'software-packages': 'Updates',
+};
+
+/// VMware-Farbe (green/yellow/orange/red) für Sensoren, Alarme, Appliance.
+Color vmwColor(BuildContext context, String? c) => switch (c) {
+      'red' || 'orange' => context.cs.error,
+      'yellow' => Colors.orange,
+      'green' => Colors.green,
+      _ => context.cs.outline,
+    };
+
+/// Hinweis zu den VMware Tools eines laufenden Gasts oder null.
+String? toolsHint(Map<String, dynamic> g) {
+  final t = (g['tools'] as Map?)?.cast<String, dynamic>();
+  if (t == null || g['state'] != 'running') return null;
+  final st = '${t['status'] ?? ''}';
+  if (st == 'guestToolsNotInstalled' || st == 'toolsNotInstalled') return 'ohne VMware Tools';
+  if (t['running'] != true) return 'VMware Tools aus';
+  if (st == 'guestToolsTooOld' || st == 'guestToolsBlacklisted') return 'VMware Tools veraltet';
+  if (st == 'guestToolsNeedUpgrade') return 'Tools-Update verfügbar';
+  return null;
+}
 
 /// Bytes lesbar: 1536 → "1,5 KB", 64e9 → "59,6 GB".
 String fmtBytes(num? v) {
@@ -249,7 +294,16 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
     final s = context.session;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: [
-        if (s.isAdmin && widget.keyId.startsWith('pve:'))
+        // VMware: Zugang (Lesekonto) ändern oder Vaultwarden-Eintrag zuordnen – Server ab 0.40.0
+        if (s.isAdmin && widget.keyId.startsWith('vmw:') && s.hasCapability('hypervisors-vmware'))
+          IconButton(
+            tooltip: 'Zugang',
+            icon: const Icon(Icons.key_rounded),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => SystemAccessPage(
+                    kind: 'vmware', id: int.parse(widget.keyId.substring(4)), name: widget.title))),
+          ),
+        if (s.isAdmin && (widget.keyId.startsWith('pve:') || widget.keyId.startsWith('vmw:')))
           IconButton(
             tooltip: 'Jetzt abfragen',
             onPressed: _busy ? null : _refresh,
@@ -269,6 +323,7 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
           final alerts = ((d['alerts'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>());
           final guests = sortedGuests(list('guests'));
           final snapWord = r['platform'] == 'hyperv' ? 'Prüfpunkt' : 'Snapshot';
+          final vmw = r['platform'] == 'vmware';
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
@@ -304,11 +359,23 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
                         '${a['acknowledged_by'] != null ? ' · quittiert von ${a['acknowledged_by']}' : ''}'),
                   ),
               ],
-              const SectionHeader('Knoten'),
+              SectionHeader(vmw ? 'Hosts' : 'Knoten'),
               for (final n in list('nodes')) _node(context, n),
-              SectionHeader('Gäste', trailing: Text('${guests.where((g) => g['state'] == 'running').length}/${guests.length} laufen')),
+              if (list('clusters').isNotEmpty) const SectionHeader('Cluster'),
+              for (final c in list('clusters'))
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.hub_outlined, color: vmwColor(context, c['status'] as String?)),
+                  title: Text('${c['name']}'),
+                  subtitle: Text([
+                    '${c['effective_hosts'] ?? '?'}/${c['hosts'] ?? '?'} Hosts',
+                    'HA ${c['ha'] == true ? 'an' : 'aus'}',
+                    'DRS ${c['drs'] == true ? 'an${c['drs_mode'] != null ? ' (${c['drs_mode']})' : ''}' : 'aus'}',
+                  ].join(' · ')),
+                ),
+              SectionHeader(vmw ? 'VMs' : 'Gäste', trailing: Text('${guests.where((g) => g['state'] == 'running').length}/${guests.length} laufen')),
               for (final g in guests) _guest(context, g, snapWord),
-              if (list('storages').isNotEmpty) const SectionHeader('Speicher'),
+              if (list('storages').isNotEmpty) SectionHeader(vmw ? 'Datastores' : 'Speicher'),
               for (final st in list('storages')) _storage(context, st),
               if (list('pools').isNotEmpty) const SectionHeader('ZFS-Pools'),
               for (final p in list('pools'))
@@ -319,6 +386,7 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
                   subtitle: Text('${p['health']} · ${fmtBytes(p['alloc'] as num?)} von ${fmtBytes(p['size'] as num?)}'),
                 ),
               ..._protect(context, r, list),
+              ..._vcenter(context, r, list),
             ]),
           );
         },
@@ -328,6 +396,8 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
 
   Widget _node(BuildContext context, Map<String, dynamic> n) {
     final online = n['state'] == 'online';
+    final calm = n['state'] == 'maintenance' || n['state'] == 'standby' || n['state'] == 'disconnected';
+    final sensors = ((n['sensors'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     final mem = pctOf(n['mem'] as num?, n['maxmem'] as num?);
     final cpu = (n['cpu'] as num?)?.toDouble();
     return Card(
@@ -336,11 +406,28 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Icon(Icons.circle, size: 10, color: online ? Colors.green : context.cs.error),
+            Icon(Icons.circle, size: 10, color: online ? Colors.green : (calm ? Colors.orange : context.cs.error)),
             const SizedBox(width: 8),
             Expanded(child: Text('${n['name']}', style: const TextStyle(fontWeight: FontWeight.w600))),
-            Text(online ? 'online' : '${n['state']}', style: TextStyle(color: context.cs.outline)),
+            Text(nodeStateLabel[n['state']] ?? '${n['state']}', style: TextStyle(color: context.cs.outline)),
           ]),
+          for (final se in sensors)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(children: [
+                Icon(Icons.sensors_rounded, size: 16, color: vmwColor(context, se['state'] as String?)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    [
+                      '${se['name']}',
+                      if ('${se['label'] ?? ''}'.isNotEmpty) '${se['label']}',
+                    ].join(' · '),
+                    style: TextStyle(fontSize: 12, color: vmwColor(context, se['state'] as String?)),
+                  ),
+                ),
+              ]),
+            ),
           if (n['maxmem'] != null && (n['maxmem'] as num) > 0) ...[
             const SizedBox(height: 6),
             _Bar('CPU', cpu, '${(cpu ?? 0).round()} %', loadColor(context, cpu, warn: 80)),
@@ -350,6 +437,9 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
               [
                 'Laufzeit ${fmtUptime(n['uptime'] as num?)}',
                 if (n['iowait'] != null) 'IO-Wartezeit ${n['iowait']} %',
+                if ('${n['hardware'] ?? ''}'.isNotEmpty) '${n['hardware']}',
+                if (((n['issues'] as List?) ?? const []).isNotEmpty)
+                  '${(n['issues'] as List).length} Konfigurationshinweis${(n['issues'] as List).length == 1 ? '' : 'e'}',
                 if (n['cert_expires'] != null) 'Zertifikat bis ${fullTime(n['cert_expires'] as String?).split(' ').first}',
               ].join(' · '),
               style: TextStyle(color: context.cs.onSurfaceVariant, fontSize: 12),
@@ -375,6 +465,9 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
         '$kind${g['vmid'] != null ? ' ${g['vmid']}' : ''} · ${g['node']}',
         if (running) '${((g['cpu'] as num?) ?? 0).round()} % CPU · ${fmtBytes(g['mem'] as num?)} RAM',
         if (running && beat != null && heartbeatLabel.containsKey(beat) && beat != 'ok') heartbeatLabel[beat]!,
+        if (running && '${g['ip'] ?? ''}'.isNotEmpty) '${g['ip']}',
+        if (toolsHint(g) != null) toolsHint(g)!,
+        if (g['consolidate'] == true) 'muss konsolidiert werden',
         if (repl != null) 'Replikation ${repl['state']}',
         if (snaps > 0) '$snaps $snapWord${snaps == 1 ? '' : (snapWord == 'Prüfpunkt' ? 'e' : 's')}',
         if (g['backup'] == false) 'ohne Sicherung',
@@ -399,6 +492,50 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
           : Text(ok ? '–' : (st['state'] == 'offline' ? 'offline' : 'nicht erreichbar'),
               style: TextStyle(color: ok ? null : context.cs.error)),
     );
+  }
+
+  /// VMware: ausgelöste vCenter-Alarme, Lizenzen, Zustand der vCenter-Appliance.
+  List<Widget> _vcenter(BuildContext context, Map<String, dynamic> r,
+      List<Map<String, dynamic>> Function(String) list) {
+    final alarms = list('alarms');
+    final licenses = list('licenses');
+    final health = (((r['appliance'] as Map?) ?? const {})['health'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return [
+      if (alarms.isNotEmpty) SectionHeader('vCenter-Alarme', trailing: Text('${alarms.length}')),
+      for (final a in alarms)
+        ListTile(
+          dense: true,
+          leading: Icon(a['status'] == 'red' ? Icons.error_rounded : Icons.warning_amber_rounded,
+              color: vmwColor(context, a['status'] as String?)),
+          title: Text('${a['name']}'),
+          subtitle: Text([
+            '${a['entity_name'] ?? a['entity']}',
+            if (a['time'] != null) 'seit ${relativeTime(a['time'] as String?)}',
+            if (a['acknowledged'] == true) 'in vCenter quittiert',
+          ].join(' · ')),
+        ),
+      if (licenses.isNotEmpty) const SectionHeader('Lizenzen'),
+      for (final l in licenses)
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.key_rounded),
+          title: Text('${l['name'] ?? l['edition'] ?? 'Lizenz'}'),
+          subtitle: Text([
+            '${l['key'] ?? ''}',
+            if (((l['total'] as num?) ?? 0) > 0) '${l['used'] ?? 0}/${l['total']} ${l['unit'] ?? ''}'.trim(),
+            l['expires'] != null ? 'gültig bis ${fullTime(l['expires'] as String?).split(' ').first}' : 'unbefristet',
+          ].where((x) => x.isNotEmpty).join(' · ')),
+        ),
+      if (health.isNotEmpty) const SectionHeader('vCenter-Appliance'),
+      if (health.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final e in health.entries)
+              Pill('${applianceLabel[e.key] ?? e.key}: ${e.value}', color: vmwColor(context, '${e.value}')),
+          ]),
+        ),
+    ];
   }
 
   List<Widget> _protect(BuildContext context, Map<String, dynamic> r,
