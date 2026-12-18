@@ -13,7 +13,7 @@
 //               docker compose config, erzeugt den Container neu und nimmt die
 //               Änderung selbst zurück, wenn er danach nicht sauber läuft.
 //               Quelle: /api/app/server/containers/{component}/config
-//               (Server 0.37.0, Fähigkeit „container-config“).
+//               (Server 0.38.0, Fähigkeit „container-config“).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 

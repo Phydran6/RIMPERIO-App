@@ -13,7 +13,7 @@
 //               auf dem Server, die Seite zeigt den Fortschritt und darf
 //               zwischendurch geschlossen werden.
 //               „Einstellungen“ öffnet je Dienst das Compose-YAML
-//               (ContainerConfigPage, ab Server 0.37.0); das Anwenden läuft als
+//               (ContainerConfigPage, ab Server 0.38.0); das Anwenden läuft als
 //               Auftrag wie ein Update und erscheint hier mit Fortschritt.
 //               Quelle: /api/app/server/containers (Server 0.24.0).
 // ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ class _ContainersPageState extends State<ContainersPage> {
 
   Future<void> _configure(Map item) async {
     if (!context.session.hasCapability('container-config')) {
-      showInfo(context, 'Dafür braucht der Server RIMPERIO 0.37.0 oder neuer – '
+      showInfo(context, 'Dafür braucht der Server RIMPERIO 0.38.0 oder neuer – '
           'bitte zuerst unter „RIMPERIO-Server“ aktualisieren.');
       return;
     }
