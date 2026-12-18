@@ -9,7 +9,7 @@
 //               Hypervisor Probleme, Knoten (CPU, RAM, Laufzeit), alle Gäste
 //               (Zustand, Auslastung, Takt-Signal, Replikation, Snapshots),
 //               Speicher, ZFS-Pools, Platten, Replikation und Sicherungen;
-//               VMware (Server ab 0.38.0, Fähigkeit "hypervisors-vmware"):
+//               VMware (Server ab 0.39.0, Fähigkeit "hypervisors-vmware"):
 //               Wartungsmodus, Hardware-Sensoren, VMware Tools, Cluster
 //               (HA/DRS), vCenter-Alarme, Lizenzen, Appliance-Zustand.
 //               Server ab 0.36.0 (Fähigkeit "hypervisors"):
@@ -294,7 +294,7 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
     final s = context.session;
     return Scaffold(
       appBar: AppBar(title: Text(widget.title), actions: [
-        // VMware: Zugang (Lesekonto) ändern oder Vaultwarden-Eintrag zuordnen – Server ab 0.38.0
+        // VMware: Zugang (Lesekonto) ändern oder Vaultwarden-Eintrag zuordnen – Server ab 0.39.0
         if (s.isAdmin && widget.keyId.startsWith('vmw:') && s.hasCapability('hypervisors-vmware'))
           IconButton(
             tooltip: 'Zugang',

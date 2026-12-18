@@ -6,7 +6,7 @@
 //
 // Beschreibung: Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) – ab
 //               Server 0.21.0, Fähigkeit „system-access“ (Proxmox ab Server
-//               0.37.0, „system-access-pve“; VMware ab 0.38.0,
+//               0.37.0, „system-access-pve“; VMware ab 0.39.0,
 //               „hypervisors-vmware“):
 //               * anzeigen, welcher Zugang benutzt wird (Benutzer, Passwort
 //                 und TOTP vorhanden?, Vaultwarden oder lokal) – live aus
