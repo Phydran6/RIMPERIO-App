@@ -2,11 +2,12 @@
 // Datei:        lib/screens/system_access.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.12.00.00
+// Version:      2026.12.18.12.00.00
 //
-// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS, Proxmox) – ab Server
-//               0.21.0, Fähigkeit „system-access“ (Proxmox ab Server 0.37.0,
-//               „system-access-pve“):
+// Beschreibung: Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) – ab
+//               Server 0.21.0, Fähigkeit „system-access“ (Proxmox ab Server
+//               0.37.0, „system-access-pve“; VMware ab 0.38.0,
+//               „hypervisors-vmware“):
 //               * anzeigen, welcher Zugang benutzt wird (Benutzer, Passwort
 //                 und TOTP vorhanden?, Vaultwarden oder lokal) – live aus
 //                 Vaultwarden gelesen, RIMPERIO hat nur die Referenz
@@ -16,7 +17,7 @@
 //                 RIMPERIO liest ihn bei jedem Lauf, samt TOTP; ohne Suchwort
 //                 alle Einträge, nicht lesbare werden gezählt
 //               * Benutzer, Passwort und TOTP-Schlüssel jederzeit ändern
-//               Bei einer FRITZ!Box und bei Proxmox prüft der Server die
+//               Bei FRITZ!Box, Proxmox und VMware prüft der Server die
 //               Anmeldung vorher. Proxmox: Benutzer mit „!“ = API-Token, das
 //               Passwort ist sein Geheimnis; kein TOTP.
 // ---------------------------------------------------------------------------
@@ -58,10 +59,14 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
   String get _path => '/api/vault/systems/${widget.kind}/${widget.id}';
   bool get _isBox => widget.kind == 'fritzbox';
   bool get _isPve => widget.kind == 'pve';
+  bool get _isVmw => widget.kind == 'vmware';
+
+  /// Proxmox und VMware kennen kein TOTP.
+  bool get _noTotp => _isPve || _isVmw;
 
   /// Prüft der Server die Anmeldung vor dem Speichern?
-  bool get _tests => _isBox || _isPve;
-  String get _testedAt => _isPve ? 'an Proxmox' : 'an der Box';
+  bool get _tests => _isBox || _isPve || _isVmw;
+  String get _testedAt => _isPve ? 'an Proxmox' : (_isVmw ? 'an VMware' : 'an der Box');
 
   @override
   void dispose() {
@@ -284,7 +289,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                         title: Text(_isPve ? 'Geheimnis' : 'Passwort'),
                         trailing: Text(readable ? (d['has_password'] == true ? 'hinterlegt' : 'fehlt') : '–'),
                       ),
-                      if (!_isPve)
+                      if (!_noTotp)
                         ListTile(
                           dense: true,
                           title: const Text('TOTP (Einmalkennwort)'),
@@ -380,8 +385,8 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                     ),
                   ),
                 ),
-                if (!_isPve) const SizedBox(height: 8),
-                if (!_isPve)
+                if (!_noTotp) const SizedBox(height: 8),
+                if (!_noTotp)
                   TextField(
                     controller: _totp,
                     enabled: !_dropTotp,
@@ -392,7 +397,7 @@ class _SystemAccessPageState extends State<SystemAccessPage> {
                       hintText: d['has_totp'] == true ? 'hinterlegt – leer = unverändert' : 'z. B. JBSW Y3DP EHPK 3PXP',
                     ),
                   ),
-                if (d['has_totp'] == true && !_isPve)
+                if (d['has_totp'] == true && !_noTotp)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _dropTotp,
