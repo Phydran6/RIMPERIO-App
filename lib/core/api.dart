@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.17.20.40.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -187,12 +187,16 @@ class Api {
     return data is Map<String, dynamic> ? data : {'result': data};
   }
 
-  Future<Map<String, dynamic>> putJson(String path, Object body) async {
-    final res = await _send(() => _http.put(
-          server.resolve(path),
-          headers: {..._headers, 'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        ));
+  /// [timeout]: wie bei [postJson] – etwa für Einstellungen, die der Server
+  /// erst mit docker compose prüft.
+  Future<Map<String, dynamic>> putJson(String path, Object body, {Duration? timeout}) async {
+    final res = await _send(
+        () => _http.put(
+              server.resolve(path),
+              headers: {..._headers, 'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            ),
+        timeout: timeout);
     final data = _decode(res);
     return data is Map<String, dynamic> ? data : {'result': data};
   }

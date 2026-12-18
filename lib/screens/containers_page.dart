@@ -2,7 +2,7 @@
 // Datei:        lib/screens/containers_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.11.18.10.00
+// Version:      2026.12.17.20.40.00
 //
 // Beschreibung: Zusatzdienste des RIMPERIO-Servers selbst aktualisieren –
 //               Open WebUI, n8n, Portainer, Caddy, PostgreSQL & Co. Je Dienst
@@ -12,6 +12,9 @@
 //               dann Image holen und Container neu erzeugen – im Hintergrund
 //               auf dem Server, die Seite zeigt den Fortschritt und darf
 //               zwischendurch geschlossen werden.
+//               „Einstellungen“ öffnet je Dienst das Compose-YAML
+//               (ContainerConfigPage, ab Server 0.39.0); das Anwenden läuft als
+//               Auftrag wie ein Update und erscheint hier mit Fortschritt.
 //               Quelle: /api/app/server/containers (Server 0.24.0).
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -22,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'container_config_page.dart';
 
 /// Lesbare Namen der bekannten Dienste.
 const _labels = {
@@ -106,7 +110,12 @@ class _ContainersPageState extends State<ContainersPage> {
       final was = before['${j['component']}'];
       if (was?['status'] == 'running' && j['status'] != 'running' && mounted) {
         final name = _labels['${j['component']}'] ?? '${j['component']}';
-        showInfo(context, j['status'] == 'done' ? '$name ist aktualisiert.' : '$name: Update fehlgeschlagen.');
+        final config = j['kind'] == 'config';
+        showInfo(
+            context,
+            j['status'] == 'done'
+                ? (config ? '$name läuft mit der neuen Einstellung.' : '$name ist aktualisiert.')
+                : (config ? '$name: Einstellung nicht übernommen.' : '$name: Update fehlgeschlagen.'));
         _load(force: true);
       }
     }
@@ -172,6 +181,18 @@ class _ContainersPageState extends State<ContainersPage> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  Future<void> _configure(Map item) async {
+    if (!context.session.hasCapability('container-config')) {
+      showInfo(context, 'Dafür braucht der Server RIMPERIO 0.39.0 oder neuer – '
+          'bitte zuerst unter „RIMPERIO-Server“ aktualisieren.');
+      return;
+    }
+    final component = '${item['component']}';
+    final job = await ContainerConfigPage.open(context, component: component, label: containerLabel(item));
+    if (job == null || !mounted) return;
+    _setJobs([..._jobs.values.where((j) => '${j['component']}' != component), job]);
   }
 
   Future<void> _openUrl(String url) async {
@@ -375,6 +396,12 @@ class _ContainersPageState extends State<ContainersPage> {
             else if ('${item['release_url'] ?? ''}'.isNotEmpty)
               TextButton(onPressed: () => _openUrl('${item['release_url']}'), child: const Text('Versionen')),
             TextButton(onPressed: () => _logs(item), child: const Text('Protokoll')),
+            // Ältere Server liefern can_configure nicht – der Knopf erklärt dann das nötige Update.
+            if (isAdmin && (item['can_configure'] == true || !item.containsKey('can_configure')))
+              TextButton(
+                onPressed: running ? null : () => _configure(item),
+                child: const Text('Einstellungen'),
+              ),
           ]),
         ]),
       ),
@@ -384,10 +411,13 @@ class _ContainersPageState extends State<ContainersPage> {
   Widget _jobView(Map job) {
     final status = '${job['status']}';
     final color = status == 'failed' ? _red : (status == 'done' ? _green : RimTheme.gold);
+    final config = job['kind'] == 'config';
     final title = switch (status) {
-      'running' => job['step'] == 'backup' ? 'Sicherung läuft…' : 'Update läuft…',
-      'done' => 'Update fertig',
-      _ => 'Update fehlgeschlagen',
+      'running' => job['step'] == 'backup'
+          ? 'Sicherung läuft…'
+          : (config ? 'Einstellung wird angewendet…' : 'Update läuft…'),
+      'done' => config ? 'Einstellung übernommen' : 'Update fertig',
+      _ => config ? 'Einstellung nicht übernommen' : 'Update fehlgeschlagen',
     };
     return Container(
       width: double.infinity,
