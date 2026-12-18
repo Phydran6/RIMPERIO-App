@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_manage.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.22.00.00
+// Version:      2026.12.17.12.00.00
 //
 // Beschreibung: Proxmox komplett verwalten (ab Server 0.26.0, Fähigkeit
 //               „pve-manage“): Übersicht aller Hosts mit Knoten, Gästen und
@@ -15,7 +15,9 @@
 //               Tags, Notiz), Platte vergrößern, Migrieren, Klonen, Löschen;
 //               je Knoten Zustand, Speicher, Dienste, alle Gäste starten/
 //               stoppen, Neustart, Herunterfahren; Tasks mit Protokoll;
-//               Proxmox-Hosts verbinden, ändern, prüfen und entfernen.
+//               Proxmox-Hosts verbinden, ändern, prüfen und entfernen;
+//               „Zugang“: Login im Tresor ändern oder Vaultwarden-Eintrag
+//               zuordnen (ab Server 0.37.0, system_access.dart).
 //               Quellen: /api/pve/manage/*, /api/patching/pve/hosts*.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -29,6 +31,7 @@ import '../ui/widgets.dart';
 import 'console_page.dart';
 import 'device_page.dart';
 import 'pve_offsite_page.dart';
+import 'system_access.dart';
 
 const _green = Color(0xFF30A46C);
 const _red = Color(0xFFE5484D);
@@ -1917,6 +1920,7 @@ class _PveHostsTabState extends State<PveHostsTab> {
   @override
   Widget build(BuildContext context) {
     final api = context.session.api!;
+    final accessPve = systemAccessPve(context);
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _connect(),
@@ -1964,16 +1968,19 @@ class _PveHostsTabState extends State<PveHostsTab> {
                               () => api.postJson('/api/patching/pve/hosts/${h['id']}/refresh', const {}),
                               (r) => '${(r['guests'] as List?)?.length ?? 0} Gäste gelesen, ${r['matched'] ?? 0} neu zugeordnet.'),
                           'edit' => _edit(h),
+                          'access' => Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => SystemAccessPage(kind: 'pve', id: h['id'] as int, name: '${h['name']}'))),
                           'reconnect' => _connect(h),
                           'delete' => _delete(h),
                           _ => null,
                         },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'test', child: Text('Verbindung prüfen')),
-                          PopupMenuItem(value: 'refresh', child: Text('Gäste einlesen & zuordnen')),
-                          PopupMenuItem(value: 'edit', child: Text('Ändern')),
-                          PopupMenuItem(value: 'reconnect', child: Text('Neu anmelden')),
-                          PopupMenuItem(value: 'delete', child: Text('Entfernen', style: TextStyle(color: _red))),
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'test', child: Text('Verbindung prüfen')),
+                          const PopupMenuItem(value: 'refresh', child: Text('Gäste einlesen & zuordnen')),
+                          const PopupMenuItem(value: 'edit', child: Text('Ändern')),
+                          if (accessPve) const PopupMenuItem(value: 'access', child: Text('Zugang (Tresor)')),
+                          const PopupMenuItem(value: 'reconnect', child: Text('Neu anmelden')),
+                          const PopupMenuItem(value: 'delete', child: Text('Entfernen', style: TextStyle(color: _red))),
                         ],
                       ),
                     ]),
@@ -1982,6 +1989,7 @@ class _PveHostsTabState extends State<PveHostsTab> {
                       if (h['enabled'] == false) Pill('ausgeschaltet', color: context.cs.outline),
                       Pill(h['auth_type'] == 'token' ? 'Token ${h['token_id']}' : 'Benutzer ${h['username']}',
                           color: context.cs.primary),
+                      if (h['secret_in_vault'] == true) const Pill('Login im Tresor', color: _green),
                       Pill('${((h['guests'] as List?) ?? const []).length} Gäste', color: context.cs.outline),
                       if ('${h['default_storage'] ?? ''}'.isNotEmpty)
                         Pill('Sicherung → ${h['default_storage']}', color: context.cs.outline),
