@@ -75,7 +75,7 @@ Session _session({bool capable = true}) {
   s.bootstrap = {
     'server': {
       'capabilities': ['server-containers', if (capable) 'container-config'],
-      'version': capable ? '0.38.0' : '0.36.1',
+      'version': capable ? '0.39.0' : '0.36.1',
     },
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
   };
@@ -167,7 +167,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Einstellungen'));
     await t.pumpAndSettle();
-    expect(find.textContaining('RIMPERIO 0.38.0 oder neuer'), findsOneWidget);
+    expect(find.textContaining('RIMPERIO 0.39.0 oder neuer'), findsOneWidget);
     expect(requests.where((r) => r.url.path.endsWith('/config')), isEmpty);
   });
 }
