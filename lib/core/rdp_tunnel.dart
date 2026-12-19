@@ -2,19 +2,24 @@
 // Datei:        lib/core/rdp_tunnel.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
 // Beschreibung: RDP mit der RDP-App des Handys (Microsoft „Windows App“ /
 //               Remote Desktop) durch den Agent-Tunnel – ohne VPN, ohne
 //               offenen Port am Rechner.
 //
-//                 RDP-App ──TCP──► 127.0.0.1:13389 (diese App)
+//                 RDP-App ──TCP──► 127.0.0.1:<zufällig> (diese App)
 //                                    │  wss, je Verbindung eine Sitzung
 //                                    ▼
 //                                RIMPERIO ◄──wss── Agent ──► 127.0.0.1:3389
 //
 //               * Der Port hört nur auf 127.0.0.1 – aus dem WLAN ist er
 //                 nicht erreichbar.
+//               * Andere Apps auf dem Handy erreichen 127.0.0.1 auch. Darum
+//                 ist der Port zufällig, und neue Verbindungen nimmt der
+//                 Tunnel nur kurz nach dem Öffnen der RDP-App an
+//                 ([acceptWindow], höchstens [acceptsPerWindow] Stück).
+//                 Laufende Verbindungen bleiben danach bestehen.
 //               * Jede TCP-Verbindung der RDP-App bekommt eine eigene
 //                 Sitzung (POST /api/app/remote/{uid}/rdp/tunnel) und einen
 //                 eigenen WebSocket (/api/remote/sessions/{id}/tcp, Ticket
@@ -41,10 +46,10 @@ import 'api.dart';
 typedef TunnelConnector = Future<WebSocket> Function();
 
 /// rdp://-Adresse im Format der Microsoft-RDP-Apps (Android, iOS, macOS),
-/// z. B. `rdp://full%20address=s:127.0.0.1:13389&username=s:max`.
+/// z. B. `rdp://full%20address=s:127.0.0.1:41234&username=s:max`.
 ///
 /// Bewusst ein String: Dart kann das nicht als [Uri] lesen (hält
-/// „127.0.0.1:13389“ für den Port) – unter Android geht er deshalb über den
+/// „127.0.0.1:41234“ für den Port) – unter Android geht er deshalb über den
 /// eigenen Kanal unverändert an Android (siehe [launchRdpApp]).
 String rdpUri(String address, int port, {String username = ''}) {
   final attrs = <String>['full%20address=s:$address:$port'];
@@ -80,24 +85,35 @@ class RdpTunnel extends ChangeNotifier {
     required this.uid,
     required this.host,
     required TunnelConnector connector,
-    this.preferredPort = defaultPort,
+    this.preferredPort = 0,
     this.idleTimeout = const Duration(minutes: 15),
     this.maxConnections = 4,
+    this.acceptWindow = const Duration(seconds: 60),
+    this.acceptsPerWindow = 3,
     this.keepAlive = true,
   }) : _connector = connector;
-
-  /// Gleicher Port bei jedem Mal – ein in der RDP-App gespeicherter Eintrag
-  /// „127.0.0.1:13389“ passt dann immer. Ist er belegt, nimmt die App einen freien.
-  static const defaultPort = 13389;
 
   /// Der eine laufende Tunnel (oder null). Ein neuer ersetzt den alten.
   static RdpTunnel? current;
 
   final String uid;
   final String host;
+
+  /// 0 = zufälliger freier Port (Standard). Ein fester Port wäre für andere
+  /// Apps auf dem Handy leicht zu finden.
   final int preferredPort;
   final Duration idleTimeout;
+
+  /// Höchstens so viele Verbindungen gleichzeitig.
   final int maxConnections;
+
+  /// So lange nach [allowConnections] (Tunnel öffnen, RDP-App öffnen) nimmt
+  /// der Tunnel neue Verbindungen an …
+  final Duration acceptWindow;
+
+  /// … und höchstens so viele (die RDP-App braucht eine, bei einem
+  /// Zertifikatshinweis oder Wiederverbinden eine weitere).
+  final int acceptsPerWindow;
 
   /// Android-Vordergrunddienst ein-/ausschalten (in Tests aus).
   final bool keepAlive;
@@ -106,10 +122,17 @@ class RdpTunnel extends ChangeNotifier {
   ServerSocket? _server;
   final _conns = <_Bridge>{};
   Timer? _idle;
+  Timer? _window;
+  DateTime? _acceptUntil;
+  int _acceptLeft = 0;
   bool _stopped = false;
 
   /// Wie viele Verbindungen insgesamt durchgereicht wurden.
   int total = 0;
+
+  /// Wie viele Verbindungen abgewiesen wurden (außerhalb des Zeitfensters
+  /// oder zu viele).
+  int refused = 0;
   String? lastError;
   DateTime? lastActivity;
 
@@ -117,6 +140,33 @@ class RdpTunnel extends ChangeNotifier {
   int get port => _server?.port ?? preferredPort;
   String get address => '127.0.0.1:$port';
   int get active => _conns.length;
+
+  /// Nimmt der Tunnel gerade neue Verbindungen an?
+  bool get accepting {
+    final until = _acceptUntil;
+    return running && _acceptLeft > 0 && until != null && DateTime.now().isBefore(until);
+  }
+
+  /// Bis wann neue Verbindungen angenommen werden (null = gerade nicht).
+  DateTime? get acceptUntil => accepting ? _acceptUntil : null;
+
+  /// Neue Verbindungen für [acceptWindow] zulassen – vor dem Öffnen der RDP-App.
+  void allowConnections() {
+    if (!running) return;
+    _acceptUntil = DateTime.now().add(acceptWindow);
+    _acceptLeft = acceptsPerWindow;
+    _window?.cancel();
+    _window = Timer(acceptWindow, _closeWindow);
+    notifyListeners();
+  }
+
+  void _closeWindow() {
+    _window?.cancel();
+    _window = null;
+    _acceptUntil = null;
+    _acceptLeft = 0;
+    if (!_stopped) notifyListeners();
+  }
 
   String uri({String username = ''}) => rdpUri('127.0.0.1', port, username: username);
 
@@ -162,6 +212,7 @@ class RdpTunnel extends ChangeNotifier {
       if (!_stopped) stop();
     });
     _touch();
+    allowConnections();
     if (keepAlive) {
       await _native('start', {
         'title': 'RDP-Tunnel zu $host',
@@ -175,6 +226,7 @@ class RdpTunnel extends ChangeNotifier {
     if (_stopped) return;
     _stopped = true;
     _idle?.cancel();
+    _closeWindow();
     for (final c in _conns.toList()) {
       c.close();
     }
@@ -187,10 +239,14 @@ class RdpTunnel extends ChangeNotifier {
   }
 
   void _accept(Socket socket) {
-    if (_conns.length >= maxConnections) {
+    if (!accepting || _conns.length >= maxConnections) {
+      refused++;
       socket.destroy();
+      notifyListeners();
       return;
     }
+    _acceptLeft--;
+    if (_acceptLeft <= 0) _closeWindow();
     try {
       socket.setOption(SocketOption.tcpNoDelay, true);
     } catch (_) {}

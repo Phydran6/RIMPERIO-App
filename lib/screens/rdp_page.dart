@@ -2,13 +2,14 @@
 // Datei:        lib/screens/rdp_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
 // Beschreibung: Remotedesktop mit der RDP-App des Handys (Microsoft
 //               „Windows App“ / Remote Desktop).
 //                 * Durch den Agent-Tunnel (Android, Server mit „rdp-tunnel“):
-//                   kein VPN nötig. Die App öffnet 127.0.0.1:13389 und startet
-//                   die RDP-App dorthin (lib/core/rdp_tunnel.dart).
+//                   kein VPN nötig. Die App öffnet einen zufälligen Port auf
+//                   127.0.0.1 und startet die RDP-App dorthin; neue
+//                   Verbindungen nur kurz danach (lib/core/rdp_tunnel.dart).
 //                 * Direkt: rdp:// zur Adresse des Rechners – das Handy muss
 //                   ihn erreichen (gleiches Netz oder VPN).
 // ---------------------------------------------------------------------------
@@ -117,6 +118,9 @@ class RdpTunnelPage extends StatefulWidget {
   State<RdpTunnelPage> createState() => _RdpTunnelPageState();
 }
 
+String _hms(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
 class _RdpTunnelPageState extends State<RdpTunnelPage> {
   RdpTunnel? _tunnel;
   Object? _error;
@@ -161,6 +165,7 @@ class _RdpTunnelPageState extends State<RdpTunnelPage> {
   Future<void> _launch() async {
     final t = _tunnel;
     if (t == null || !t.running) return _start(launch: true);
+    t.allowConnections();
     final ok = await _launchRdp(t.uri(username: _user.text.trim()));
     if (!ok && mounted) await _noRdpApp(context, t.address);
   }
@@ -222,6 +227,24 @@ class _RdpTunnelPageState extends State<RdpTunnelPage> {
                         },
                       ),
                     ]),
+                    Row(children: [
+                      Icon(t.accepting ? Icons.login_rounded : Icons.block_rounded,
+                          size: 18, color: t.accepting ? const Color(0xFF30A46C) : cs.outline),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          t.accepting
+                              ? 'Neue Verbindungen bis ${_hms(t.acceptUntil!)}'
+                              : 'Neue Verbindungen gesperrt',
+                          style: TextStyle(color: cs.outline),
+                        ),
+                      ),
+                      if (!t.accepting)
+                        TextButton(
+                          onPressed: t.allowConnections,
+                          child: Text('${t.acceptWindow.inSeconds} s erlauben'),
+                        ),
+                    ]),
                   ],
                   if (t?.lastError != null || _error != null) ...[
                     const SizedBox(height: 8),
@@ -260,8 +283,9 @@ class _RdpTunnelPageState extends State<RdpTunnelPage> {
               'das ist hier erwartet (es gehört zu ${widget.host}). „Verbinden“ wählen.\n'
               '• Der Tunnel läuft weiter, während die RDP-App vorne ist (Benachrichtigung „RDP-Tunnel“). '
               'Er endet mit „Tunnel beenden“, beim Abmelden oder nach 15 Minuten ohne Verbindung.\n'
-              '• Den PC kann man in der RDP-App auch dauerhaft speichern: ${t?.address ?? '127.0.0.1:${RdpTunnel.defaultPort}'} – '
-              'vorher hier den Tunnel zum gewünschten Rechner öffnen.\n'
+              '• Der Port ist bei jedem Tunnel ein anderer, und neue Verbindungen nimmt der Tunnel nur kurz '
+              'nach „RDP-App öffnen“ an – damit keine andere App auf dem Handy hindurch kann. Darum die '
+              'RDP-App immer von hier aus öffnen; eine laufende Verbindung bleibt bestehen.\n'
               '• RDP muss am Rechner an sein („RDP auf dem Rechner einschalten“).',
               style: TextStyle(color: cs.outline, height: 1.4),
             ),
