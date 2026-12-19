@@ -2,13 +2,14 @@
 // Datei:        test/ai_connect_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.19.00.00
+// Version:      2026.12.19.17.50.13
 //
 // Beschreibung: Mehr → KI verbinden gegen einen simulierten Server: Übersicht
 //               nach Art, Assistent für Ollama (Adresse, Modelle laden, wählen,
 //               verbinden, Test), für Claude (Schlüssel, Knopf zur Console) und
 //               für OpenRouter (Liste ohne Schlüssel, „Nur kostenlose“, Suche,
-//               Hinweis bei Modellen mit Guthaben).
+//               Hinweis bei Modellen mit Guthaben) und für Gemini (Gruppe
+//               KI-Dienst, Knopf zu Google AI Studio, Hinweis kostenlose Stufe).
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -36,6 +37,11 @@ final providers = [
     'id': 'ollama', 'label': 'Ollama — direkt', 'hint': 'Direkt an Ollama.', 'needs_key': false,
     'key_optional': true, 'needs_url': true, 'url_placeholder': 'http://192.168.1.50:11434', 'local': true,
     'key_hint': 'Nur falls ein Reverse Proxy davor einen Bearer-Token verlangt.',
+  },
+  {
+    'id': 'gemini', 'label': 'Gemini (Google) — direkt', 'hint': 'Direkt an die Gemini-API.',
+    'needs_key': true, 'needs_url': false, 'default_model': 'gemini-helium',
+    'key_url': 'https://aistudio.google.com/api-keys', 'key_hint': 'Schlüssel aus Google AI Studio (beginnt meist mit AIza…).',
   },
   {
     'id': 'openrouter', 'label': 'OpenRouter — viele Modelle, ein Schlüssel', 'hint': 'Über openrouter.ai.',
@@ -171,6 +177,29 @@ void main() {
     final put = sent['PUT /api/ai/config']!.single as Map;
     expect(put['api_key'], 'sk-ant-test');
     expect(put['model'], 'claude-opus-5-5');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Gemini: unter KI-Dienst, Knopf zu AI Studio, Hinweis kostenlose Stufe', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('KI-DIENST IM INTERNET'), findsOneWidget);
+    expect(find.text('Gemini'), findsOneWidget);
+    expect(find.text('Schlüssel in Google AI Studio erstellen und einfügen'), findsOneWidget);
+    await t.tap(find.text('Gemini'));
+    await t.pumpAndSettle();
+
+    expect(find.text('Google AI Studio öffnen'), findsOneWidget);
+    expect(find.textContaining('kostenlose Stufe'), findsWidgets);
+    expect(find.widgetWithText(TextField, 'Adresse'), findsNothing);
+    await t.enterText(find.widgetWithText(TextField, 'API-Schlüssel'), 'AIza-test');
+    await t.tap(find.text('Verbinden'));
+    await t.pumpAndSettle();
+    final put = sent['PUT /api/ai/config']!.single as Map;
+    expect(put['provider'], 'gemini');
+    expect(put['api_key'], 'AIza-test');
+    expect(put['model'], 'gemini-helium');
     expect(t.takeException(), isNull);
   });
 
