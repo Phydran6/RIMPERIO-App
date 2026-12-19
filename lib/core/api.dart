@@ -2,11 +2,12 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.20.40.00
+// Version:      2026.12.19.19.30.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
-//               /api/app/* (kompakte Antworten, Cursor-Blättern).
+//               /api/app/* (kompakte Antworten, Cursor-Blättern). Klare
+//               Meldungen für 502/503/504 ohne JSON (Proxy vor dem Server).
 // ---------------------------------------------------------------------------
 import 'dart:async';
 import 'dart:convert';
@@ -312,6 +313,11 @@ class Api {
         404 => 'Nicht gefunden — ist der Server aktuell?',
         423 => 'Vorübergehend gesperrt.',
         429 => 'Zu viele Versuche — bitte kurz warten.',
+        // Kommen ohne JSON meist von einem Proxy vor dem Server.
+        502 => 'Der Proxy vor dem Server erreicht RIMPERIO nicht (HTTP 502).',
+        503 => 'Der Server ist gerade nicht verfügbar (HTTP 503) — läuft vielleicht ein Update?',
+        504 || 524 => 'Zeitüberschreitung (HTTP $status): Der Proxy vor dem Server hat zu lange auf die '
+            'Antwort gewartet und abgebrochen.',
         _ => 'Fehler vom Server (HTTP $status).',
       };
 

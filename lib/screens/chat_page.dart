@@ -2,11 +2,13 @@
 // Datei:        lib/screens/chat_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.22.00.00
+// Version:      2026.12.19.19.30.00
 //
 // Beschreibung: Analyse-Chat — „Was ist los?“ fragen. Der Server prüft dazu
 //               selbst Logs, Alarme, Prüfungen, offline Geräte, NAS und
-//               Meldungen und fragt die eingestellte KI (/api/app/chat). Die
+//               Meldungen und fragt die eingestellte KI (/api/app/chat; ab
+//               Server 0.43.0 im Hintergrund über /api/app/chat/jobs, die App
+//               holt die Antwort ab – kein HTTP 504 bei langsamer KI). Die
 //               Antwort beginnt mit „Das hier könnte es sein: …“, die belegten
 //               Logzeilen lassen sich antippen. Der Verlauf bleibt erhalten,
 //               solange die App läuft (je Gerät bzw. allgemein).
@@ -16,6 +18,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/api.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -63,6 +66,9 @@ class ChatPage extends StatefulWidget {
   /// Verlauf je Gerät, solange die App läuft.
   static final Map<String, List<ChatMessage>> conversations = {};
 
+  /// Wie oft die App nach der Antwort fragt (Tests setzen es kürzer).
+  static Duration pollInterval = const Duration(seconds: 2);
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -89,6 +95,7 @@ class _ChatPageState extends State<ChatPage> {
   Object? _statusError;
   bool _busy = false;
   int _step = 0;
+  int _elapsed = 0;
   Timer? _stepTimer;
   int? _hours;
 
@@ -133,6 +140,7 @@ class _ChatPageState extends State<ChatPage> {
       _messages.add(ChatMessage.user(q));
       _busy = true;
       _step = 0;
+      _elapsed = 0;
     });
     _input.clear();
     _stepTimer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
@@ -140,16 +148,16 @@ class _ChatPageState extends State<ChatPage> {
     });
     _scrollDown();
     try {
-      final r = await context.session.api!.postJson(
-        '/api/app/chat',
-        {
-          'question': q,
-          'history': history,
-          if (_hours != null) 'hours': _hours,
-          if (widget.host != null) 'host': widget.host,
-        },
-        timeout: const Duration(minutes: 5),
-      );
+      final session = context.session;
+      final body = {
+        'question': q,
+        'history': history,
+        if (_hours != null) 'hours': _hours,
+        if (widget.host != null) 'host': widget.host,
+      };
+      final r = session.hasCapability('ai-chat-jobs')
+          ? await _askInBackground(session.api!, body)
+          : await session.api!.postJson('/api/app/chat', body, timeout: const Duration(minutes: 5));
       final evidence =
           ((r['evidence'] as List?) ?? const []).cast<Map>().map((e) => e.cast<String, dynamic>()).toList();
       final secs = r['duration_seconds'];
@@ -167,6 +175,38 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() => _busy = false);
       _scrollDown();
     }
+  }
+
+  /// Ab Server 0.43.0: Frage abgeben, Antwort abholen. Eine langsame KI
+  /// (kostenlose OpenRouter-Modelle stehen oft minutenlang an) hält so keine
+  /// Verbindung offen, die ein Proxy vor dem Server mit HTTP 504 kappen würde.
+  Future<Map<String, dynamic>> _askInBackground(Api api, Map<String, Object?> body) async {
+    var job = await api.postJson('/api/app/chat/jobs', body, timeout: const Duration(minutes: 1));
+    final id = '${job['job']}';
+    // Der Server bricht selbst nach deadline_seconds ab; etwas Luft obendrauf.
+    final limit = Duration(seconds: ((job['deadline_seconds'] as num?)?.toInt() ?? 300) + 90);
+    final watch = Stopwatch()..start();
+    var misses = 0;
+    while (job['status'] == 'running') {
+      if (watch.elapsed > limit) {
+        throw const ApiException('Die KI hat nicht rechtzeitig geantwortet. Bitte später nochmal fragen.');
+      }
+      await Future<void>.delayed(ChatPage.pollInterval);
+      try {
+        job = await api.getJson('/api/app/chat/jobs/$id');
+        misses = 0;
+        final secs = (job['elapsed_seconds'] as num?)?.round();
+        if (mounted && secs != null) setState(() => _elapsed = secs);
+      } on ApiException catch (e) {
+        // Kurz kein Netz (Funkloch, WLAN-Wechsel): weiter versuchen. Kennt der
+        // Server die Frage nicht mehr (Neustart), hilft Warten nicht.
+        if (e.status == 404 || e.isUnauthorized || ++misses >= 5) rethrow;
+      }
+    }
+    if (job['status'] != 'done') {
+      throw ApiException('${job['error'] ?? 'Die KI hat nicht geantwortet.'}');
+    }
+    return (job['result'] as Map).cast<String, dynamic>();
   }
 
   /// Fehler und die Frage davor entfernen, dann dieselbe Frage neu stellen.
@@ -318,7 +358,12 @@ class _ChatPageState extends State<ChatPage> {
           Flexible(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 300),
-              child: Text(_steps[_step], key: ValueKey(_step), style: TextStyle(color: cs.onSurfaceVariant)),
+              child: Text(
+                  _elapsed >= 20
+                      ? '${_steps[_step]}  ${_elapsed ~/ 60}:${(_elapsed % 60).toString().padLeft(2, '0')}'
+                      : _steps[_step],
+                  key: ValueKey(_step),
+                  style: TextStyle(color: cs.onSurfaceVariant)),
             ),
           ),
         ]),
