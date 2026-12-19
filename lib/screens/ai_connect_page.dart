@@ -2,14 +2,15 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.17.50.13
+// Version:      2026.12.19.18.09.18
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
 //               freigeben. Darunter die Wege nach Art – eigene KI im Netz
-//               (Open WebUI, Ollama, OpenAI-kompatibel), KI-Dienst (Claude über
-//               die Anthropic Console, ChatGPT, Gemini über Google AI Studio,
-//               OpenRouter) und Workflow (n8n). Ein Tipp
+//               (Open WebUI, Ollama, OpenAI-kompatibel), KI-Dienst (Claude-Abo
+//               Pro/Max ohne API-Guthaben per Token aus „claude setup-token“,
+//               Claude über die Anthropic Console, ChatGPT, Gemini über Google AI
+//               Studio, OpenRouter) und Workflow (n8n). Ein Tipp
 //               öffnet den Assistenten für genau diesen Weg: Adresse, Schlüssel
 //               (mit Knopf zur Schlüssel-Seite im Browser), Modelle laden und
 //               wählen (lange Listen wie bei OpenRouter mit Suche und „Nur
@@ -32,7 +33,8 @@ const _short = <String, String>{
   'openwebui': 'Open WebUI',
   'ollama': 'Ollama',
   'openai_compatible': 'OpenAI-kompatibel',
-  'anthropic': 'Claude',
+  'claude_code': 'Claude-Abo (Pro/Max)',
+  'anthropic': 'Claude (API)',
   'openai': 'ChatGPT',
   'gemini': 'Gemini',
   'openrouter': 'OpenRouter',
@@ -44,7 +46,8 @@ const _subtitle = <String, String>{
   'openwebui': 'Deine Open-WebUI-Instanz – Modell aus der Liste wählen',
   'ollama': 'Direkt an Ollama im eigenen Netz, ohne Schlüssel',
   'openai_compatible': 'LM Studio, vLLM, LiteLLM, LocalAI …',
-  'anthropic': 'Schlüssel in der Anthropic Console erstellen und einfügen',
+  'claude_code': 'Wie in der Claude-App – ohne API-Guthaben, zählt gegen das Abo-Limit',
+  'anthropic': 'API-Schlüssel aus der Anthropic Console – braucht Guthaben',
   'openai': 'Schlüssel auf der OpenAI-Plattform erstellen und einfügen',
   'gemini': 'Schlüssel in Google AI Studio erstellen und einfügen',
   'openrouter': 'Ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral …',
@@ -54,7 +57,7 @@ const _subtitle = <String, String>{
 
 const _groups = <(String, List<String>)>[
   ('Eigene KI im Netz', ['openwebui', 'ollama', 'openai_compatible']),
-  ('KI-Dienst im Internet', ['anthropic', 'openai', 'gemini', 'openrouter']),
+  ('KI-Dienst im Internet', ['claude_code', 'anthropic', 'openai', 'gemini', 'openrouter']),
   ('Workflow', ['n8n_local', 'n8n_external']),
 ];
 
@@ -62,6 +65,7 @@ IconData _icon(String id) => switch (id) {
       'openwebui' => Icons.forum_outlined,
       'ollama' => Icons.memory_rounded,
       'openai_compatible' => Icons.hub_outlined,
+      'claude_code' => Icons.workspace_premium_outlined,
       'anthropic' => Icons.auto_awesome_rounded,
       'openai' => Icons.chat_bubble_outline_rounded,
       'gemini' => Icons.diamond_outlined,
@@ -314,9 +318,21 @@ class _Guide {
 }
 
 const _guides = <String, _Guide>{
+  'claude_code': _Guide(
+    key: '1. Auf einem Rechner (PC/Mac) Claude Code installieren, falls noch nicht da – im Terminal:\n'
+        '  curl -fsSL https://claude.ai/install.sh | bash\n'
+        '  (Windows PowerShell: irm https://claude.ai/install.ps1 | iex)\n'
+        '2. Im Terminal „claude setup-token“ ausführen und im Browser mit dem Claude-Konto anmelden, '
+        'das das Abo (Pro oder Max) hat.\n'
+        '3. Das angezeigte Token (sk-ant-oat…) kopieren und hier einfügen. Es gilt ein Jahr.\n'
+        'RIMPERIO startet damit das offizielle Claude Code im Server – ohne Werkzeuge, nur Text. Jede '
+        'Anfrage zählt gegen die Limits deines Abos, wie eine Nachricht in der Claude-App. Nur für dein '
+        'eigenes Abo und deine eigene Nutzung – für andere (z. B. Kunden) einen API-Schlüssel nehmen.',
+    keyButton: 'Anleitung öffnen',
+  ),
   'anthropic': _Guide(
     key: '1. Anthropic Console öffnen und anmelden (eigenes Konto – ein Claude-Abo auf claude.ai '
-        'gilt hier nicht).\n'
+        'gilt hier nicht; dafür den Weg „Claude-Abo“ nehmen).\n'
         '2. Unter „Billing“ Guthaben aufladen – ohne Guthaben lehnt die API ab.\n'
         '3. „API Keys“ → „Create Key“, Name z. B. RIMPERIO, den Schlüssel (sk-ant-…) kopieren '
         'und hier einfügen.',
@@ -430,7 +446,8 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   bool get _isWebhook => _id.startsWith('n8n');
   bool get _hasModels => !_isWebhook;
   // Die Modellliste von OpenRouter ist öffentlich - laden geht auch ohne Schlüssel.
-  bool get _modelsNeedKey => _needsKey && _id != 'openrouter';
+  // Beim Claude-Abo kennt der Server die Kurznamen selbst (sonnet, opus, haiku).
+  bool get _modelsNeedKey => _needsKey && _id != 'openrouter' && _id != 'claude_code';
 
   /// Ab so vielen Modellen gibt es eine Suche (OpenRouter: mehrere hundert).
   static const _manyModels = 24;
@@ -546,7 +563,9 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
 
   String? _missing() {
     if (_needsUrl && _url.text.trim().isEmpty) return 'Bitte die Adresse eintragen.';
-    if (_needsKey && _key.text.trim().isEmpty && !_keySaved) return 'Bitte den Schlüssel einfügen.';
+    if (_needsKey && _key.text.trim().isEmpty && !_keySaved) {
+      return _id == 'claude_code' ? 'Bitte das Token aus „claude setup-token“ einfügen.' : 'Bitte den Schlüssel einfügen.';
+    }
     if (_hasModels && _model.text.trim().isEmpty && widget.provider['default_model'].toString().isEmpty) {
       return 'Bitte ein Modell wählen – „Modelle laden“ zeigt, was es gibt.';
     }
@@ -642,7 +661,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                     ),
                   ])),
             if (_hasKey)
-              _Step(++n, _needsKey ? 'Schlüssel' : 'Schlüssel (meist nicht nötig)',
+              _Step(++n, _id == 'claude_code' ? 'Token' : (_needsKey ? 'Schlüssel' : 'Schlüssel (meist nicht nötig)'),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (_guide.key != null) ...[Text(_guide.key!), const SizedBox(height: 8)],
                     if (keyHint.isNotEmpty) ...[Text(keyHint), const SizedBox(height: 8)],
@@ -669,7 +688,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                       autocorrect: false,
                       enableSuggestions: false,
                       decoration: InputDecoration(
-                        labelText: 'API-Schlüssel',
+                        labelText: _id == 'claude_code' ? 'Abo-Token' : 'API-Schlüssel',
                         helperText: _keySaved ? 'Leer lassen = gespeicherten Schlüssel behalten' : null,
                         border: const OutlineInputBorder(),
                         suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
