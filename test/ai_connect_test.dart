@@ -2,11 +2,13 @@
 // Datei:        test/ai_connect_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.19.00.00
+// Version:      2026.12.19.18.30.00
 //
 // Beschreibung: Mehr → KI verbinden gegen einen simulierten Server: Übersicht
 //               nach Art, Assistent für Ollama (Adresse, Modelle laden, wählen,
-//               verbinden, Test), für Claude (Schlüssel, Knopf zur Console) und
+//               verbinden, Test), für das Claude-Abo (Token aus „claude
+//               setup-token“, Modelle ohne Token laden), für Claude über die
+//               API (Schlüssel, Knopf zur Console) und
 //               für OpenRouter (Liste ohne Schlüssel, „Nur kostenlose“, Suche,
 //               Hinweis bei Modellen mit Guthaben).
 // ---------------------------------------------------------------------------
@@ -27,6 +29,12 @@ final sent = <String, List<Object?>>{};
 
 final providers = [
   {'id': 'off', 'label': 'Aus', 'hint': 'Keine Logdaten verlassen den Server.'},
+  {
+    'id': 'claude_code', 'label': 'Claude-Abo (Pro/Max) — ohne API-Guthaben', 'hint': 'Nutzt dein Claude-Abo.',
+    'needs_key': true, 'needs_url': false, 'default_model': 'sonnet',
+    'key_url': 'https://code.claude.com/docs/en/authentication#generate-a-long-lived-token',
+    'key_hint': 'claude setup-token ausführen und das Token einfügen.',
+  },
   {
     'id': 'anthropic', 'label': 'Claude (Anthropic) — direkt', 'hint': 'Direkt an die Anthropic-API.',
     'needs_key': true, 'needs_url': false, 'default_model': 'claude-opus-5-5',
@@ -54,6 +62,14 @@ Session _session() {
       'GET /api/ai/config' => {
           'config': {'provider': 'off', 'model': '', 'webhook_url': '', 'api_key_set': false},
           'providers': providers,
+        },
+      'POST /api/ai/models' when (jsonDecode(r.body) as Map)['provider'] == 'claude_code' => {
+          'models': [
+            {'id': 'sonnet', 'label': 'Claude Sonnet (neuestes)'},
+            {'id': 'opus', 'label': 'Claude Opus (neuestes)'},
+          ],
+          'error': '',
+          'base': '',
         },
       'POST /api/ai/models' when (jsonDecode(r.body) as Map)['provider'] == 'openrouter' => {
           'models': [
@@ -111,7 +127,8 @@ void main() {
     expect(find.text('Keine KI verbunden'), findsOneWidget);
     expect(find.text('EIGENE KI IM NETZ'), findsOneWidget);
     expect(find.text('Ollama'), findsOneWidget);
-    expect(find.text('Claude'), findsOneWidget);
+    expect(find.text('Claude (API)'), findsOneWidget);
+    expect(find.text('Claude-Abo (Pro/Max)'), findsOneWidget);
     expect(find.text('WEITERE'), findsOneWidget);
     expect(find.text('Aus'), findsNothing);
     expect(t.takeException(), isNull);
@@ -151,11 +168,43 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Claude-Abo: Token statt Schlüssel, Modelle ohne Token, verbinden', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Claude-Abo (Pro/Max)'));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('claude setup-token'), findsWidgets);
+    expect(find.text('Anleitung öffnen'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Adresse'), findsNothing);
+
+    // Die Liste kommt vom Server, auch ohne Token.
+    await t.tap(find.text('Modelle laden'));
+    await t.pumpAndSettle();
+    expect(sent['POST /api/ai/models']!.single, containsPair('provider', 'claude_code'));
+    expect(find.text('Claude Opus (neuestes)'), findsOneWidget);
+
+    await t.tap(find.text('Verbinden'));
+    await t.pumpAndSettle();
+    expect(find.text('Bitte das Token aus „claude setup-token“ einfügen.'), findsOneWidget);
+    expect(sent['PUT /api/ai/config'], isNull);
+
+    await t.enterText(find.widgetWithText(TextField, 'Abo-Token'), 'sk-ant-oat01-test');
+    await t.tap(find.text('Verbinden'));
+    await t.pumpAndSettle();
+    final put = sent['PUT /api/ai/config']!.single as Map;
+    expect(put['provider'], 'claude_code');
+    expect(put['api_key'], 'sk-ant-oat01-test');
+    expect(put['model'], 'sonnet');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Claude: ohne Schlüssel nicht speichern, Console-Knopf da', (t) async {
     _tall(t);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.text('Claude'));
+    await t.tap(find.text('Claude (API)'));
     await t.pumpAndSettle();
 
     expect(find.text('Anthropic Console öffnen'), findsOneWidget);
@@ -222,7 +271,9 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    for (final name in ['Ollama', 'Claude', 'OpenRouter']) {
+    for (final name in ['Ollama', 'Claude-Abo (Pro/Max)', 'Claude (API)', 'OpenRouter']) {
+      await t.ensureVisible(find.text(name));
+      await t.pumpAndSettle();
       await t.tap(find.text(name));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
