@@ -7,7 +7,7 @@
 // Beschreibung: Analyse-Chat — „Was ist los?“ fragen. Der Server prüft dazu
 //               selbst Logs, Alarme, Prüfungen, offline Geräte, NAS und
 //               Meldungen und fragt die eingestellte KI (/api/app/chat; ab
-//               Server 0.41.0 im Hintergrund über /api/app/chat/jobs, die App
+//               Server 0.42.0 im Hintergrund über /api/app/chat/jobs, die App
 //               holt die Antwort ab – kein HTTP 504 bei langsamer KI). Die
 //               Antwort beginnt mit „Das hier könnte es sein: …“, die belegten
 //               Logzeilen lassen sich antippen. Der Verlauf bleibt erhalten,
@@ -177,7 +177,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  /// Ab Server 0.41.0: Frage abgeben, Antwort abholen. Eine langsame KI
+  /// Ab Server 0.42.0: Frage abgeben, Antwort abholen. Eine langsame KI
   /// (kostenlose OpenRouter-Modelle stehen oft minutenlang an) hält so keine
   /// Verbindung offen, die ein Proxy vor dem Server mit HTTP 504 kappen würde.
   Future<Map<String, dynamic>> _askInBackground(Api api, Map<String, Object?> body) async {
