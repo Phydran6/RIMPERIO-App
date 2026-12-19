@@ -63,10 +63,12 @@ Daten der Meldung). Aus einer Benachrichtigung liegt das System gleich obenauf, 
 Meldung.
 
 **RDP mit der Microsoft „Windows App“ – ohne VPN** (Android, ab Server 0.10.0): Die App öffnet
-auf dem Handy `127.0.0.1:13389` und reicht jede Verbindung verschlüsselt durch den Agent-Tunnel
-an `127.0.0.1:3389` des Rechners weiter – kein VPN, kein offener Port am Rechner. „Remotedesktop
-(RDP)“ antippen → **RDP-App öffnen**; die Windows App verbindet sich mit `127.0.0.1:13389`, Benutzer
-und Kennwort fragt sie selbst (RIMPERIO sieht sie nie). Die Zertifikatswarnung „passt nicht zu
+auf dem Handy einen zufälligen Port auf `127.0.0.1` und reicht jede Verbindung verschlüsselt durch
+den Agent-Tunnel an `127.0.0.1:3389` des Rechners weiter – kein VPN, kein offener Port am Rechner.
+„Remotedesktop (RDP)“ antippen → **RDP-App öffnen**; die Windows App verbindet sich mit dieser
+Adresse, Benutzer und Kennwort fragt sie selbst (RIMPERIO sieht sie nie). Neue Verbindungen nimmt
+der Tunnel nur 60 Sekunden nach dem Öffnen der RDP-App an (höchstens drei), damit keine andere App
+auf dem Handy hindurch kann; laufende Verbindungen bleiben bestehen. Die Zertifikatswarnung „passt nicht zu
 127.0.0.1“ ist dabei erwartet. Solange der Tunnel offen ist, hält ein Vordergrunddienst die App
 wach (Benachrichtigung „RDP-Tunnel“); er endet mit „Tunnel beenden“, beim Abmelden oder nach
 15 min ohne Verbindung. Unter iOS (die App wird im Hintergrund angehalten) und mit älteren

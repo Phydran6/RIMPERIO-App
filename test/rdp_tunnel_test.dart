@@ -2,11 +2,13 @@
 // Datei:        test/rdp_tunnel_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.4.0
+// Version:      0.5.0
 //
 // Beschreibung: RDP-Tunnel (lib/core/rdp_tunnel.dart) mit echten Sockets:
 //               „RDP-App“ = TCP-Client auf 127.0.0.1, „Server“ = lokaler
 //               WebSocket, der wie /api/remote/sessions/{id}/tcp antwortet.
+//               Dazu: zufälliger Port, Zeitfenster und Höchstzahl für neue
+//               Verbindungen.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 import 'dart:convert';
@@ -43,7 +45,20 @@ class _FakeServer {
   Future<WebSocket> connect() => WebSocket.connect('ws://127.0.0.1:${http.port}/');
 }
 
-Future<List<int>> _read(Socket s, int n) async {
+/// Verbindet sich und wartet, bis der Tunnel die Verbindung schließt
+/// (true) oder sie nach [wait] noch offen ist (false).
+Future<bool> _refused(int port, {Duration wait = const Duration(milliseconds: 400)}) async {
+  final s = await Socket.connect(InternetAddress.loopbackIPv4, port);
+  final closed = Completer<bool>();
+  s.listen((_) {}, onDone: () => closed.isCompleted ? null : closed.complete(true), onError: (_) {
+    if (!closed.isCompleted) closed.complete(true);
+  });
+  final r = await closed.future.timeout(wait, onTimeout: () => false);
+  s.destroy();
+  return r;
+}
+
+Future<List<int>> _read(Stream<List<int>> s, int n) async {
   final out = <int>[];
   final done = Completer<List<int>>();
   late StreamSubscription<List<int>> sub;
@@ -166,5 +181,79 @@ void main() {
       await expectLater(Socket.connect(a, t.port, timeout: const Duration(seconds: 1)), throwsA(isA<SocketException>()));
     }
     await t.stop();
+  });
+
+  test('Port ist zufällig, nicht der alte feste 13389', () async {
+    final a = RdpTunnel(uid: 'u1', host: 'PC1', keepAlive: false, connector: () async => throw UnimplementedError());
+    await a.start();
+    expect(a.preferredPort, 0);
+    expect(a.port, isNot(13389));
+    expect(a.port, greaterThan(0));
+    await a.stop();
+  });
+
+  test('neue Verbindungen nur im Zeitfenster nach dem Öffnen', () async {
+    var calls = 0;
+    final srv = _FakeServer();
+    await srv.start();
+    final t = RdpTunnel(
+      uid: 'u1',
+      host: 'PC1',
+      keepAlive: false,
+      acceptWindow: const Duration(milliseconds: 300),
+      connector: () {
+        calls++;
+        return srv.connect();
+      },
+    );
+    await t.start();
+    expect(t.accepting, isTrue);
+    final first = await Socket.connect(InternetAddress.loopbackIPv4, t.port);
+    final firstIn = first.asBroadcastStream(); // wird zweimal gelesen
+    first.add(utf8.encode('a'));
+    expect(utf8.decode(await _read(firstIn, 3)), '<<a');
+
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(t.accepting, isFalse);
+    // nach Ablauf: abgewiesen, ohne Sitzung am Server …
+    expect(await _refused(t.port), isTrue);
+    expect(t.refused, 1);
+    expect(calls, 1);
+    // … die laufende Verbindung bleibt
+    first.add(utf8.encode('b'));
+    expect(utf8.decode(await _read(firstIn, 3)), '<<b');
+
+    // „RDP-App öffnen“ erlaubt wieder neue
+    t.allowConnections();
+    expect(t.accepting, isTrue);
+    final again = await Socket.connect(InternetAddress.loopbackIPv4, t.port);
+    again.add(utf8.encode('c'));
+    expect(utf8.decode(await _read(again, 3)), '<<c');
+    expect(calls, 2);
+
+    first.destroy();
+    again.destroy();
+    await t.stop();
+    await srv.http.close(force: true);
+  });
+
+  test('je Zeitfenster höchstens acceptsPerWindow Verbindungen', () async {
+    final srv = _FakeServer();
+    await srv.start();
+    final t = RdpTunnel(uid: 'u1', host: 'PC1', keepAlive: false, acceptsPerWindow: 2, connector: srv.connect);
+    await t.start();
+    final a = await Socket.connect(InternetAddress.loopbackIPv4, t.port);
+    final b = await Socket.connect(InternetAddress.loopbackIPv4, t.port);
+    a.add(utf8.encode('a'));
+    b.add(utf8.encode('b'));
+    expect(utf8.decode(await _read(a, 3)), '<<a');
+    expect(utf8.decode(await _read(b, 3)), '<<b');
+    expect(t.accepting, isFalse);
+    expect(await _refused(t.port), isTrue);
+    expect(srv.connections, 2);
+    a.destroy();
+    b.destroy();
+    await t.stop();
+    await srv.http.close(force: true);
   });
 }
