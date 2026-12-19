@@ -42,7 +42,7 @@ const _answer = {
   'duration_seconds': 4.2,
 };
 
-/// [jobs]: Server ab 0.42.0 – Frage im Hintergrund, Antwort nach zwei Abfragen.
+/// [jobs]: Server ab 0.43.0 – Frage im Hintergrund, Antwort nach zwei Abfragen.
 /// [jobError]: der Auftrag scheitert (z. B. Obergrenze erreicht).
 Session _session({bool allowed = true, bool fail = false, bool jobs = false, String? jobError}) {
   final client = MockClient((r) async {
