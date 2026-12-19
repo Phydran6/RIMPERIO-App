@@ -2,15 +2,15 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.18.30.00
+// Version:      2026.12.19.18.09.18
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
 //               freigeben. Darunter die Wege nach Art – eigene KI im Netz
 //               (Open WebUI, Ollama, OpenAI-kompatibel), KI-Dienst (Claude-Abo
 //               Pro/Max ohne API-Guthaben per Token aus „claude setup-token“,
-//               Claude über die Anthropic Console, ChatGPT, OpenRouter) und
-//               Workflow (n8n). Ein Tipp
+//               Claude über die Anthropic Console, ChatGPT, Gemini über Google AI
+//               Studio, OpenRouter) und Workflow (n8n). Ein Tipp
 //               öffnet den Assistenten für genau diesen Weg: Adresse, Schlüssel
 //               (mit Knopf zur Schlüssel-Seite im Browser), Modelle laden und
 //               wählen (lange Listen wie bei OpenRouter mit Suche und „Nur
@@ -36,6 +36,7 @@ const _short = <String, String>{
   'claude_code': 'Claude-Abo (Pro/Max)',
   'anthropic': 'Claude (API)',
   'openai': 'ChatGPT',
+  'gemini': 'Gemini',
   'openrouter': 'OpenRouter',
   'n8n_local': 'n8n auf diesem Server',
   'n8n_external': 'n8n extern',
@@ -48,6 +49,7 @@ const _subtitle = <String, String>{
   'claude_code': 'Wie in der Claude-App – ohne API-Guthaben, zählt gegen das Abo-Limit',
   'anthropic': 'API-Schlüssel aus der Anthropic Console – braucht Guthaben',
   'openai': 'Schlüssel auf der OpenAI-Plattform erstellen und einfügen',
+  'gemini': 'Schlüssel in Google AI Studio erstellen und einfügen',
   'openrouter': 'Ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral …',
   'n8n_local': 'Workflow im n8n-Container neben RIMPERIO',
   'n8n_external': 'Webhook eines n8n außerhalb dieses Servers',
@@ -55,7 +57,7 @@ const _subtitle = <String, String>{
 
 const _groups = <(String, List<String>)>[
   ('Eigene KI im Netz', ['openwebui', 'ollama', 'openai_compatible']),
-  ('KI-Dienst im Internet', ['claude_code', 'anthropic', 'openai', 'openrouter']),
+  ('KI-Dienst im Internet', ['claude_code', 'anthropic', 'openai', 'gemini', 'openrouter']),
   ('Workflow', ['n8n_local', 'n8n_external']),
 ];
 
@@ -66,6 +68,7 @@ IconData _icon(String id) => switch (id) {
       'claude_code' => Icons.workspace_premium_outlined,
       'anthropic' => Icons.auto_awesome_rounded,
       'openai' => Icons.chat_bubble_outline_rounded,
+      'gemini' => Icons.diamond_outlined,
       'openrouter' => Icons.alt_route_rounded,
       'n8n_local' || 'n8n_external' => Icons.account_tree_outlined,
       _ => Icons.psychology_outlined,
@@ -340,6 +343,16 @@ const _guides = <String, _Guide>{
         '2. Unter „Billing“ Guthaben aufladen.\n'
         '3. „API keys“ → „Create new secret key“, den Schlüssel (sk-…) kopieren und hier einfügen.',
     keyButton: 'OpenAI-Plattform öffnen',
+  ),
+  'gemini': _Guide(
+    key: '1. Google AI Studio öffnen und mit einem Google-Konto anmelden.\n'
+        '2. „API-Schlüssel erstellen“ (Get API key), ein Projekt wählen und den Schlüssel (meist AIza…) '
+        'kopieren und hier einfügen.\n'
+        'Die kostenlose Stufe geht ohne Abrechnung, mit Ratenlimit – dort darf Google die Eingaben, also '
+        'die Logzeilen, aber zur Verbesserung seiner Produkte nutzen. Für vertrauliche Logs im Projekt die '
+        'Abrechnung aktivieren; dann nicht mehr.',
+    keyButton: 'Google AI Studio öffnen',
+    models: 'Die Modellliste kam nicht – den Namen von Hand eintragen, z. B. gemini-helium.',
   ),
   'openrouter': _Guide(
     key: '1. openrouter.ai öffnen und anmelden.\n'
