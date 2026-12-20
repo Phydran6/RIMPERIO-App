@@ -12,7 +12,7 @@
 //               Antwort beginnt mit „Das hier könnte es sein: …“, die belegten
 //               Logzeilen lassen sich antippen. Der Verlauf bleibt erhalten,
 //               solange die App läuft (je Gerät bzw. allgemein).
-//               Claude-Abo (ab Server 0.48.0, „limit“ im Status): Limit
+//               Claude-Abo (ab Server 0.49.0, „limit“ im Status): Limit
 //               erreicht → Hinweis mit Zeitpunkt wie in der Claude-App, Fragen
 //               bis dahin gesperrt; kurz davor eine Warnung.
 // ---------------------------------------------------------------------------

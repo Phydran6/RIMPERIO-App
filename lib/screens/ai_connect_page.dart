@@ -16,7 +16,7 @@
 //               wählen (lange Listen wie bei OpenRouter mit Suche und „Nur
 //               kostenlose“, Hinweis wenn ein Modell Guthaben braucht),
 //               verbinden und gleich testen.
-//               Claude-Abo ab Server 0.48.0 (Fähigkeit "ai-claude-login") ohne
+//               Claude-Abo ab Server 0.49.0 (Fähigkeit "ai-claude-login") ohne
 //               Kommandozeile: „Mit Claude-Konto anmelden“ öffnet die Anmeldeseite,
 //               den Code von Claude einfügen, fertig (POST /api/ai/claude-login/
 //               start|finish). Übersicht zeigt Token gültig bis / noch N Tage und
@@ -469,7 +469,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   // Die Modellliste von OpenRouter ist öffentlich - laden geht auch ohne Schlüssel.
   // Beim Claude-Abo kennt der Server die Kurznamen selbst (sonnet, opus, haiku).
   bool get _modelsNeedKey => _needsKey && _id != 'openrouter' && _id != 'claude_code';
-  // Claude-Abo: anmelden per Assistent, wenn der Server es kann (ab 0.48.0).
+  // Claude-Abo: anmelden per Assistent, wenn der Server es kann (ab 0.49.0).
   bool get _useLogin => _id == 'claude_code' && context.session.hasCapability('ai-claude-login');
 
   /// Ab so vielen Modellen gibt es eine Suche (OpenRouter: mehrere hundert).
