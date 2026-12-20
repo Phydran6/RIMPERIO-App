@@ -2,7 +2,7 @@
 // Datei:        lib/screens/chat_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.19.30.00
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Analyse-Chat — „Was ist los?“ fragen. Der Server prüft dazu
 //               selbst Logs, Alarme, Prüfungen, offline Geräte, NAS und
@@ -12,6 +12,9 @@
 //               Antwort beginnt mit „Das hier könnte es sein: …“, die belegten
 //               Logzeilen lassen sich antippen. Der Verlauf bleibt erhalten,
 //               solange die App läuft (je Gerät bzw. allgemein).
+//               Claude-Abo (ab Server 0.49.0, „limit“ im Status): Limit
+//               erreicht → Hinweis mit Zeitpunkt wie in der Claude-App, Fragen
+//               bis dahin gesperrt; kurz davor eine Warnung.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -100,6 +103,17 @@ class _ChatPageState extends State<ChatPage> {
   int? _hours;
 
   String get _key => widget.host ?? '';
+
+  /// Stand des Claude-Abo-Limits (nur beim Weg „Claude-Abo“, sonst null).
+  Map<String, dynamic>? get _limit => (_status?['limit'] as Map?)?.cast<String, dynamic>();
+
+  /// Limit erreicht und noch nicht zurückgesetzt.
+  bool get _limited {
+    final l = _limit;
+    if (l == null || l['limited'] != true) return false;
+    final reset = DateTime.tryParse('${l['resets_at'] ?? ''}');
+    return reset == null || reset.isAfter(DateTime.now());
+  }
   List<ChatMessage> get _messages => ChatPage.conversations.putIfAbsent(_key, () => []);
 
   @override
@@ -134,7 +148,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _ask([String? preset]) async {
     final q = (preset ?? _input.text).trim();
-    if (q.isEmpty || _busy) return;
+    if (q.isEmpty || _busy || _limited) return;
     final history = ChatMessage.history(_messages);
     setState(() {
       _messages.add(ChatMessage.user(q));
@@ -170,6 +184,12 @@ class _ChatPageState extends State<ChatPage> {
       HapticFeedback.lightImpact();
     } catch (e) {
       _messages.add(ChatMessage.failure('$e'));
+      // Limit erreicht (HTTP 429 oder im Auftrag): Hinweis oben mit Zeitpunkt.
+      if (e is _LimitError) {
+        if (mounted) setState(() => _status = {...?_status, 'limit': e.limit});
+      } else if (e is ApiException && e.status == 429) {
+        unawaited(_refreshLimit());
+      }
     } finally {
       _stepTimer?.cancel();
       if (mounted) setState(() => _busy = false);
@@ -204,9 +224,19 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     if (job['status'] != 'done') {
+      final limit = job['limit'];
+      if (limit is Map) throw _LimitError('${job['error']}', limit.cast<String, dynamic>());
       throw ApiException('${job['error'] ?? 'Die KI hat nicht geantwortet.'}');
     }
     return (job['result'] as Map).cast<String, dynamic>();
+  }
+
+  /// Nur den Limit-Stand neu holen, ohne den Chat neu aufzubauen.
+  Future<void> _refreshLimit() async {
+    try {
+      final d = await context.session.api!.getJson('/api/app/chat/status');
+      if (mounted) setState(() => _status = d);
+    } catch (_) {}
   }
 
   /// Fehler und die Frage davor entfernen, dann dieselbe Frage neu stellen.
@@ -291,8 +321,39 @@ class _ChatPageState extends State<ChatPage> {
                 },
               ),
       ),
+      if (_limit != null) _limitBanner(),
       _composer(),
     ]);
+  }
+
+  /// Wie in der Claude-App: Limit erreicht → bis wann; kurz davor → Warnung.
+  Widget _limitBanner() {
+    final cs = context.cs;
+    final l = _limit!;
+    final util = (l['utilization'] as num?)?.round();
+    final when = '${l['resets_text'] ?? ''}';
+    String? text;
+    if (_limited) {
+      text = '${l['message'] ?? ''}'.isNotEmpty ? '${l['message']}' : 'Dein Claude-Nutzungslimit ist erreicht.';
+    } else if (l['warning'] == true) {
+      text = 'Dein Claude-Nutzungslimit ist bald erreicht${util != null ? ' ($util %)' : ''}'
+          '${when.isNotEmpty ? ' – zurück $when' : ''}.';
+    }
+    if (text == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      color: _limited ? cs.errorContainer : cs.tertiaryContainer,
+      child: Row(children: [
+        Icon(_limited ? Icons.hourglass_bottom_rounded : Icons.info_outline_rounded,
+            size: 20, color: _limited ? cs.onErrorContainer : cs.onTertiaryContainer),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text,
+              style: TextStyle(color: _limited ? cs.onErrorContainer : cs.onTertiaryContainer)),
+        ),
+      ]),
+    );
   }
 
   Widget _intro(Map<String, dynamic> st) {
@@ -326,7 +387,10 @@ class _ChatPageState extends State<ChatPage> {
         runSpacing: 8,
         children: [
           for (final s in suggestions)
-            ActionChip(avatar: const Icon(Icons.bolt_rounded, size: 18), label: Text(s), onPressed: () => _ask(s)),
+            ActionChip(
+                avatar: const Icon(Icons.bolt_rounded, size: 18),
+                label: Text(s),
+                onPressed: _limited ? null : () => _ask(s)),
         ],
       ),
       const SizedBox(height: 32),
@@ -498,7 +562,7 @@ class _ChatPageState extends State<ChatPage> {
           Expanded(
             child: TextField(
               controller: _input,
-              enabled: !_busy,
+              enabled: !_busy && !_limited,
               minLines: 1,
               maxLines: 5,
               maxLength: 2000,
@@ -506,7 +570,9 @@ class _ChatPageState extends State<ChatPage> {
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _ask(),
               decoration: InputDecoration(
-                hintText: widget.host != null ? 'Frage zu ${widget.host} …' : 'Was ist los?',
+                hintText: _limited
+                    ? 'Limit erreicht'
+                    : (widget.host != null ? 'Frage zu ${widget.host} …' : 'Was ist los?'),
                 counterText: '',
                 filled: true,
                 fillColor: cs.surfaceContainerHigh,
@@ -518,11 +584,17 @@ class _ChatPageState extends State<ChatPage> {
           const SizedBox(width: 6),
           IconButton.filled(
             tooltip: 'Fragen',
-            onPressed: _busy ? null : _ask,
+            onPressed: _busy || _limited ? null : _ask,
             icon: const Icon(Icons.send_rounded),
           ),
         ]),
       ),
     );
   }
+}
+
+/// Claude-Abo: Nutzungslimit erreicht – mit dem Stand vom Server.
+class _LimitError extends ApiException {
+  final Map<String, dynamic> limit;
+  const _LimitError(super.message, this.limit) : super(status: 429);
 }

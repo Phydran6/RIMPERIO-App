@@ -2,7 +2,7 @@
 // Datei:        test/chat_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.19.30.00
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Analyse-Chat gegen einen simulierten Server: Vorschläge,
 //               Frage mit Verlauf, Antwort mit „Geprüft“-Zeile und Belegen,
@@ -44,7 +44,13 @@ const _answer = {
 
 /// [jobs]: Server ab 0.43.0 – Frage im Hintergrund, Antwort nach zwei Abfragen.
 /// [jobError]: der Auftrag scheitert (z. B. Obergrenze erreicht).
-Session _session({bool allowed = true, bool fail = false, bool jobs = false, String? jobError}) {
+Session _session(
+    {bool allowed = true,
+    bool fail = false,
+    bool jobs = false,
+    String? jobError,
+    Map<String, dynamic>? limit,
+    Map<String, dynamic>? jobLimit}) {
   final client = MockClient((r) async {
     Object body;
     var status = 200;
@@ -57,6 +63,7 @@ Session _session({bool allowed = true, bool fail = false, bool jobs = false, Str
         'provider_label': 'Ollama — direkt',
         'local': true,
         'suggestions': ['Was ist los?', 'Welche Geräte machen Ärger?'],
+        if (limit != null) 'limit': limit,
       };
     } else if (jobs && r.url.path == '/api/app/chat/jobs' && r.method == 'POST') {
       bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
@@ -67,7 +74,7 @@ Session _session({bool allowed = true, bool fail = false, bool jobs = false, Str
       body = polls < 2
           ? {'job': 'abc', 'status': 'running', 'elapsed_seconds': 30}
           : jobError != null
-              ? {'job': 'abc', 'status': 'error', 'error': jobError}
+              ? {'job': 'abc', 'status': 'error', 'error': jobError, if (jobLimit != null) 'limit': jobLimit}
               : {'job': 'abc', 'status': 'done', 'result': _answer};
     } else if (!jobs && r.url.path == '/api/app/chat') {
       bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
@@ -179,5 +186,52 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Analyse-Chat nicht verfügbar'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('Claude-Abo: Limit erreicht – Hinweis mit Zeitpunkt, Fragen gesperrt', (t) async {
+    final reset = DateTime.now().add(const Duration(hours: 2)).toUtc().toIso8601String();
+    await t.pumpWidget(_wrap(
+        _session(jobs: true, limit: {
+          'limited': true,
+          'warning': false,
+          'utilization': 100.0,
+          'resets_at': reset,
+          'resets_text': 'um 15:45 Uhr',
+          'message': 'Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 15:45 Uhr.',
+        }),
+        const ChatPage()));
+    await t.pumpAndSettle();
+    expect(find.text('Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 15:45 Uhr.'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    await t.tap(find.widgetWithText(ActionChip, 'Was ist los?'));
+    await t.pumpAndSettle();
+    expect(bodies, isEmpty);
+  });
+
+  testWidgets('Claude-Abo: Warnung kurz vor dem Limit, Fragen geht', (t) async {
+    await t.pumpWidget(_wrap(
+        _session(jobs: true, limit: {'limited': false, 'warning': true, 'utilization': 85.0, 'resets_text': 'um 18:00 Uhr'}),
+        const ChatPage()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('bald erreicht (85 %)'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).enabled, isTrue);
+  });
+
+  testWidgets('Claude-Abo: Auftrag scheitert am Limit – Hinweis oben', (t) async {
+    final reset = DateTime.now().add(const Duration(hours: 1)).toUtc().toIso8601String();
+    await t.pumpWidget(_wrap(
+        _session(jobs: true, jobError: 'Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 16:00 Uhr.', jobLimit: {
+          'limited': true,
+          'resets_at': reset,
+          'resets_text': 'um 16:00 Uhr',
+          'message': 'Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 16:00 Uhr.',
+        }),
+        const ChatPage()));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(ActionChip, 'Was ist los?'));
+    await t.pumpAndSettle();
+    // Im Verlauf und im Hinweis oben.
+    expect(find.text('Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 16:00 Uhr.'), findsNWidgets(2));
+    expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
   });
 }
