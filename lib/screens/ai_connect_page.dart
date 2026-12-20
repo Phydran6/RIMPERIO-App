@@ -2,7 +2,7 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.18.09.18
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
@@ -16,10 +16,17 @@
 //               wählen (lange Listen wie bei OpenRouter mit Suche und „Nur
 //               kostenlose“, Hinweis wenn ein Modell Guthaben braucht),
 //               verbinden und gleich testen.
+//               Claude-Abo ab Server 0.48.0 (Fähigkeit "ai-claude-login") ohne
+//               Kommandozeile: „Mit Claude-Konto anmelden“ öffnet die Anmeldeseite,
+//               den Code von Claude einfügen, fertig (POST /api/ai/claude-login/
+//               start|finish). Übersicht zeigt Token gültig bis / noch N Tage und
+//               die Auslastung des Abos, bei erreichtem Limit bis wann.
 //               Server: GET/PUT /api/ai/config, POST /api/ai/models, POST /api/ai/test.
 //               Was die Wege können, liefert der Server (Katalog) – neue Wege
 //               erscheinen ohne App-Update unter „Weitere“.
 // ---------------------------------------------------------------------------
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -81,7 +88,12 @@ String _name(Map<String, dynamic> p) => _short[p['id']] ?? '${p['label'] ?? p['i
 
 Future<void> _openUrl(BuildContext context, String url) async {
   final uri = Uri.tryParse(url.trim());
-  final ok = uri != null && uri.hasScheme && await launchUrl(uri, mode: LaunchMode.externalApplication);
+  var ok = false;
+  try {
+    ok = uri != null && uri.hasScheme && await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    ok = false;
+  }
   if (!ok && context.mounted) showInfo(context, 'Konnte $url nicht öffnen.');
 }
 
@@ -275,6 +287,10 @@ class _StatusCard extends StatelessWidget {
               ]),
             ),
           ]),
+          if (on && config['claude'] is Map) ...[
+            const SizedBox(height: 12),
+            ClaudeAboStatus(info: (config['claude'] as Map).cast<String, dynamic>(), onRenew: onEdit),
+          ],
           const SizedBox(height: 8),
           Text(
             on
@@ -432,6 +448,11 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
 
   bool _showKey = false;
   bool _loadingModels = false;
+  // Claude-Abo per Assistent
+  final _code = TextEditingController();
+  String? _loginId;
+  String? _loginUrl;
+  bool _loginBusy = false;
   bool _allModels = false;
   bool? _freeOnly; // null: an, solange ein kostenloses Modell gewählt ist
   bool _saving = false;
@@ -448,6 +469,8 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
   // Die Modellliste von OpenRouter ist öffentlich - laden geht auch ohne Schlüssel.
   // Beim Claude-Abo kennt der Server die Kurznamen selbst (sonnet, opus, haiku).
   bool get _modelsNeedKey => _needsKey && _id != 'openrouter' && _id != 'claude_code';
+  // Claude-Abo: anmelden per Assistent, wenn der Server es kann (ab 0.48.0).
+  bool get _useLogin => _id == 'claude_code' && context.session.hasCapability('ai-claude-login');
 
   /// Ab so vielen Modellen gibt es eine Suche (OpenRouter: mehrere hundert).
   static const _manyModels = 24;
@@ -501,8 +524,205 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
     _filter.dispose();
     _model.dispose();
     _header.dispose();
+    _code.dispose();
+    if (_loginId != null) {
+      // Angefangene Anmeldung nicht auf dem Server stehen lassen.
+      _loginApi?.postJson('/api/ai/claude-login/cancel', {'login_id': _loginId}).ignore();
+    }
     super.dispose();
   }
+
+  Api? _loginApi;
+
+  /// Schritt 1: Claude Code auf dem Server startet die Anmeldung, die App öffnet die Seite.
+  Future<void> _startLogin() async {
+    setState(() => _loginBusy = true);
+    _loginApi = context.session.api;
+    try {
+      final r = await _loginApi!
+          .postJson('/api/ai/claude-login/start', const {}, timeout: const Duration(seconds: 90));
+      if (!mounted) return;
+      setState(() {
+        _loginId = '${r['login_id']}';
+        _loginUrl = '${r['url']}';
+        _loginBusy = false;
+        _code.clear();
+      });
+      // Nicht abwarten: der Browser kommt nach vorn, die App wartet auf den Code.
+      unawaited(_openUrl(context, _loginUrl!));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loginBusy = false);
+        showError(context, e);
+      }
+    }
+  }
+
+  Future<void> _pasteCode() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = d?.text?.trim() ?? '';
+    if (t.isEmpty) {
+      if (mounted) showInfo(context, 'Die Zwischenablage ist leer.');
+      return;
+    }
+    setState(() => _code.text = t);
+  }
+
+  /// Schritt 2: Code an den Server, der speichert das Token und testet.
+  Future<void> _finishLogin() async {
+    final code = _code.text.trim();
+    if (code.isEmpty) {
+      showInfo(context, 'Bitte den Code von der Claude-Seite einfügen.');
+      return;
+    }
+    setState(() => _loginBusy = true);
+    Map<String, dynamic>? r;
+    try {
+      r = await context.session.api!.postJson('/api/ai/claude-login/finish', {
+        'login_id': _loginId,
+        'code': code,
+        if (_model.text.trim().isNotEmpty) 'model': _model.text.trim(),
+      }, timeout: const Duration(seconds: 200));
+    } catch (e) {
+      if (mounted) {
+        // Ein falscher Code beendet die Anmeldung - neu starten.
+        setState(() {
+          _loginBusy = false;
+          _loginId = null;
+          _loginUrl = null;
+        });
+        showError(context, e);
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _loginBusy = false;
+      _loginId = null;
+    });
+    final test = (r['test'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final ok = test['ok'] == true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+            size: 36, color: ok ? const Color(0xFF30A46C) : const Color(0xFFE5484D)),
+        title: Text(ok ? 'Angemeldet' : 'Token gespeichert, Test fehlgeschlagen'),
+        content: SingleChildScrollView(
+            child: SelectableText(ok
+                ? 'RIMPERIO nutzt jetzt dein Claude-Abo. Das Token gilt ein Jahr – RIMPERIO erinnert '
+                    'rechtzeitig vor dem Ablauf.'
+                : '${test['message'] ?? 'Keine Antwort.'}')),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+    if (mounted) Navigator.of(context).pop(true);
+  }
+
+  Widget _loginStep(ColorScheme cs) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Ohne Kommandozeile: RIMPERIO öffnet die Anmeldeseite von Claude. Mit dem Konto anmelden, '
+          'das dein Pro- oder Max-Abo hat, „Autorisieren“ tippen und den Code, den Claude danach zeigt, '
+          'hier einfügen.'),
+      const SizedBox(height: 12),
+      if (_loginId == null)
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _loginBusy ? null : _startLogin,
+            icon: _loginBusy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.login_rounded),
+            label: Text(_keySaved ? 'Neu anmelden (Token erneuern)' : 'Mit Claude-Konto anmelden'),
+          ),
+        )
+      else ...[
+        OutlinedButton.icon(
+          style: _compact,
+          onPressed: () => _openUrl(context, _loginUrl!),
+          icon: const Icon(Icons.open_in_new_rounded),
+          label: const Text('Anmeldeseite erneut öffnen'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _code,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: 'Code von Claude',
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              tooltip: 'Einfügen',
+              icon: const Icon(Icons.content_paste_rounded),
+              onPressed: _pasteCode,
+            ),
+          ),
+          onSubmitted: (_) => _finishLogin(),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _loginBusy ? null : _finishLogin,
+            icon: _loginBusy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.check_rounded),
+            label: Text(_loginBusy ? 'Prüfe …' : 'Fertig'),
+          ),
+        ),
+      ],
+      const SizedBox(height: 8),
+      Text(
+        'Angemeldet wird direkt bei Anthropic – RIMPERIO sieht kein Passwort. Nur für dein eigenes Abo und '
+        'deine eigene Nutzung; für Kunden einen API-Schlüssel nehmen.',
+        style: TextStyle(color: cs.outline, fontSize: 12),
+      ),
+      Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Token lieber von Hand einfügen'),
+          children: [
+            if (_guide.key != null) ...[Text(_guide.key!), const SizedBox(height: 8)],
+            _keyField(),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _saving ? null : _connect,
+                icon: const Icon(Icons.link_rounded),
+                label: const Text('Mit Token verbinden'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget _keyField() => TextField(
+        controller: _key,
+        obscureText: !_showKey,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(
+          labelText: _id == 'claude_code' ? 'Abo-Token' : 'API-Schlüssel',
+          helperText: _keySaved ? 'Leer lassen = gespeicherten Schlüssel behalten' : null,
+          border: const OutlineInputBorder(),
+          suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+              tooltip: 'Einfügen',
+              icon: const Icon(Icons.content_paste_rounded),
+              onPressed: _paste,
+            ),
+            IconButton(
+              tooltip: _showKey ? 'Verbergen' : 'Anzeigen',
+              icon: Icon(_showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+              onPressed: () => setState(() => _showKey = !_showKey),
+            ),
+          ]),
+        ),
+      );
 
   Future<void> _paste() async {
     final d = await Clipboard.getData(Clipboard.kTextPlain);
@@ -660,7 +880,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                       onChanged: (v) => setState(() => _verifyTls = v),
                     ),
                   ])),
-            if (_hasKey)
+            if (_hasKey && !_useLogin)
               _Step(++n, _id == 'claude_code' ? 'Token' : (_needsKey ? 'Schlüssel' : 'Schlüssel (meist nicht nötig)'),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (_guide.key != null) ...[Text(_guide.key!), const SizedBox(height: 8)],
@@ -682,29 +902,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                         label: Text(_guide.keyButton!),
                       ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: _key,
-                      obscureText: !_showKey,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      decoration: InputDecoration(
-                        labelText: _id == 'claude_code' ? 'Abo-Token' : 'API-Schlüssel',
-                        helperText: _keySaved ? 'Leer lassen = gespeicherten Schlüssel behalten' : null,
-                        border: const OutlineInputBorder(),
-                        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
-                          IconButton(
-                            tooltip: 'Einfügen',
-                            icon: const Icon(Icons.content_paste_rounded),
-                            onPressed: _paste,
-                          ),
-                          IconButton(
-                            tooltip: _showKey ? 'Verbergen' : 'Anzeigen',
-                            icon: Icon(_showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                            onPressed: () => setState(() => _showKey = !_showKey),
-                          ),
-                        ]),
-                      ),
-                    ),
+                    _keyField(),
                   ])),
             if (_isWebhook)
               _Step(++n, 'Absicherung (optional)',
@@ -811,7 +1009,9 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                       ]),
                     ],
                   ])),
-            _Step(++n, 'Verbinden und testen',
+            if (_useLogin) _Step(++n, _keySaved ? 'Neu anmelden' : 'Bei Claude anmelden', child: _loginStep(cs)),
+            if (!_useLogin || _keySaved)
+            _Step(++n, _useLogin ? 'Nur Modell speichern und testen' : 'Verbinden und testen',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(
                     'Speichert die Angaben auf dem Server und schickt eine erfundene Beispielzeile an die KI – '
@@ -866,5 +1066,92 @@ class _Step extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+// =============================================================================
+// Claude-Abo: Token gültig bis, Auslastung, Limit
+// =============================================================================
+class ClaudeAboStatus extends StatelessWidget {
+  final Map<String, dynamic> info;
+  final VoidCallback? onRenew;
+  const ClaudeAboStatus({super.key, required this.info, this.onRenew});
+
+  static String _date(String? iso) {
+    final d = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (d == null) return '';
+    return '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.cs;
+    final state = '${info['token_state'] ?? 'unknown'}';
+    final days = (info['token_days_left'] as num?)?.toInt();
+    final usage = (info['usage'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final util = (usage['utilization'] as num?)?.toDouble();
+    final limited = usage['limited'] == true;
+    final warning = usage['warning'] == true;
+    final bad = state == 'expired' || state == 'invalid';
+    final color = bad
+        ? cs.error
+        : state == 'soon'
+            ? cs.tertiary
+            : const Color(0xFF30A46C);
+    final label = switch (state) {
+      'ok' => 'Token gültig',
+      'soon' => 'Token läuft bald ab',
+      'expired' => 'Token abgelaufen',
+      'invalid' => 'Token ungültig – neu anmelden',
+      _ => 'Token',
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (info['token_expires_at'] != null || bad)
+        Row(children: [
+          Icon(bad ? Icons.error_outline_rounded : Icons.verified_outlined, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: label, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+              if (info['token_expires_at'] != null)
+                TextSpan(
+                    text: ' · bis ${_date('${info['token_expires_at']}')}'
+                        '${days != null && days >= 0 ? ' (noch $days Tage)' : ''}'
+                        '${info['token_estimated'] == true ? ', geschätzt' : ''}'),
+            ])),
+          ),
+        ]),
+      if (limited || warning || util != null) ...[
+        const SizedBox(height: 10),
+        Text(
+          limited
+              ? '${usage['message'] ?? 'Nutzungslimit erreicht.'}'
+              : 'Abo-Auslastung: ${util?.round() ?? 0} %'
+                  '${'${usage['resets_text'] ?? ''}'.isNotEmpty ? ' · zurück ${usage['resets_text']}' : ''}',
+          style: TextStyle(color: limited ? cs.error : (warning ? cs.tertiary : cs.onSurfaceVariant)),
+        ),
+        if (util != null) ...[
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: (util / 100).clamp(0.0, 1.0),
+              minHeight: 6,
+              color: limited ? cs.error : (warning ? cs.tertiary : const Color(0xFF30A46C)),
+              backgroundColor: cs.surfaceContainerHighest,
+            ),
+          ),
+        ],
+      ],
+      if ((bad || state == 'soon') && onRenew != null) ...[
+        const SizedBox(height: 10),
+        FilledButton.tonalIcon(
+          style: _compact,
+          onPressed: onRenew,
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('Token erneuern'),
+        ),
+      ],
+    ]);
   }
 }

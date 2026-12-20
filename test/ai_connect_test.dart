@@ -2,7 +2,7 @@
 // Datei:        test/ai_connect_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.18.09.18
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Mehr → KI verbinden gegen einen simulierten Server: Übersicht
 //               nach Art, Assistent für Ollama (Adresse, Modelle laden, wählen,
@@ -12,6 +12,9 @@
 //               für OpenRouter (Liste ohne Schlüssel, „Nur kostenlose“, Suche,
 //               Hinweis bei Modellen mit Guthaben) und für Gemini (Gruppe
 //               KI-Dienst, Knopf zu Google AI Studio, Hinweis kostenlose Stufe).
+//               Claude-Abo mit Server-Fähigkeit "ai-claude-login": Anmelden per
+//               Assistent (Start, Code, Fertig mit Modell), Übersicht mit Token
+//               gültig bis und Abo-Auslastung bzw. Limit.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -60,15 +63,26 @@ final providers = [
   {'id': 'kuenftig', 'label': 'Neuer Weg', 'hint': 'Kennt die App noch nicht'},
 ];
 
-Session _session() {
+Session _session({bool claudeLogin = false, Map<String, dynamic>? config}) {
   final client = MockClient((r) async {
     final key = '${r.method} ${r.url.path}';
     sent.putIfAbsent(key, () => []).add(r.body.isEmpty ? null : jsonDecode(r.body));
     final Object body = switch (key) {
       'GET /api/ai/config' => {
-          'config': {'provider': 'off', 'model': '', 'webhook_url': '', 'api_key_set': false},
+          'config': config ?? {'provider': 'off', 'model': '', 'webhook_url': '', 'api_key_set': false},
           'providers': providers,
         },
+      'POST /api/ai/claude-login/start' => {
+          'login_id': 'login-1',
+          'url': 'https://claude.ai/oauth/authorize?code=true',
+          'expires_in': 900,
+        },
+      'POST /api/ai/claude-login/finish' => {
+          'config': {'provider': 'claude_code'},
+          'providers': providers,
+          'test': {'ok': true, 'message': 'Die Verbindung steht – über dein Claude-Abo.'},
+        },
+      'POST /api/ai/claude-login/cancel' => {'ok': true},
       'POST /api/ai/models' when (jsonDecode(r.body) as Map)['provider'] == 'claude_code' => {
           'models': [
             {'id': 'sonnet', 'label': 'Claude Sonnet (neuestes)'},
@@ -105,7 +119,10 @@ Session _session() {
   s.server = ServerAddress.parse('https://rmm.test');
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
-    'server': {'capabilities': ['ai-connect'], 'version': 'test'},
+    'server': {
+      'capabilities': ['ai-connect', if (claudeLogin) 'ai-claude-login'],
+      'version': 'test'
+    },
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
   };
   return s;
@@ -203,6 +220,78 @@ void main() {
     expect(put['provider'], 'claude_code');
     expect(put['api_key'], 'sk-ant-oat01-test');
     expect(put['model'], 'sonnet');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Claude-Abo per Assistent: anmelden, Code einfügen, fertig', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session(claudeLogin: true)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Claude-Abo (Pro/Max)'));
+    await t.pumpAndSettle();
+
+    // Kein Token-Feld vorne, sondern der Anmelde-Knopf; das Feld steckt unter „von Hand“.
+    expect(find.text('Bei Claude anmelden'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Abo-Token'), findsNothing);
+    expect(find.text('Token lieber von Hand einfügen'), findsOneWidget);
+    expect(find.text('Verbinden und testen'), findsNothing);
+
+    await t.tap(find.text('Modelle laden'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Claude Opus (neuestes)'));
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Mit Claude-Konto anmelden'));
+    await t.pumpAndSettle();
+    expect(sent['POST /api/ai/claude-login/start'], hasLength(1));
+    expect(find.text('Anmeldeseite erneut öffnen'), findsOneWidget);
+
+    await t.enterText(find.widgetWithText(TextField, 'Code von Claude'), ' abc#state ');
+    await t.tap(find.text('Fertig'));
+    await t.pumpAndSettle();
+    final fin = sent['POST /api/ai/claude-login/finish']!.single as Map;
+    expect(fin['login_id'], 'login-1');
+    expect(fin['code'], 'abc#state');
+    expect(fin['model'], 'opus');
+    expect(find.text('Angemeldet'), findsOneWidget);
+    expect(sent['PUT /api/ai/config'], isNull);
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Claude-Abo: Übersicht zeigt Token-Ablauf und Limit', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session(claudeLogin: true, config: {
+      'provider': 'claude_code',
+      'model': 'sonnet',
+      'api_key_set': true,
+      'claude': {
+        'token_state': 'soon',
+        'token_expires_at': '2027-01-10T12:00:00Z',
+        'token_days_left': 21,
+        'token_estimated': false,
+        'usage': {
+          'limited': true,
+          'warning': false,
+          'utilization': 100.0,
+          'resets_text': 'um 15:45 Uhr',
+          'message': 'Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 15:45 Uhr.',
+        },
+      },
+    })));
+    await t.pumpAndSettle();
+    expect(find.text('Verbunden: Claude-Abo (Pro/Max)'), findsOneWidget);
+    expect(find.textContaining('Token läuft bald ab'), findsOneWidget);
+    expect(find.textContaining('noch 21 Tage'), findsOneWidget);
+    expect(find.text('Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 15:45 Uhr.'), findsOneWidget);
+    expect(find.text('Token erneuern'), findsOneWidget);
+
+    // Neu anmelden: der Assistent weiß, dass schon ein Token da ist.
+    await t.tap(find.text('Token erneuern'));
+    await t.pumpAndSettle();
+    expect(find.text('Neu anmelden (Token erneuern)'), findsOneWidget);
+    expect(find.text('Nur Modell speichern und testen'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
