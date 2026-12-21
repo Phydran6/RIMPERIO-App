@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_tools.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.21.30.00
+// Version:      2026.12.20.15.49.09
 //
 // Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
 //               Fähigkeit „fritzbox-full“):
@@ -15,8 +15,8 @@
 //                 Backup-Aufträge und Läufe; verlangt die Box eine
 //                 Bestätigung (Fehler 866), führt ein Knopf zum Zugang (TOTP);
 //                 Administratoren legen Aufträge direkt an – „Weiteres Ziel
-//                 hinzufügen“ sichert die Box auf beliebig viele Orte (je Ort
-//                 ein Auftrag)
+//                 hinzufügen“ sichert die Box auf beliebig viele Orte (ab
+//                 Server 0.48.0 im vorhandenen Auftrag, sonst je Ort einer)
 //               * Alle Funktionen: jede TR-064-Aktion der Box mit Formular
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -754,7 +754,7 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                             ? const Color(0xFF30A46C)
                             : (j['last_status'] == 'error' ? const Color(0xFFE5484D) : cs.outline)),
                     title: Text(_str(j['name'])),
-                    subtitle: Text('${(j['target'] as Map?)?['name'] ?? 'kein Ort'} · zuletzt ${relativeTime(j['last_ok_at'] as String?)}'),
+                    subtitle: Text('${BackupJobEditPage.targetNames(j, none: 'kein Ort')} · zuletzt ${relativeTime(j['last_ok_at'] as String?)}'),
                     trailing: admin
                         ? (j['running'] == true
                             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
@@ -777,7 +777,10 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
                 if (jobs.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('Dieselbe Box zusätzlich auf weitere Orte sichern – je Ort ein Auftrag.',
+                    child: Text(
+                        context.session.hasCapability('backup-multi-target')
+                            ? 'Dieselbe Box zusätzlich auf weitere Orte sichern – im vorhandenen Auftrag ankreuzen.'
+                            : 'Dieselbe Box zusätzlich auf weitere Orte sichern – je Ort ein Auftrag.',
                         style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                   ),
               ],
