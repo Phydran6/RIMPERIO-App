@@ -2,12 +2,13 @@
 // Datei:        test/chat_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.12.00.00
+// Version:      2026.12.21.10.00.00
 //
 // Beschreibung: Analyse-Chat gegen einen simulierten Server: Vorschläge,
 //               Frage mit Verlauf, Antwort mit „Geprüft“-Zeile und Belegen,
 //               Fehler mit „Nochmal“, gesperrt ohne KI, Frage im Hintergrund
-//               (ai-chat-jobs) samt Fehler des Auftrags.
+//               (ai-chat-jobs) samt Fehler des Auftrags; mehrere KIs
+//               (ai-connections): Auswahl je Frage, Ausweichen bei Claude-Limit.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -50,7 +51,8 @@ Session _session(
     bool jobs = false,
     String? jobError,
     Map<String, dynamic>? limit,
-    Map<String, dynamic>? jobLimit}) {
+    Map<String, dynamic>? jobLimit,
+    bool multi = false}) {
   final client = MockClient((r) async {
     Object body;
     var status = 200;
@@ -64,6 +66,16 @@ Session _session(
         'local': true,
         'suggestions': ['Was ist los?', 'Welche Geräte machen Ärger?'],
         if (limit != null) 'limit': limit,
+        if (multi) ...{
+          'connections': [
+            {'id': 'main', 'name': 'Claude-Abo', 'provider': 'claude_code', 'local': false},
+            {'id': 'kollama', 'name': 'Ollama', 'provider': 'ollama', 'local': true},
+          ],
+          'chain': [
+            {'id': 'main', 'name': 'Claude-Abo', 'provider': 'claude_code'},
+            {'id': 'kollama', 'name': 'Ollama', 'provider': 'ollama'},
+          ],
+        },
       };
     } else if (jobs && r.url.path == '/api/app/chat/jobs' && r.method == 'POST') {
       bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
@@ -82,7 +94,9 @@ Session _session(
         status = 502;
         body = {'detail': 'Ollama: keine Verbindung'};
       } else {
-        body = _answer;
+        body = multi
+            ? {..._answer, 'connection_name': 'Ollama', 'fallback_note': '„Claude-Abo“ Limit erreicht – geantwortet hat „Ollama“.'}
+            : _answer;
       }
     } else {
       body = {'detail': 'unbekannt'};
@@ -95,7 +109,7 @@ Session _session(
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
     'server': {
-      'capabilities': ['ai-chat', if (jobs) 'ai-chat-jobs'],
+      'capabilities': ['ai-chat', if (jobs) 'ai-chat-jobs', if (multi) 'ai-connections'],
       'version': 'test'
     },
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
@@ -233,5 +247,54 @@ void main() {
     // Im Verlauf und im Hinweis oben.
     expect(find.text('Dein Claude-Nutzungslimit ist erreicht. Wieder verfügbar um 16:00 Uhr.'), findsNWidgets(2));
     expect(t.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+  });
+
+  testWidgets('Mehrere KIs: Claude-Limit, Ollama springt ein – Fragen geht, Antwort sagt wer', (t) async {
+    final reset = DateTime.now().add(const Duration(hours: 2)).toUtc().toIso8601String();
+    await t.pumpWidget(_wrap(
+        _session(multi: true, limit: {
+          'limited': false,
+          'claude_limited': true,
+          'fallback_to': 'Ollama',
+          'resets_at': reset,
+          'message': 'Dein Claude-Nutzungslimit ist erreicht. Bis dahin antwortet „Ollama“.',
+        }),
+        const ChatPage()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Bis dahin antwortet „Ollama“'), findsOneWidget);
+    expect(find.textContaining('Claude-Abo → Ollama'), findsOneWidget);
+
+    await t.tap(find.widgetWithText(ActionChip, 'Was ist los?'));
+    await t.pumpAndSettle();
+    expect(bodies.single.containsKey('connection'), isFalse);
+    expect(find.textContaining('geantwortet hat „Ollama“'), findsOneWidget);
+  });
+
+  testWidgets('Mehrere KIs: bestimmte KI wählen – geht als connection mit', (t) async {
+    await t.pumpWidget(_wrap(_session(multi: true), const ChatPage()));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('KI wählen'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Nur Ollama'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Bleibt im eigenen Netz: Ollama'), findsOneWidget);
+
+    await t.tap(find.widgetWithText(ActionChip, 'Was ist los?'));
+    await t.pumpAndSettle();
+    expect(bodies.single['connection'], 'kollama');
+  });
+
+  testWidgets('Mehrere KIs: Claude ausdrücklich gewählt und am Limit – gesperrt', (t) async {
+    final reset = DateTime.now().add(const Duration(hours: 2)).toUtc().toIso8601String();
+    await t.pumpWidget(_wrap(
+        _session(multi: true, limit: {'limited': false, 'claude_limited': true, 'resets_at': reset, 'message': 'Limit.'}),
+        const ChatPage()));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('KI wählen'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Nur Claude-Abo'));
+    await t.pumpAndSettle();
+    final chip = t.widget<ActionChip>(find.widgetWithText(ActionChip, 'Was ist los?'));
+    expect(chip.onPressed, isNull);
   });
 }

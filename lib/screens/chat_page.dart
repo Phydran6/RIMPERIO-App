@@ -2,7 +2,7 @@
 // Datei:        lib/screens/chat_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.12.00.00
+// Version:      2026.12.21.10.00.00
 //
 // Beschreibung: Analyse-Chat — „Was ist los?“ fragen. Der Server prüft dazu
 //               selbst Logs, Alarme, Prüfungen, offline Geräte, NAS und
@@ -15,6 +15,10 @@
 //               Claude-Abo (ab Server 0.49.0, „limit“ im Status): Limit
 //               erreicht → Hinweis mit Zeitpunkt wie in der Claude-App, Fragen
 //               bis dahin gesperrt; kurz davor eine Warnung.
+//               Mehrere KIs (ab Server 0.51.0, Fähigkeit „ai-connections“):
+//               oben „KI wählen“ (automatisch mit Ausweichen oder genau eine),
+//               die Antwort sagt, welche KI geantwortet hat; springt bei
+//               erreichtem Claude-Limit eine andere KI ein, wird weiter gefragt.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -102,6 +106,21 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _stepTimer;
   int? _hours;
 
+  /// Gewählte KI (id); leer = automatisch (Zuordnung des Servers mit Ausweichen).
+  String _connection = '';
+
+  /// Eingerichtete KIs (ab Server 0.51.0).
+  List<Map<String, dynamic>> get _connections =>
+      ((_status?['connections'] as List?) ?? const []).cast<Map>().map((e) => e.cast<String, dynamic>()).toList();
+
+  /// Wer im Chat der Reihe nach fragt, z. B. „Claude-Abo → Ollama“.
+  String get _chainText =>
+      ((_status?['chain'] as List?) ?? const []).cast<Map>().map((e) => '${e['name']}').join(' → ');
+
+  /// Ist die gewählte KI das Claude-Abo (bei „automatisch“: zählt das Limit des Servers)?
+  bool get _pickedClaude =>
+      _connection.isEmpty || _connections.any((c) => c['id'] == _connection && c['provider'] == 'claude_code');
+
   String get _key => widget.host ?? '';
 
   /// Stand des Claude-Abo-Limits (nur beim Weg „Claude-Abo“, sonst null).
@@ -110,7 +129,9 @@ class _ChatPageState extends State<ChatPage> {
   /// Limit erreicht und noch nicht zurückgesetzt.
   bool get _limited {
     final l = _limit;
-    if (l == null || l['limited'] != true) return false;
+    if (l == null || !_pickedClaude) return false;
+    // Automatisch mit Ausweich-KI meldet der Server limited=false (claude_limited=true).
+    if (l['limited'] != true && !(_connection.isNotEmpty && l['claude_limited'] == true)) return false;
     final reset = DateTime.tryParse('${l['resets_at'] ?? ''}');
     return reset == null || reset.isAfter(DateTime.now());
   }
@@ -168,6 +189,7 @@ class _ChatPageState extends State<ChatPage> {
         'history': history,
         if (_hours != null) 'hours': _hours,
         if (widget.host != null) 'host': widget.host,
+        if (_connection.isNotEmpty) 'connection': _connection,
       };
       final r = session.hasCapability('ai-chat-jobs')
           ? await _askInBackground(session.api!, body)
@@ -179,7 +201,12 @@ class _ChatPageState extends State<ChatPage> {
         '${r['answer'] ?? ''}'.trim(),
         summary: r['summary'] as String?,
         evidence: evidence,
-        meta: [if (r['model'] != null) '${r['model']}', if (secs != null) '$secs s'].join(' · '),
+        meta: [
+          if (r['connection_name'] != null) '${r['connection_name']}',
+          if (r['model'] != null) '${r['model']}',
+          if (secs != null) '$secs s',
+          if (r['fallback_note'] != null) '\n↪ ${r['fallback_note']}',
+        ].join(' · ').replaceAll(' · \n', '\n'),
       ));
       HapticFeedback.lightImpact();
     } catch (e) {
@@ -273,6 +300,26 @@ class _ChatPageState extends State<ChatPage> {
           Text(widget.host ?? 'Was ist los?', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
         ]),
         actions: [
+          if (_connections.length > 1)
+            PopupMenuButton<String>(
+              tooltip: 'KI wählen',
+              icon: Badge(isLabelVisible: _connection.isNotEmpty, child: const Icon(Icons.smart_toy_outlined)),
+              initialValue: _connection,
+              onSelected: (v) => setState(() => _connection = v),
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem<String>(
+                  value: '',
+                  checked: _connection.isEmpty,
+                  child: Text(_chainText.isEmpty ? 'Automatisch' : 'Automatisch ($_chainText)'),
+                ),
+                for (final c in _connections)
+                  CheckedPopupMenuItem<String>(
+                    value: '${c['id']}',
+                    checked: _connection == c['id'],
+                    child: Text('Nur ${c['name']}'),
+                  ),
+              ],
+            ),
           PopupMenuButton<int?>(
             tooltip: 'Zeitraum',
             icon: Badge(isLabelVisible: _hours != null, child: const Icon(Icons.schedule_rounded)),
@@ -335,6 +382,9 @@ class _ChatPageState extends State<ChatPage> {
     String? text;
     if (_limited) {
       text = '${l['message'] ?? ''}'.isNotEmpty ? '${l['message']}' : 'Dein Claude-Nutzungslimit ist erreicht.';
+    } else if (l['claude_limited'] == true && _connection.isEmpty) {
+      // Ab Server 0.51.0: eine andere KI springt ein – nur ein Hinweis.
+      text = '${l['message'] ?? ''}'.isNotEmpty ? '${l['message']}' : 'Claude-Limit erreicht – es antwortet eine andere KI.';
     } else if (l['warning'] == true) {
       text = 'Dein Claude-Nutzungslimit ist bald erreicht${util != null ? ' ($util %)' : ''}'
           '${when.isNotEmpty ? ' – zurück $when' : ''}.';
@@ -368,6 +418,11 @@ class _ChatPageState extends State<ChatPage> {
         ...((st['suggestions'] as List?)?.cast<String>() ?? const ['Was ist los?']),
     ];
     final local = st['local'] == true;
+    final picked = _connections.where((c) => c['id'] == _connection).toList();
+    final via = picked.isNotEmpty
+        ? '${picked.first['name']}'
+        : (_chainText.isNotEmpty ? _chainText : '${st['provider_label'] ?? st['provider']}');
+    final viaLocal = picked.isNotEmpty ? picked.first['local'] == true : local;
     return ListView(padding: const EdgeInsets.all(20), children: [
       const SizedBox(height: 12),
       Icon(Icons.psychology_alt_rounded, size: 56, color: cs.primary),
@@ -395,11 +450,11 @@ class _ChatPageState extends State<ChatPage> {
       ),
       const SizedBox(height: 32),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(local ? Icons.home_work_outlined : Icons.cloud_outlined, size: 16, color: cs.outline),
+        Icon(viaLocal ? Icons.home_work_outlined : Icons.cloud_outlined, size: 16, color: cs.outline),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            '${local ? 'Bleibt im eigenen Netz' : 'Geht an'}: ${st['provider_label'] ?? st['provider']}',
+            '${viaLocal ? 'Bleibt im eigenen Netz' : 'Geht an'}: $via',
             style: TextStyle(color: cs.outline, fontSize: 12),
             textAlign: TextAlign.center,
           ),
