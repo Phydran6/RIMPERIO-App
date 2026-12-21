@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_offsite_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.22.00.00
+// Version:      2026.12.20.15.49.19
 //
 // Beschreibung: Proxmox-VM/-Container in die Cloud sichern (ab Server 0.34.0,
 //               Fähigkeit „pve-offsite-backup“): zeigt die Backup-Aufträge
@@ -11,7 +11,9 @@
 //               STRATO HiDrive, S3, NAS), Zeitplan, Verschlüsselung,
 //               Aufbewahrung, „Kopie zusätzlich in Proxmox behalten“.
 //               Proxmox sichert mit vzdump, der Knoten schickt die Datei an
-//               RIMPERIO, RIMPERIO bringt sie verschlüsselt an den Ort.
+//               RIMPERIO, RIMPERIO bringt sie verschlüsselt an den Ort. Ab
+//               Server 0.48.0 ein Auftrag mit allen gewählten Orten (Stand je
+//               Ort), sonst je Ort einer.
 //               Quelle: /api/backups/targets, /api/backups/jobs.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -72,7 +74,7 @@ class _PveOffsitePageState extends State<PveOffsitePage> {
   }
 
   Future<void> _create(List<Map<String, dynamic>> targets, List<Map<String, dynamic>> jobs) async {
-    final used = {for (final j in jobs) j['target_id']};
+    final used = {for (final j in jobs) ...BackupJobEditPage.targetIds(j)};
     final res = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       showDragHandle: true,
@@ -106,6 +108,7 @@ class _PveOffsitePageState extends State<PveOffsitePage> {
     final api = context.session.api!;
     try {
       final out = await api.postJson('/api/backups/jobs', body);
+      // Ältere Server (bis 0.47): je Ort ein Auftrag, Antwort als Liste.
       final created = out['result'] is List ? (out['result'] as List).cast<Map<String, dynamic>>() : [out];
       if (res['run_now'] == true) {
         for (final j in created) {
@@ -165,8 +168,10 @@ class _PveOffsitePageState extends State<PveOffsitePage> {
               for (final j in jobs)
                 Card(
                   child: ListTile(
-                    leading: Icon(j['target'] != null ? Icons.cloud_upload_outlined : Icons.storage_rounded),
-                    title: Text('${(j['target'] as Map?)?['name'] ?? 'nur Proxmox-Speicher'}'),
+                    leading: Icon(BackupJobEditPage.targetIds(j).isNotEmpty
+                        ? Icons.cloud_upload_outlined
+                        : Icons.storage_rounded),
+                    title: Text(BackupJobEditPage.targetNames(j, none: 'nur Proxmox-Speicher')),
                     subtitle: Text([
                       _schedule(j['schedule'] as Map?),
                       if (j['encrypt'] == true) 'verschlüsselt',

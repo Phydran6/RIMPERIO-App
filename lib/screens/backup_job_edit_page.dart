@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backup_job_edit_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.16.00.10.00
+// Version:      2026.12.20.15.48.31
 //
 // Beschreibung: Backup-Auftrag bearbeiten oder anlegen (Administratoren,
 //               nicht im Mandanten-Konto): Name, Quelle (RIMPERIO-Bereiche
@@ -11,10 +11,12 @@
 //               eigener Schlüssel, Zeitplan (täglich, wöchentlich, alle n
 //               Stunden, nur von Hand), Aufbewahrung, „überfällig ab“, aktiv,
 //               Notiz. Bearbeiten: PUT /api/backups/jobs/{id}.
-//               Anlegen („Weiteres Ziel“, neuer FRITZ!Box-Auftrag): beliebig
-//               viele Orte ankreuzen – je Ort ein Auftrag (POST
-//               /api/backups/jobs), gleiche Quelle und gleicher Zeitplan;
-//               Orte, auf die die Quelle schon gesichert wird, sind markiert.
+//               Ab Server 0.48.0 („backup-multi-target“): ein Auftrag je
+//               System mit beliebig vielen Orten – beim Anlegen und Bearbeiten
+//               ankreuzen (target_ids); gibt es für die Quelle schon einen
+//               Auftrag, öffnet „Weiteres Ziel“ diesen. Ältere Server:
+//               Anlegen mit mehreren Orten = je Ort ein Auftrag (POST
+//               /api/backups/jobs), Orte mit derselben Quelle markiert.
 //               Proxmox-Aufträge (ab Server 0.34.0, „pve-offsite-backup“):
 //               Ort wählbar – keiner = nur Proxmox-Speicher, sonst weiter an
 //               HiDrive, S3, NAS … mit Verschlüsselung, Aufbewahrung und
@@ -46,6 +48,8 @@ class BackupJobEditPage extends StatefulWidget {
   /// Weiteres Ziel: gleiche Quelle und gleicher Zeitplan wie [job], andere Orte.
   /// Liefert true, wenn mindestens ein Auftrag angelegt wurde.
   static Future<bool> copy(BuildContext context, Map<String, dynamic> job) {
+    // Ab Server 0.48.0 hat ein Auftrag mehrere Orte: weitere im Auftrag selbst ankreuzen.
+    if (context.session.hasCapability('backup-multi-target')) return open(context, job);
     final template = Map<String, dynamic>.from(job)
       ..remove('id')
       ..remove('target_id')
@@ -77,6 +81,26 @@ class BackupJobEditPage extends StatefulWidget {
         'enabled': true,
         'note': '',
       };
+
+  /// Ids der Orte eines Auftrags (ab Server 0.48.0 „target_ids“, sonst „target_id“).
+  static List<int> targetIds(Map j) {
+    final ids = [for (final t in (j['target_ids'] as List?) ?? const []) if (t is int) t];
+    if (ids.isEmpty && j['target_id'] is int) ids.add(j['target_id'] as int);
+    return ids;
+  }
+
+  /// Orte eines Auftrags mit Name und letztem Lauf dort (ältere Server: nur „target“).
+  static List<Map<String, dynamic>> targets(Map j) {
+    final list = [for (final t in (j['targets'] as List?) ?? const []) if (t is Map) t.cast<String, dynamic>()];
+    if (list.isEmpty && j['target'] is Map) list.add((j['target'] as Map).cast<String, dynamic>());
+    return list;
+  }
+
+  /// Namen der Orte, kommagetrennt ([none], wenn keiner).
+  static String targetNames(Map j, {String none = '–'}) {
+    final names = targets(j).map((t) => '${t['name']}').toList();
+    return names.isEmpty ? none : names.join(', ');
+  }
 
   /// Name ohne angehängten Ort („Box – Konfiguration → NAS“ → „Box – Konfiguration“).
   static String baseName(String name) => name.replaceFirst(RegExp(r'\s+→\s+[^→]+$'), '').trim();
@@ -126,7 +150,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
       if (d is int && d >= 0 && d <= 6) d,
   };
   late int? _targetId = _j['target_id'] as int?;
-  final Set<int> _targetIds = {};
+  late final Set<int> _targetIds = widget.create ? <int>{} : BackupJobEditPage.targetIds(_j).toSet();
   List<Map<String, dynamic>> _jobs = const [];
   late bool _encrypt = _j['encrypt'] != false;
   late bool _ownKey = _j['key_secret_id'] != null;
@@ -146,8 +170,19 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   /// Ort frei wählbar? NAS-Aufgabe nie, Proxmox erst ab Server 0.34.0.
   bool get _canPickTarget => _kind != 'nas_task' && (_kind != 'pve' || _pveOffsite);
 
+  /// Server ab 0.48.0: ein Auftrag mit mehreren Orten (auch beim Bearbeiten).
+  bool get _multi => context.session.hasCapability('backup-multi-target');
+
+  /// Orte ankreuzen (statt eines Orts in der Auswahl)?
+  bool get _checkboxes => widget.create || _multi;
+
   /// NAS-Aufgabe und Proxmox ohne Ort sichern auf ihr eigenes Ziel – ohne Ort, ohne Aufbewahrung hier.
-  bool get _ownStorage => _kind == 'nas_task' || (_kind == 'pve' && _targetId == null);
+  bool get _ownStorage =>
+      _kind == 'nas_task' || (_kind == 'pve' && (_multi ? _targetIds.isEmpty : _targetId == null));
+
+  /// Ort im Formular: nutzbar oder schon gewählt (dann zum Abwählen sichtbar).
+  List<Map<String, dynamic>> get _shown =>
+      _targets.where((t) => (t['enabled'] != false && t['kind'] != 'local') || _targetIds.contains(t['id'])).toList();
 
   static String _lines(Object? v) => ((v as List?) ?? const []).map((e) => '$e').join('\n');
   static List<String> _split(String text) =>
@@ -206,7 +241,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
         _targets = targets;
         _jobs = jobs;
         _scopeCatalog = catalog;
-        if (widget.create) {
+        if (widget.create && !(_kind == 'pve' && _multi)) {
           // Vorschlag: der erste Ort, auf den diese Quelle noch nicht gesichert wird
           for (final t in _usable) {
             if (!_used(t['id'] as int)) {
@@ -229,8 +264,8 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   }
 
   /// Gibt es schon einen Auftrag dieser Quelle auf Ort [targetId]?
-  bool _used(int targetId) =>
-      _jobs.any((j) => j['target_id'] == targetId && BackupJobEditPage.sameSource(j, _j));
+  bool _used(int targetId) => _jobs.any(
+      (j) => BackupJobEditPage.targetIds(j).contains(targetId) && BackupJobEditPage.sameSource(j, _j));
 
   Future<void> _pickTime() async {
     final p = _time.split(':');
@@ -246,10 +281,10 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   String? _check() {
     if (_name.text.trim().isEmpty) return 'Bitte einen Namen angeben.';
     if (_kind == 'files' && _split(_paths.text).isEmpty) return 'Bitte mindestens einen Ordner angeben.';
-    if (_kind == 'pve' && _targetId != null && !_usable.any((t) => t['id'] == _targetId)) {
+    if (_kind == 'pve' && !_multi && _targetId != null && !_usable.any((t) => t['id'] == _targetId)) {
       return 'Bitte einen Ort wählen oder „nur Proxmox-Speicher“.';
     }
-    if (widget.create && !_ownStorage) {
+    if (_checkboxes && !_ownStorage) {
       if (_usable.isEmpty) {
         return 'Es gibt keinen Ort außerhalb des Servers – bitte in der Weboberfläche unter Backup → Orte einen anlegen.';
       }
@@ -281,7 +316,8 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
       source['excludes'] = _split(_excludes.text);
     }
     if (_kind == 'rimperio') source['scopes'] = _scopes.toList();
-    if (_kind == 'pve' && _pveOffsite) source['keep_on_pve'] = _targetId != null && _keepOnPve;
+    if (_kind == 'pve' && _pveOffsite) source['keep_on_pve'] = !_ownStorage && _keepOnPve;
+    final ids = _ownStorage ? <int>[] : [for (final t in _usable) if (_targetIds.contains(t['id'])) t['id'] as int];
     // Wochentage nur bei „wöchentlich“ – der Server wertet „days“ sonst
     // auch bei „täglich“ aus.
     final schedule = <String, dynamic>{
@@ -296,7 +332,8 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
       'name': _name.text.trim(),
       'kind': _kind,
       'source': source,
-      'target_id': _ownStorage ? null : _targetId,
+      if (_multi) 'target_ids': ids,
+      'target_id': _ownStorage ? null : (_multi ? (ids.isEmpty ? null : ids.first) : _targetId),
       'encrypt': encrypt,
       'own_key': encrypt && _ownKey,
       'schedule': schedule,
@@ -307,6 +344,10 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
       'note': _note.text.trim(),
     };
     setState(() => _busy = true);
+    if (widget.create && _multi) {
+      await _createOne(body);
+      return;
+    }
     if (widget.create) {
       await _create(body);
       return;
@@ -323,7 +364,27 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
     }
   }
 
-  /// Je angekreuztem Ort ein Auftrag (geht mit jedem Server-Stand: ein POST je Ort).
+  /// Server ab 0.48.0: ein Auftrag mit allen angekreuzten Orten. Gibt es denselben schon,
+  /// ergänzt der Server dort die Orte („merged“).
+  Future<void> _createOne(Map<String, dynamic> body) async {
+    try {
+      final out = await context.session.api!
+          .postJson('/api/backups/jobs', {...body, 'name': BackupJobEditPage.baseName('${body['name']}')});
+      if (!mounted) return;
+      showInfo(
+          context,
+          out['merged'] == true
+              ? '„${out['name']}“ gab es schon – die Orte sind dort ergänzt.'
+              : '„${out['name'] ?? body['name']}“ angelegt.');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Älterer Server: je angekreuztem Ort ein Auftrag (ein POST je Ort).
   Future<void> _create(Map<String, dynamic> body) async {
     final api = context.session.api!;
     final chosen = [for (final t in _usable) if (_targetIds.contains(t['id'])) t];
@@ -349,6 +410,29 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
     }
   }
 
+  /// Orte zum Ankreuzen (Server ab 0.48.0).
+  Widget _targetList(TextStyle muted) => Column(children: [
+        for (final t in _shown)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _targetIds.contains(t['id']),
+            title: Text('${t['name']}'),
+            subtitle: Text([
+              '${t['kind_label'] ?? t['kind']}',
+              if (t['transfer'] is Map) 'in Teilen',
+              if (t['enabled'] == false) 'abgeschaltet',
+              if (t['kind'] == 'local') 'nicht mehr erlaubt',
+            ].join(' · ')),
+            onChanged: (v) => setState(() {
+              final id = t['id'] as int;
+              if (v == true && (t['enabled'] == false || t['kind'] == 'local')) return;
+              if (v == true && _ownStorage && _kind == 'pve') _encrypt = true;
+              v == true ? _targetIds.add(id) : _targetIds.remove(id);
+            }),
+          ),
+      ]);
+
   Widget _number(TextEditingController c, String label, {String? helper}) => TextField(
         controller: c,
         keyboardType: TextInputType.number,
@@ -369,7 +453,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
     return Scaffold(
       appBar: AppBar(
           title: Text(widget.create
-              ? (_jobs.any((j) => BackupJobEditPage.sameSource(j, _j)) ? 'Weiteres Ziel' : 'Auftrag anlegen')
+              ? (!_multi && _jobs.any((j) => BackupJobEditPage.sameSource(j, _j)) ? 'Weiteres Ziel' : 'Auftrag anlegen')
               : 'Auftrag bearbeiten'),
           actions: [saveButton]),
       body: _loading
@@ -432,7 +516,24 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
               ],
 
               // ---- Ort und Verschlüsselung -------------------------------
-              if (_kind == 'pve' && _pveOffsite) ...[
+              if (_kind == 'pve' && _pveOffsite && _multi) ...[
+                const SectionHeader('Wohin – keiner, ein oder mehrere Orte'),
+                _targetList(muted),
+                Text(
+                    _ownStorage
+                        ? 'Kein Ort angekreuzt: die Sicherung bleibt auf dem Proxmox-Speicher.'
+                        : 'Proxmox sichert, der Knoten schickt die Datei einmal an RIMPERIO, RIMPERIO bringt sie an '
+                            'jeden Ort. Die Kopie in Proxmox geht erst, wenn alle Orte sie haben.',
+                    style: muted),
+                if (!_ownStorage)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Kopie zusätzlich in Proxmox behalten'),
+                    subtitle: const Text('Sonst dort gelöscht, sobald sie an allen Orten ist'),
+                    value: _keepOnPve,
+                    onChanged: (v) => setState(() => _keepOnPve = v),
+                  ),
+              ] else if (_kind == 'pve' && _pveOffsite) ...[
                 const SectionHeader('Wohin'),
                 DropdownButton<int?>(
                   isExpanded: true,
@@ -463,7 +564,20 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                   ),
               ],
               if (!_ownStorage) ...[
-                if (_kind != 'pve') ...[
+                if (_kind != 'pve' && _multi) ...[
+                  const SectionHeader('Wohin – ein oder mehrere Orte'),
+                  if (_shown.isEmpty)
+                    const Text('Kein Ort außerhalb des Servers vorhanden – anlegen in der Weboberfläche: Backup → Orte.',
+                        style: TextStyle(color: Color(0xFFE5484D), fontSize: 13))
+                  else ...[
+                    _targetList(muted),
+                    Text(
+                        'RIMPERIO holt die Daten einmal und legt sie an jedem angekreuzten Ort ab – je Ort mit eigenem '
+                        'Verlauf, die Aufbewahrung gilt je Ort. Fällt ein Ort aus, sind die anderen trotzdem fertig.'
+                        '${widget.create ? '' : ' Abgewählte Orte: die Dateien dort bleiben.'}',
+                        style: muted),
+                  ],
+                ] else if (_kind != 'pve') ...[
                   SectionHeader(widget.create ? 'Wohin – ein oder mehrere Orte' : 'Ort'),
                   if (widget.create && _usable.isNotEmpty) ...[
                     for (final t in _usable)
@@ -493,7 +607,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                       onChanged: (v) => setState(() => _targetId = v),
                     ),
                 ],
-                if ((_j['target'] as Map?)?['kind'] == 'local')
+                if (BackupJobEditPage.targets(_j).any((t) => t['kind'] == 'local'))
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
                     child: Text('Bisher ein Ordner auf dem RIMPERIO-Server – bitte einen Ort außerhalb wählen.',
@@ -571,7 +685,7 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.save_rounded),
                 label: Text(widget.create
-                    ? (_targetIds.length > 1 ? '${_targetIds.length} Aufträge anlegen' : 'Anlegen')
+                    ? (_targetIds.length > 1 && !_multi ? '${_targetIds.length} Aufträge anlegen' : 'Anlegen')
                     : 'Speichern'),
               ),
             ]),
