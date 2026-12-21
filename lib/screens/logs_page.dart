@@ -2,7 +2,7 @@
 // Datei:        lib/screens/logs_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.24.21.00.00
+// Version:      2026.12.21.10.00.00
 //
 // Beschreibung: Logs — endlose Liste (Cursor: before_id). Zwei Arten:
 //                 * Ansehen: nur Warnungen und Schlimmeres. Info und Hinweis
@@ -496,6 +496,8 @@ class _LogDetailPageState extends State<LogDetailPage> {
       if (!mounted) return;
       if (r['available'] == true) {
         setState(() => _ai = (r['answer'] as Map).cast<String, dynamic>());
+        // Ab Server 0.51.0: ist eine andere KI eingesprungen (z. B. Claude-Limit erreicht), sagen wer.
+        if (r['fallback_note'] != null) showInfo(context, '${r['fallback_note']}');
       } else {
         showInfo(context, '${r['message'] ?? 'Keine KI eingerichtet.'}');
       }

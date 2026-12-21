@@ -2,7 +2,7 @@
 // Datei:        lib/screens/ai_connect_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.12.00.00
+// Version:      2026.12.21.10.00.00
 //
 // Beschreibung: Mehr → KI verbinden (nur Admin, Server-Fähigkeit "ai-connect").
 //               Übersicht: was ist verbunden, testen, trennen, für Benutzer
@@ -21,6 +21,12 @@
 //               den Code von Claude einfügen, fertig (POST /api/ai/claude-login/
 //               start|finish). Übersicht zeigt Token gültig bis / noch N Tage und
 //               die Auslastung des Abos, bei erreichtem Limit bis wann.
+//               Mehrere KIs ab Server 0.51.0 (Fähigkeit "ai-connections"):
+//               „Weitere KIs (Ausweichen)“ – z. B. Ollama, die einspringt, wenn
+//               das Claude-Limit erreicht ist. Hinzufügen mit demselben
+//               Assistenten (POST/PUT/DELETE /api/ai/connections), an/aus als
+//               Ausweich (PUT /api/ai/routing), testen je KI (?connection=).
+//               Welche KI je Bereich fragt, legt die Weboberfläche fest.
 //               Server: GET/PUT /api/ai/config, POST /api/ai/models, POST /api/ai/test.
 //               Was die Wege können, liefert der Server (Katalog) – neue Wege
 //               erscheinen ohne App-Update unter „Weitere“.
@@ -98,7 +104,7 @@ Future<void> _openUrl(BuildContext context, String url) async {
 }
 
 /// Probelauf auf dem Server und Ergebnis als Dialog. true = Verbindung steht.
-Future<bool> _runTest(BuildContext context) async {
+Future<bool> _runTest(BuildContext context, {String? connection}) async {
   final api = context.session.api!;
   showDialog<void>(
     context: context,
@@ -114,7 +120,8 @@ Future<bool> _runTest(BuildContext context) async {
   Map<String, dynamic>? res;
   Object? err;
   try {
-    res = await api.postJson('/api/ai/test', const {}, timeout: const Duration(seconds: 150));
+    final query = connection == null ? '' : '?connection=${Uri.encodeQueryComponent(connection)}';
+    res = await api.postJson('/api/ai/test$query', const {}, timeout: const Duration(seconds: 150));
   } catch (e) {
     err = e;
   }
@@ -175,9 +182,131 @@ class _AiConnectPageState extends State<AiConnectPage> {
     if (ok) await _put({'provider': 'off', 'clear_api_key': true}, 'KI getrennt.');
   }
 
-  Future<void> _wizard(Map<String, dynamic> provider, Map<String, dynamic> config) async {
-    final changed = await AiProviderWizard.open(context, provider, config);
+  Future<void> _wizard(Map<String, dynamic> provider, Map<String, dynamic> config,
+      {String? connectionId, List<String> fallback = const []}) async {
+    final changed =
+        await AiProviderWizard.open(context, provider, config, connectionId: connectionId, fallback: fallback);
     if (changed == true) await _reload();
+  }
+
+  /// Weitere KI: Weg wählen, dann derselbe Assistent.
+  Future<void> _addExtra(List<Map<String, dynamic>> providers, Map<String, dynamic> config) async {
+    final hasClaude = config['provider'] == 'claude_code' ||
+        ((config['connections'] as List?) ?? const []).any((c) => c is Map && c['provider'] == 'claude_code');
+    final choice = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const ListTile(
+            title: Text('Weitere KI hinzufügen'),
+            subtitle: Text('Springt ein, wenn die Haupt-KI nicht antwortet – z. B. Ollama, wenn das '
+                'Claude-Limit erreicht ist.'),
+          ),
+          for (final p in providers)
+            if (!(hasClaude && p['id'] == 'claude_code'))
+              ListTile(
+                leading: Icon(_icon('${p['id']}')),
+                title: Text(_name(p)),
+                subtitle: Text(_subtitle[p['id']] ?? '${p['hint'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    await _wizard(choice, const {}, connectionId: '', fallback: _fallback(config));
+  }
+
+  static List<String> _fallback(Map<String, dynamic> config) =>
+      ((config['fallback'] as List?) ?? const []).map((e) => '$e').toList();
+
+  Future<void> _setFallback(List<String> ids, String done) async {
+    try {
+      await context.session.api!.putJson('/api/ai/routing', {'fallback': ids});
+      if (mounted) showInfo(context, done);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    await _reload();
+  }
+
+  Future<void> _removeExtra(Map<String, dynamic> conn) async {
+    final ok = await confirmDialog(context, '„${conn['name']}“ entfernen?',
+        'Bereiche, die diese KI nutzen, fragen danach wieder die Haupt-KI. Ein gespeicherter Schlüssel wird gelöscht.',
+        action: 'Entfernen', danger: true);
+    if (!ok || !mounted) return;
+    try {
+      await context.session.api!.delete('/api/ai/connections/${conn['id']}');
+      if (mounted) showInfo(context, 'KI entfernt.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    await _reload();
+  }
+
+  List<Widget> _extras(Map<String, dynamic> config, List<Map<String, dynamic>> providers,
+      Map<String, Map<String, dynamic>> byId) {
+    final cs = context.cs;
+    final extras = [
+      for (final c in (config['connections'] as List? ?? const []))
+        if (c is Map) Map<String, dynamic>.from(c)
+    ];
+    final fallback = _fallback(config);
+    return [
+      const SectionHeader('Weitere KIs (Ausweichen)'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Text(
+          'Antwortet die Haupt-KI nicht – Claude-Limit erreicht, Dienst nicht erreichbar –, fragt RIMPERIO '
+          'diese KIs der Reihe nach. Welche KI je Bereich (Chat, Logs, Updates …) fragt, legst du in der '
+          'Weboberfläche unter KI-Auswertung fest.',
+          style: TextStyle(color: cs.outline),
+        ),
+      ),
+      for (final c in extras)
+        ListTile(
+          leading: Icon(_icon('${c['provider']}'), color: fallback.contains(c['id']) ? cs.primary : null),
+          title: Text('${c['name'] ?? _short[c['provider']] ?? c['provider']}'),
+          subtitle: Text([
+            _short[c['provider']] ?? '${c['provider_label'] ?? c['provider']}',
+            if ('${c['model'] ?? ''}'.isNotEmpty) '${c['model']}',
+            fallback.contains(c['id']) ? 'Ausweich ${fallback.indexOf('${c['id']}') + 1}' : 'kein Ausweich',
+          ].join(' · ')),
+          trailing: PopupMenuButton<String>(
+            onSelected: (v) {
+              final id = '${c['id']}';
+              switch (v) {
+                case 'test':
+                  _runTest(context, connection: id);
+                case 'edit':
+                  final p = byId['${c['provider']}'];
+                  if (p != null) _wizard(p, c, connectionId: id, fallback: fallback);
+                case 'fallback':
+                  fallback.contains(id)
+                      ? _setFallback([...fallback]..remove(id), 'Springt nicht mehr ein.')
+                      : _setFallback([...fallback, id], 'Springt ein, wenn die KI davor nicht antwortet.');
+                case 'remove':
+                  _removeExtra(c);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'test', child: Text('Testen')),
+              const PopupMenuItem(value: 'edit', child: Text('Ändern')),
+              PopupMenuItem(
+                  value: 'fallback', child: Text(fallback.contains(c['id']) ? 'Nicht mehr ausweichen' : 'Als Ausweich nutzen')),
+              const PopupMenuItem(value: 'remove', child: Text('Entfernen')),
+            ],
+          ),
+        ),
+      ListTile(
+        leading: const Icon(Icons.add_circle_outline_rounded),
+        title: const Text('Weitere KI hinzufügen'),
+        subtitle: const Text('z. B. Ollama als Ausweich für das Claude-Abo'),
+        onTap: () => _addExtra(providers, config),
+      ),
+    ];
   }
 
   @override
@@ -222,6 +351,7 @@ class _AiConnectPageState extends State<AiConnectPage> {
                   onEdit: byId[current] == null ? null : () => _wizard(byId[current]!, config),
                   onDisconnect: _disconnect,
                 ),
+                if (context.session.hasCapability('ai-connections')) ..._extras(config, providers, byId),
                 if (current != 'off')
                   SwitchListTile(
                     secondary: const Icon(Icons.group_outlined),
@@ -418,13 +548,24 @@ const _guides = <String, _Guide>{
 
 class AiProviderWizard extends StatefulWidget {
   final Map<String, dynamic> provider;
+
+  /// Haupt-KI: die Einstellung; weitere KI: die Verbindung (gleiche Felder).
   final Map<String, dynamic> config;
-  const AiProviderWizard({super.key, required this.provider, required this.config});
+
+  /// null = Haupt-KI, '' = neue weitere KI, sonst die id der weiteren KI (ab Server 0.51.0).
+  final String? connectionId;
+
+  /// Allgemeine Ausweich-Reihenfolge – eine neue weitere KI kommt ans Ende.
+  final List<String> fallback;
+  const AiProviderWizard(
+      {super.key, required this.provider, required this.config, this.connectionId, this.fallback = const []});
 
   /// true, wenn etwas gespeichert wurde.
-  static Future<bool?> open(BuildContext context, Map<String, dynamic> provider, Map<String, dynamic> config) =>
-      Navigator.of(context)
-          .push<bool>(MaterialPageRoute(builder: (_) => AiProviderWizard(provider: provider, config: config)));
+  static Future<bool?> open(BuildContext context, Map<String, dynamic> provider, Map<String, dynamic> config,
+          {String? connectionId, List<String> fallback = const []}) =>
+      Navigator.of(context).push<bool>(MaterialPageRoute(
+          builder: (_) => AiProviderWizard(
+              provider: provider, config: config, connectionId: connectionId, fallback: fallback)));
 
   @override
   State<AiProviderWizard> createState() => _AiProviderWizardState();
@@ -444,6 +585,8 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
           ? '${widget.config['model']}'
           : '${widget.provider['default_model'] ?? ''}');
   late final _header = TextEditingController(text: _same ? '${widget.config['webhook_header'] ?? ''}' : '');
+  late final _label = TextEditingController(text: '${widget.config['name'] ?? ''}');
+  bool get _extra => widget.connectionId != null;
   late bool _verifyTls = _same ? widget.config['verify_tls'] != false : true;
 
   bool _showKey = false;
@@ -524,6 +667,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
     _filter.dispose();
     _model.dispose();
     _header.dispose();
+    _label.dispose();
     _code.dispose();
     if (_loginId != null) {
       // Angefangene Anmeldung nicht auf dem Server stehen lassen.
@@ -582,6 +726,8 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
         'login_id': _loginId,
         'code': code,
         if (_model.text.trim().isNotEmpty) 'model': _model.text.trim(),
+        // Weitere KI: die Haupt-KI nicht ersetzen.
+        if (_extra) 'as_extra': true,
       }, timeout: const Duration(seconds: 200));
     } catch (e) {
       if (mounted) {
@@ -753,6 +899,8 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
         'webhook_url': _url.text.trim(),
         'api_key': _key.text.trim(),
         'verify_tls': _verifyTls,
+        // Gespeicherten Schlüssel der richtigen KI nehmen (Server ab 0.51.0, ältere ignorieren es).
+        'connection': widget.connectionId ?? 'main',
       });
       final list = [
         for (final m in (r['models'] as List? ?? const []))
@@ -799,15 +947,28 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
       return;
     }
     setState(() => _saving = true);
+    final body = {
+      'provider': _id,
+      if (_hasModels) 'model': _model.text.trim(),
+      'webhook_url': _url.text.trim(),
+      'verify_tls': _verifyTls,
+      if (_key.text.trim().isNotEmpty) 'api_key': _key.text.trim(),
+      if (_isWebhook) 'webhook_header': _header.text.trim(),
+    };
+    String? testId;
     try {
-      await context.session.api!.putJson('/api/ai/config', {
-        'provider': _id,
-        if (_hasModels) 'model': _model.text.trim(),
-        'webhook_url': _url.text.trim(),
-        'verify_tls': _verifyTls,
-        if (_key.text.trim().isNotEmpty) 'api_key': _key.text.trim(),
-        if (_isWebhook) 'webhook_header': _header.text.trim(),
-      });
+      final api = context.session.api!;
+      if (!_extra) {
+        await api.putJson('/api/ai/config', body);
+      } else if (widget.connectionId!.isEmpty) {
+        // Neue weitere KI: anlegen und ans Ende der Ausweich-Reihenfolge.
+        final r = await api.postJson('/api/ai/connections', {...body, 'name': _label.text.trim()});
+        testId = '${(r['connection'] as Map?)?['id'] ?? ''}';
+        if (testId.isNotEmpty) await api.putJson('/api/ai/routing', {'fallback': [...widget.fallback, testId]});
+      } else {
+        testId = widget.connectionId;
+        await api.putJson('/api/ai/connections/$testId', {...body, 'name': _label.text.trim()});
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
@@ -817,8 +978,9 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    final ok = await _runTest(context);
-    if (ok && mounted) Navigator.of(context).pop(true);
+    final ok = await _runTest(context, connection: testId);
+    // Weitere KI ist gespeichert, auch wenn der Test scheitert – zurück zur Übersicht.
+    if ((ok || _extra) && mounted) Navigator.of(context).pop(true);
   }
 
   @override
@@ -832,7 +994,7 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: Text(_name(p))),
+        appBar: AppBar(title: Text(_extra ? 'Weitere KI: ${_name(p)}' : _name(p))),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
@@ -855,6 +1017,17 @@ class _AiProviderWizardState extends State<AiProviderWizard> {
                 ]),
               ),
             ),
+            if (_extra)
+              _Step(++n, 'Name',
+                  child: TextField(
+                    controller: _label,
+                    maxLength: 60,
+                    decoration: InputDecoration(
+                      labelText: 'Name (optional)',
+                      hintText: 'z. B. ${_name(p)} im Büro',
+                      border: const OutlineInputBorder(),
+                    ),
+                  )),
             if (_isWebhook && _guide.webhook != null) _Step(++n, 'Workflow vorbereiten', child: Text(_guide.webhook!)),
             if (_needsUrl)
               _Step(++n, _isWebhook ? 'Webhook-Adresse' : 'Adresse',

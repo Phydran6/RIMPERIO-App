@@ -2,7 +2,7 @@
 // Datei:        test/ai_connect_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.12.00.00
+// Version:      2026.12.21.10.00.00
 //
 // Beschreibung: Mehr → KI verbinden gegen einen simulierten Server: Übersicht
 //               nach Art, Assistent für Ollama (Adresse, Modelle laden, wählen,
@@ -15,6 +15,8 @@
 //               Claude-Abo mit Server-Fähigkeit "ai-claude-login": Anmelden per
 //               Assistent (Start, Code, Fertig mit Modell), Übersicht mit Token
 //               gültig bis und Abo-Auslastung bzw. Limit.
+//               Mehrere KIs (ai-connections): Ollama als weitere KI hinzufügen
+//               (ans Ende der Ausweich-Reihenfolge), Übersicht, Ausweich aus.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -63,7 +65,7 @@ final providers = [
   {'id': 'kuenftig', 'label': 'Neuer Weg', 'hint': 'Kennt die App noch nicht'},
 ];
 
-Session _session({bool claudeLogin = false, Map<String, dynamic>? config}) {
+Session _session({bool claudeLogin = false, Map<String, dynamic>? config, bool multi = false}) {
   final client = MockClient((r) async {
     final key = '${r.method} ${r.url.path}';
     sent.putIfAbsent(key, () => []).add(r.body.isEmpty ? null : jsonDecode(r.body));
@@ -110,6 +112,8 @@ Session _session({bool claudeLogin = false, Map<String, dynamic>? config}) {
           'base': 'http://10.0.0.5:11434',
         },
       'PUT /api/ai/config' => {'config': {}, 'providers': providers},
+      'POST /api/ai/connections' => {'connection': {'id': 'k1', 'name': 'Ollama Keller', 'provider': 'ollama'}},
+      'PUT /api/ai/routing' => {'config': {}},
       'POST /api/ai/test' => {'ok': true, 'model': 'qwen2.5:7b', 'answer': 'Die Verbindung steht.'},
       _ => {'detail': 'unbekannt'},
     };
@@ -120,7 +124,7 @@ Session _session({bool claudeLogin = false, Map<String, dynamic>? config}) {
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
     'server': {
-      'capabilities': ['ai-connect', if (claudeLogin) 'ai-claude-login'],
+      'capabilities': ['ai-connect', if (claudeLogin) 'ai-claude-login', if (multi) 'ai-connections'],
       'version': 'test'
     },
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
@@ -398,5 +402,70 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
     }
+  });
+
+  testWidgets('Mehrere KIs: Ollama als Ausweich hinzufügen, Haupt-KI bleibt', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session(multi: true, config: {
+      'provider': 'claude_code', 'model': 'sonnet', 'api_key_set': true, 'connections': [], 'fallback': ['k0'],
+    })));
+    await t.pumpAndSettle();
+    expect(find.text('WEITERE KIS (AUSWEICHEN)'), findsOneWidget);
+    await t.tap(find.text('Weitere KI hinzufügen'));
+    await t.pumpAndSettle();
+    // Das Claude-Abo gibt es nur einmal – nicht nochmal anbieten.
+    final sheet = find.byType(BottomSheet);
+    expect(find.descendant(of: sheet, matching: find.text('Claude-Abo (Pro/Max)')), findsNothing);
+    await t.tap(find.descendant(of: sheet, matching: find.text('Ollama')));
+    await t.pumpAndSettle();
+
+    expect(find.text('Weitere KI: Ollama'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Name (optional)'), 'Ollama Keller');
+    await t.enterText(find.widgetWithText(TextField, 'Adresse'), '10.0.0.5:11434');
+    await t.tap(find.text('Modelle laden'));
+    await t.pumpAndSettle();
+    expect(sent['POST /api/ai/models']!.single, containsPair('connection', ''));
+    await t.tap(find.text('qwen2.5:7b (4.7 GB)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Verbinden'));
+    await t.pumpAndSettle();
+
+    expect(sent['PUT /api/ai/config'], isNull);                 // Haupt-KI unverändert
+    final post = sent['POST /api/ai/connections']!.single as Map;
+    expect(post['provider'], 'ollama');
+    expect(post['name'], 'Ollama Keller');
+    expect(post['model'], 'qwen2.5:7b');
+    expect(sent['PUT /api/ai/routing']!.single, {'fallback': ['k0', 'k1']});
+    expect(sent['POST /api/ai/test'], hasLength(1));
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(sent['GET /api/ai/config'], hasLength(2));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Mehrere KIs: Übersicht zeigt Ausweich, abschalten', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session(multi: true, config: {
+      'provider': 'claude_code', 'model': 'sonnet', 'api_key_set': true, 'fallback': ['k1'],
+      'connections': [
+        {'id': 'k1', 'name': 'Ollama Keller', 'provider': 'ollama', 'model': 'qwen2.5:7b', 'api_key_set': false},
+      ],
+    })));
+    await t.pumpAndSettle();
+    expect(find.text('Ollama Keller'), findsOneWidget);
+    expect(find.textContaining('Ausweich 1'), findsOneWidget);
+    await t.tap(find.descendant(of: find.widgetWithText(ListTile, 'Ollama Keller'), matching: find.byType(PopupMenuButton<String>)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Nicht mehr ausweichen'));
+    await t.pumpAndSettle();
+    expect(sent['PUT /api/ai/routing']!.single, {'fallback': []});
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Ältere Server ohne ai-connections: kein Bereich für weitere KIs', (t) async {
+    _tall(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('WEITERE KIS (AUSWEICHEN)'), findsNothing);
   });
 }
