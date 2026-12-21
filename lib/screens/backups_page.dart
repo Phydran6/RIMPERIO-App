@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.21.30.00
+// Version:      2026.12.20.15.48.58
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
@@ -11,8 +11,12 @@
 //               (Taste drücken / Code wählen) direkt am Auftrag.
 //               Administratoren (nicht im Mandanten-Konto) bearbeiten einen
 //               Auftrag über den Stift bzw. Antippen (backup_job_edit_page).
-//               „Weiteres Ziel“ (Kopier-Knopf) legt für dieselbe Quelle
-//               Aufträge auf beliebig viele weitere Orte an (je Ort einer).
+//               Ab Server 0.48.0 („backup-multi-target“): ein Auftrag je
+//               System mit mehreren Orten – je Ort Name und Stand des letzten
+//               Laufs; mehrere Aufträge desselben Systems lassen sich
+//               zusammenführen (POST /api/backups/jobs/{id}/merge); im Verlauf
+//               steht der Ort je Lauf. Ältere Server: „Weiteres Ziel“
+//               (Kopier-Knopf) legt je weiterem Ort einen Auftrag an.
 //               Quelle: /api/backups. Neue Quellen legt die Weboberfläche an.
 //               Status „pausiert“ (ab Server 0.30.0): Teil-Übertragung, z. B. zu
 //               STRATO HiDrive, wartet auf das nächste Zeitfenster – mit
@@ -105,6 +109,42 @@ class _BackupsPageState extends State<BackupsPage> {
     if (await BackupJobEditPage.copy(context, j)) _key.currentState?.reload();
   }
 
+  /// Mehrere Aufträge desselben Systems (aus der Zeit „je Ort ein Auftrag“), älteste zuerst.
+  static List<List<Map<String, dynamic>>> _duplicates(List<Map<String, dynamic>> jobs) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final j in jobs) {
+      final key = j['system_key'];
+      if (key is! String || BackupJobEditPage.targetIds(j).isEmpty) continue;
+      groups.putIfAbsent(key, () => []).add(j);
+    }
+    return [
+      for (final g in groups.values)
+        if (g.length > 1) (g..sort((a, b) => ((a['id'] as int?) ?? 0).compareTo((b['id'] as int?) ?? 0))),
+    ];
+  }
+
+  Future<void> _merge(List<Map<String, dynamic>> group) async {
+    final keep = group.first;
+    final rest = group.skip(1).toList();
+    final ok = await confirmDialog(
+        context,
+        'Zu „${keep['name']}“ zusammenführen?',
+        '${rest.map((j) => '„${j['name']}“').join(', ')} gehen darin auf. Der Auftrag sichert dann an alle Orte; '
+            'Zeitplan, Aufbewahrung und Schlüssel bleiben die von „${keep['name']}“. Verlauf und Dateien bleiben erhalten.',
+        action: 'Zusammenführen');
+    if (!ok || !mounted) return;
+    try {
+      final out = await context.session.api!
+          .postJson('/api/backups/jobs/${keep['id']}/merge', {'job_ids': [for (final j in rest) j['id']]});
+      if (mounted) {
+        showInfo(context, '„${out['name']}“ sichert jetzt an ${BackupJobEditPage.targetIds(out).length} Orte.');
+      }
+      _key.currentState?.reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
@@ -161,6 +201,22 @@ class _BackupsPageState extends State<BackupsPage> {
                       style: TextStyle(color: cs.outline, fontSize: 12)),
                 ),
               const SectionHeader('Aufträge'),
+              if (context.session.hasCapability('backup-multi-target'))
+                for (final g in _duplicates(jobs))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    child: Card(
+                      color: cs.primaryContainer.withValues(alpha: 0.35),
+                      child: ListTile(
+                        leading: const Icon(Icons.merge_type_rounded),
+                        title: Text('${g.first['source_label'] ?? g.first['name']}: ${g.length} Aufträge'),
+                        subtitle: Text('${g.map((j) => '„${j['name']}“').join(', ')} – ein Auftrag mit mehreren Orten reicht.'),
+                        trailing: editable
+                            ? TextButton(onPressed: () => _merge(g), child: const Text('Zusammenführen'))
+                            : null,
+                      ),
+                    ),
+                  ),
               if (jobs.isEmpty)
                 const EmptyState(
                     icon: Icons.backup_outlined,
@@ -184,7 +240,10 @@ class _BackupsPageState extends State<BackupsPage> {
                                     icon: const Icon(Icons.edit_outlined),
                                     onPressed: () => _edit(j),
                                   ),
-                                if (editable && j['kind'] != 'nas_task' && j['kind'] != 'pve')
+                                if (editable &&
+                                    j['kind'] != 'nas_task' &&
+                                    j['kind'] != 'pve' &&
+                                    !context.session.hasCapability('backup-multi-target'))
                                   IconButton(
                                     tooltip: 'Weiteres Ziel',
                                     icon: const Icon(Icons.add_to_drive_rounded),
@@ -203,7 +262,12 @@ class _BackupsPageState extends State<BackupsPage> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: Wrap(spacing: 6, runSpacing: 6, children: [
-                          if ((j['target'] as Map?) != null) Pill('→ ${(j['target'] as Map)['name']}', color: cs.primary),
+                          for (final t in BackupJobEditPage.targets(j))
+                            Pill(
+                                '→ ${t['name']}${_targetState(t)}',
+                                color: t['last_run'] is Map
+                                    ? _runColor((t['last_run'] as Map)['status'] as String?, cs)
+                                    : cs.primary),
                           if (j['encrypt'] == true) const Pill('verschlüsselt', color: Color(0xFF30A46C), icon: Icons.lock_outline),
                           if (j['overdue'] == true) const Pill('überfällig', color: RimTheme.gold),
                           if (j['last_run'] != null)
@@ -229,11 +293,10 @@ class _BackupsPageState extends State<BackupsPage> {
                             ),
                           ]),
                         ),
-                      if ((j['last_run'] as Map?)?['error'] != null)
+                      for (final e in _errors(j))
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: Text('${(j['last_run'] as Map)['error']}',
-                              style: const TextStyle(color: Color(0xFFE5484D), fontSize: 12)),
+                          child: Text(e, style: const TextStyle(color: Color(0xFFE5484D), fontSize: 12)),
                         ),
                     ]),
                   ),
@@ -243,6 +306,32 @@ class _BackupsPageState extends State<BackupsPage> {
         },
       ),
     );
+  }
+
+  /// Stand eines Orts hinter dem Namen: „ ✓“, „ · Fehler“, „ · 2/4 Teile“ (nur Server ab 0.48.0).
+  static String _targetState(Map t) {
+    final r = t['last_run'];
+    if (r is! Map) return '';
+    return switch (r['status']) {
+      'done' => ' ✓',
+      'error' => ' · Fehler',
+      'paused' => _partsText(r).isEmpty ? ' · wartet' : _partsText(r),
+      'running' || 'waiting' => ' · läuft',
+      _ => '',
+    };
+  }
+
+  /// Fehler des letzten Laufs – bei mehreren Orten je Ort mit Namen.
+  static List<String> _errors(Map j) {
+    final ts = BackupJobEditPage.targets(j);
+    final bad = [
+      for (final t in ts)
+        if (t['last_run'] is Map && (t['last_run'] as Map)['status'] == 'error' && (t['last_run'] as Map)['error'] != null)
+          '${ts.length > 1 ? '${t['name']}: ' : ''}${(t['last_run'] as Map)['error']}',
+    ];
+    if (bad.isNotEmpty) return bad;
+    final e = (j['last_run'] as Map?)?['error'];
+    return e == null ? const [] : ['$e'];
   }
 
   static String _when(String? iso) {
@@ -298,7 +387,7 @@ class _BackupRunsPageState extends State<BackupRunsPage> {
                     itemBuilder: (context, i) {
                       final r = runs[i];
                       final canVerify = admin && r['status'] == 'done' && (r['file_name'] ?? '') != '' &&
-                          (r['detail'] as Map?)?['target_id'] != null;
+                          (r['target_id'] ?? (r['detail'] as Map?)?['target_id']) != null;
                       return ExpansionTile(
                         leading: Icon(
                             r['status'] == 'done'
@@ -307,7 +396,7 @@ class _BackupRunsPageState extends State<BackupRunsPage> {
                                     ? Icons.error_outline
                                     : Icons.hourglass_top_rounded,
                             color: _runColor(r['status'] as String?, cs)),
-                        title: Text('${r['job_name']}'),
+                        title: Text('${r['job_name']}${(r['target_name'] ?? '') != '' ? ' → ${r['target_name']}' : ''}'),
                         subtitle: Text(
                             '${relativeTime(r['started_at'] as String?)} · ${_runText(r['status'] as String?)} · ${fmtBytes(r['size_bytes'])}${_partsText(r)}'),
                         children: [

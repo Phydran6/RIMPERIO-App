@@ -2,7 +2,7 @@
 // Datei:        test/backup_job_edit_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.21.30.00
+// Version:      2026.12.21.09.00.00
 //
 // Beschreibung: Backup-Aufträge in der App bearbeiten, gegen einen simulierten
 //               Server: Stift am Auftrag → Bearbeiten-Seite, Name, Ordner und
@@ -11,7 +11,9 @@
 //               und Leser sehen keinen Stift. „Weiteres Ziel“: belegte Orte
 //               markiert, erster freier vorgeschlagen, je Ort ein POST mit
 //               „Name → Ort“. FRITZ!Box → Sicherung: ersten Auftrag direkt
-//               anlegen.
+//               anlegen. Server ab 0.48.0 („backup-multi-target“): Orte
+//               im Auftrag ankreuzen, PUT mit target_ids, ein POST beim
+//               Anlegen, Stand je Ort, gleiche Aufträge zusammenführen.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -29,6 +31,10 @@ import 'package:rimperio_app/ui/scope.dart';
 import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <http.Request>[];
+
+/// Server ab 0.48.0: Aufträge mit mehreren Orten.
+bool multi = false;
+List<Map<String, dynamic>>? jobsOverride;
 
 Map<String, dynamic> _job() => {
       'id': 3,
@@ -63,6 +69,21 @@ Map<String, dynamic> _job() => {
       'running': false,
     };
 
+Map<String, dynamic> _multiJob({int id = 3, String name = 'Fileserver', List<int> ids = const [1]}) {
+  const names = {1: 'NAS1', 4: 'Wolke', 5: 'HiDrive'};
+  return {
+    ..._job(),
+    'id': id,
+    'name': name,
+    'system_key': 'files:a1',
+    'target_id': ids.first,
+    'target_ids': ids,
+    'targets': [
+      for (final t in ids) {'id': t, 'name': names[t], 'kind': 'smb', 'last_run': null},
+    ],
+  };
+}
+
 Object? _route(http.Request r) {
   switch (r.url.path) {
     case '/api/fritzbox/7/backups':
@@ -70,8 +91,12 @@ Object? _route(http.Request r) {
     case '/api/backups/overview':
       return {'jobs': 1, 'failed': 0, 'overdue': 0, 'stored_bytes': 0, 'key': null};
     case '/api/backups/jobs':
-      if (r.method == 'POST') return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>(), 'id': 9};
-      return [_job()];
+      if (r.method == 'POST') {
+        return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>(), 'id': 9, if (multi) 'merged': false};
+      }
+      return jobsOverride ?? [_job()];
+    case '/api/backups/jobs/3/merge':
+      return {..._multiJob(), 'target_ids': [1, 4]};
     case '/api/backups/jobs/3':
       return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>()};
     case '/api/backups/targets':
@@ -95,7 +120,7 @@ Session _session({bool admin = true, bool provider = true}) {
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
     'server': {
-      'capabilities': ['backup-jobs'],
+      'capabilities': ['backup-jobs', if (multi) 'backup-multi-target'],
       'version': 'test',
     },
     'user': {'username': 'admin', 'is_admin': admin, 'role': admin ? 'admin' : 'viewer'},
@@ -121,7 +146,11 @@ void _big(WidgetTester t) {
 }
 
 void main() {
-  setUp(requests.clear);
+  setUp(() {
+    requests.clear();
+    multi = false;
+    jobsOverride = null;
+  });
 
   testWidgets('Auftrag bearbeiten: Name, Ordner, wöchentlich – PUT mit allem', (t) async {
     _big(t);
@@ -279,6 +308,114 @@ void main() {
     expect(body['target_id'], 1);
     expect(body['encrypt'], true);
     expect((body['schedule'] as Map)['type'], 'weekly');
+  });
+
+  testWidgets('Mehrere Orte: im Auftrag ankreuzen, PUT mit target_ids', (t) async {
+    _big(t);
+    multi = true;
+    jobsOverride = [_multiJob()];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    // kein „Weiteres Ziel“ mehr, Orte stecken im Auftrag
+    expect(find.byTooltip('Weiteres Ziel'), findsNothing);
+    await t.tap(find.byTooltip('Bearbeiten'));
+    await t.pumpAndSettle();
+    expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'NAS1')).value, true);
+    expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Wolke')).value, false);
+    expect(find.widgetWithText(CheckboxListTile, 'Server-Ordner'), findsNothing);
+    await t.tap(find.widgetWithText(CheckboxListTile, 'Wolke'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Speichern'));
+    await t.pumpAndSettle();
+    final body = jsonDecode(requests.singleWhere((r) => r.method == 'PUT').body) as Map<String, dynamic>;
+    expect(body['target_ids'], [1, 4]);
+    expect(body['target_id'], 1);
+  });
+
+  testWidgets('Mehrere Orte: ohne Ort nicht speichern', (t) async {
+    _big(t);
+    multi = true;
+    jobsOverride = [_multiJob()];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Bearbeiten'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckboxListTile, 'NAS1'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Speichern'));
+    await t.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'PUT'), isEmpty);
+  });
+
+  testWidgets('Mehrere Orte: Stand und Fehler je Ort', (t) async {
+    _big(t);
+    multi = true;
+    final j = _multiJob(ids: [1, 4]);
+    (j['targets'] as List)[0]['last_run'] = {'status': 'done'};
+    (j['targets'] as List)[1]['last_run'] = {'status': 'error', 'error': 'kein Platz'};
+    jobsOverride = [j];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('→ NAS1 ✓'), findsOneWidget);
+    expect(find.text('→ Wolke · Fehler'), findsOneWidget);
+    expect(find.text('Wolke: kein Platz'), findsOneWidget);
+  });
+
+  testWidgets('Mehrere Orte: gleiche Aufträge zusammenführen', (t) async {
+    _big(t);
+    multi = true;
+    jobsOverride = [
+      _multiJob(id: 6, name: 'Fileserver → Wolke', ids: [4]),
+      _multiJob(),
+    ];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('fs01: /etc: 2 Aufträge'), findsOneWidget);
+    await t.tap(find.widgetWithText(TextButton, 'Zusammenführen'));
+    await t.pumpAndSettle();
+    // der älteste Auftrag bleibt
+    expect(find.text('Zu „Fileserver“ zusammenführen?'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'Zusammenführen'));
+    await t.pumpAndSettle();
+    final post = requests.singleWhere((r) => r.method == 'POST');
+    expect(post.url.path, '/api/backups/jobs/3/merge');
+    expect(jsonDecode(post.body), {
+      'job_ids': [6],
+    });
+  });
+
+  testWidgets('Älterer Server: kein Zusammenführen-Hinweis', (t) async {
+    _big(t);
+    jobsOverride = [
+      _multiJob(id: 6, name: 'Fileserver → Wolke', ids: [4]),
+      _multiJob(),
+    ];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(find.text('Zusammenführen'), findsNothing);
+    expect(find.byTooltip('Weiteres Ziel'), findsWidgets);
+  });
+
+  testWidgets('FRITZ!Box mit mehreren Orten: ein POST mit target_ids', (t) async {
+    _big(t);
+    multi = true;
+    await t.pumpWidget(SessionScope(
+      session: _session(),
+      child: MaterialApp(theme: RimTheme.dark(), home: const FritzBackupPage(id: 7, name: 'Box')),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Backup-Auftrag anlegen'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckboxListTile, 'HiDrive'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Anlegen'));
+    await t.pumpAndSettle();
+    final posts = requests.where((r) => r.method == 'POST').toList();
+    expect(posts.length, 1);
+    final body = jsonDecode(posts.single.body) as Map<String, dynamic>;
+    expect(body['name'], 'Box – Konfiguration');
+    expect(body['target_ids'], [1, 5]);
+    expect(body['target_id'], 1);
   });
 
   test('Name ohne Ort und gleiche Quelle', () {
