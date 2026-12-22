@@ -2,7 +2,7 @@
 // Datei:        lib/screens/dashboard_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.30.22.00.00
+// Version:      2026.12.23.00.10.00
 //
 // Beschreibung: Startbildschirm — „Was ist los?“ (Analyse-Chat), Logs heute,
 //               Probleme, Geräte, offene Freigaben und die Verteilung nach Schweregrad.
@@ -75,12 +75,8 @@ class DashboardPage extends StatelessWidget {
               ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverGrid.count(
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.35,
-                children: [
+              sliver: SliverToBoxAdapter(
+                child: StatGrid(spacing: 12, children: [
                   StatTile(
                     icon: Icons.receipt_long_rounded,
                     label: 'Logs heute',
@@ -123,7 +119,7 @@ class DashboardPage extends StatelessWidget {
                       label: 'Logs gesamt',
                       value: fmtInt(sum['logs_total']),
                     ),
-                ],
+                ]),
               ),
             ),
             if (failedRuns > 0)
