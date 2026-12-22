@@ -2,13 +2,14 @@
 // Datei:        test/container_config_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.20.40.00
+// Version:      2026.12.22.23.55.00
 //
 // Beschreibung: Einstellungen eines Zusatzdienstes gegen einen simulierten
 //               Server: YAML laden, prüfen (Fehler von docker compose wird
 //               angezeigt), speichern und anwenden – der Auftrag erscheint
 //               danach auf der Zusatzdienste-Seite. Ohne Fähigkeit
 //               „container-config“ gibt es den Hinweis auf das Server-Update.
+//               „Ändern“ übernimmt Abschnitte in die Anpassung.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -24,6 +25,7 @@ import 'package:rimperio_app/ui/scope.dart';
 import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <http.Request>[];
+var customized = true;
 var applied = false;
 
 http.Response _json(Object data, [int status = 200]) =>
@@ -55,8 +57,10 @@ Session _session({bool capable = true}) {
       case 'GET /api/app/server/containers/postgres/config':
         return _json({
           'component': 'postgres', 'service': 'postgres', 'file': 'docker-compose.override.yml',
-          'content': 'mem_limit: 1g\n', 'customized': true, 'template': '# Vorlage\n',
-          'effective': 'image: postgres:17-alpine\nmem_limit: 1g\n', 'effective_error': '',
+          'content': customized ? 'mem_limit: 1g\n' : '', 'customized': customized, 'template': '# Vorlage\n',
+          'effective': 'image: postgres:17-alpine\nmem_limit: 1g\ncontainer_name: rimperio-ext-postgres\n'
+              'environment:\n  TZ: UTC\n  POSTGRES_PASSWORD: ••••••\n'
+              'ports:\n- 127.0.0.1:5432:5432\n', 'effective_error': '',
           'critical': true, 'hints': ['Listen werden ergänzt.'],
         });
       case 'POST /api/app/server/containers/postgres/config/check':
@@ -91,6 +95,7 @@ void main() {
   setUp(() {
     requests.clear();
     applied = false;
+    customized = true;
   });
 
   testWidgets('Einstellungen: laden, prüfen, speichern und anwenden', (t) async {
@@ -108,9 +113,9 @@ void main() {
     expect(t.widget<TextField>(editor).controller!.text, 'mem_limit: 1g\n');
 
     // Wirksame Einstellung ansehen.
-    await t.tap(find.text('Wirksam'));
+    await t.tap(find.text('Aktuell'));
     await t.pumpAndSettle();
-    expect(find.textContaining('image: postgres:17-alpine'), findsOneWidget);
+    expect(find.textContaining('image: postgres:17-alpine', findRichText: true), findsOneWidget);
     await t.tap(find.text('Anpassung'));
     await t.pumpAndSettle();
 
@@ -135,6 +140,82 @@ void main() {
     expect(jsonDecode(put.body), {'content': 'mem_limit: 2g\n', 'apply': true});
     expect(find.text('PostgreSQL – Einstellungen'), findsNothing);
     expect(find.text('Einstellung wird angewendet…'), findsOneWidget);
+  });
+
+  testWidgets('Ohne Anpassung: Aktuelles zuerst, Abschnitte übernehmen', (t) async {
+    customized = false;
+    t.view.physicalSize = const Size(1080, 3200);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+
+    await t.pumpWidget(_wrap(_session(), const ContainersPage()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einstellungen'));
+    await t.pumpAndSettle();
+
+    final editor = find.byKey(const Key('config-editor'));
+    String text() => t.widget<TextField>(editor).controller!.text;
+    expect(editor, findsNothing);
+    expect(find.byKey(const Key('change-container_name')), findsNothing);
+
+    // Listen ersetzen, statt sie zu verdoppeln.
+    await t.tap(find.byKey(const Key('change-ports')));
+    await t.pumpAndSettle();
+    expect(text(), 'ports: !override\n- 127.0.0.1:5432:5432\n');
+
+    // Umgebung: nur die gewählte Variable, Geheimnisse gar nicht.
+    await t.tap(find.text('Aktuell'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('change-environment')));
+    await t.pumpAndSettle();
+    expect(t.widget<ListTile>(find.widgetWithText(ListTile, 'POSTGRES_PASSWORD')).enabled, isFalse);
+    await t.tap(find.widgetWithText(ListTile, 'TZ'));
+    await t.pumpAndSettle();
+    expect(text(), 'ports: !override\n- 127.0.0.1:5432:5432\nenvironment:\n  TZ: UTC\n');
+
+    // Baustein landet unter dem vorhandenen Schlüssel.
+    await t.tap(find.byTooltip('Baustein einfügen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Port zusätzlich öffnen'));
+    await t.pumpAndSettle();
+    expect(text(), startsWith('ports: !override\n- 127.0.0.1:5432:5432\n- "127.0.0.1:8081:80"\nenvironment:'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Schmales Handy mit Tastatur: nichts läuft über', (t) async {
+    t.view.physicalSize = const Size(720, 1280);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+
+    await t.pumpWidget(_wrap(_session(), const ContainersPage()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einstellungen'));
+    await t.pumpAndSettle();
+    final editor = find.byKey(const Key('config-editor'));
+    await t.tap(editor);
+    t.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await t.pumpAndSettle();
+    expect(find.text('Speichern und anwenden'), findsNothing);
+    expect(find.byTooltip('Einrücken'), findsOneWidget);
+
+    // Die Tastatur geht auf und zu, während das Menü offen ist: der Baustein
+    // kommt trotzdem an, und der Editor bleibt derselbe.
+    final state = t.state(find.byType(EditableText));
+    await t.tap(find.byTooltip('Baustein einfügen'));
+    await t.pumpAndSettle();
+    t.view.viewInsets = FakeViewPadding.zero;
+    await t.pumpAndSettle();
+    await t.tap(find.text('Umgebungsvariable'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(editor).controller!.text, 'mem_limit: 1g\nenvironment:\n  TZ: Europe/Berlin\n');
+    expect(t.state(find.byType(EditableText)), same(state));
+    expect(t.widget<TextField>(editor).focusNode!.hasFocus, isTrue);
+
+    // Lange Zeilen brechen nicht um: das Feld wird breiter als der Schirm.
+    await t.enterText(editor, 'command: ${'x' * 200}\n');
+    await t.pumpAndSettle();
+    expect(t.getSize(editor).width, greaterThan(1000));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('Ungespeicherte Änderung: Zurück fragt nach', (t) async {
