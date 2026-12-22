@@ -2,23 +2,33 @@
 // Datei:        lib/screens/server_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.22.23.58.00
 //
 // Beschreibung: RIMPERIO selbst aktualisieren — installierter und
 //               verfügbarer Stand, Update starten (vorher Sicherung) und das
 //               Protokoll mitlesen. Während des Updates ist der Server kurz
 //               nicht erreichbar; die Seite fragt einfach weiter.
-//               Quelle: /api/app/server/update. Die Zusatzdienste (Open
-//               WebUI & Co.) haben ihre eigene Seite – Verweis unten.
+//               „Auf GitHub ansehen“ öffnet das Release des verfügbaren
+//               Stands. Quelle: /api/app/server/update. Die Zusatzdienste
+//               (Open WebUI & Co.) haben einen eigenen Bereich unter „Mehr“.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
-import 'containers_page.dart';
+
+const _serverReleases = 'https://github.com/Phydran6/RIMPERIO-Server/releases';
+
+/// GitHub-Seite zum Update-Stand: das Release, wenn der Server einem Tag folgt,
+/// sonst (Zweig, unbekannt) die Liste aller Releases.
+Uri serverReleaseUri(Object? targetRef) {
+  final ref = '${targetRef ?? ''}';
+  return Uri.parse(RegExp(r'^v\d[\w.\-]*$').hasMatch(ref) ? '$_serverReleases/tag/$ref' : _serverReleases);
+}
 
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key});
@@ -39,8 +49,12 @@ class _ServerPageState extends State<ServerPage> {
   @override
   void initState() {
     super.initState();
-    _load();
-    _loadAuto();
+    // Erst nach dem ersten Bild: vorher ist die Sitzung (SessionScope) nicht greifbar.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _load();
+      _loadAuto();
+    });
   }
 
   @override
@@ -92,6 +106,12 @@ class _ServerPageState extends State<ServerPage> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  Future<void> _openGitHub() async {
+    final uri = serverReleaseUri(_st?['target_ref']);
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!ok && mounted) showInfo(context, 'Konnte $uri nicht öffnen.');
   }
 
   Future<void> _follow() async {
@@ -155,6 +175,14 @@ class _ServerPageState extends State<ServerPage> {
               ]),
               const SizedBox(height: 12),
               if (st['reason'] != null) Text('${st['reason']}', style: TextStyle(color: cs.onSurfaceVariant)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _openGitHub,
+                  icon: const Icon(Icons.open_in_new_rounded),
+                  label: const Text('Auf GitHub ansehen'),
+                ),
+              ),
               if (st['host_access'] != true) ...[
                 const SizedBox(height: 12),
                 Text('Kein Zugriff auf den Host – das Update geht nur auf der Kommandozeile:',
@@ -212,18 +240,6 @@ class _ServerPageState extends State<ServerPage> {
                   padding: const EdgeInsets.all(10),
                   child: SelectableText(_log.isEmpty ? '…' : _log.join('\n'),
                       style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Color(0xFFE5E7EB))),
-                ),
-              ],
-              if (context.session.isAdmin && context.session.hasCapability('server-containers')) ...[
-                const SizedBox(height: 8),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.extension_outlined),
-                    title: const Text('Zusatzdienste'),
-                    subtitle: const Text('Open WebUI, n8n, Portainer, Caddy & Co. werden getrennt aktualisiert'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => ContainersPage.open(context),
-                  ),
                 ),
               ],
               if ((st['notes'] ?? '').toString().isNotEmpty) ...[

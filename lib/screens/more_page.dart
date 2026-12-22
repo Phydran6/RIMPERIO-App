@@ -2,10 +2,11 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.12.00.00
+// Version:      2026.12.22.23.58.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
+//               Zusatzdienste (eigener Abschnitt),
 //               Dienste-Status, Agent-Update, Alarme & RAID, Hypervisoren, Schwachstellen,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden.
@@ -305,12 +306,6 @@ class _MorePageState extends State<MorePage> {
               title: 'RIMPERIO-Server',
               subtitle: 'Version und Update des Servers',
               onTap: () => ServerPage.open(context)),
-        if (s.isAdmin && s.isProvider)
-          _area(caps, 'server-containers',
-              icon: Icons.extension_outlined,
-              title: 'Zusatzdienste',
-              subtitle: 'Open WebUI, n8n, Portainer & Co.: Version, Neuigkeiten, selbst aktualisieren',
-              onTap: () => ContainersPage.open(context)),
         _area(caps, 'snmp-status',
             icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
         _area(caps, 'agent-update',
@@ -324,6 +319,15 @@ class _MorePageState extends State<MorePage> {
               title: 'Dienste-Status',
               subtitle: 'Sind alle Teile des RIMPERIO-Servers online? Mit Endpunkten zum Prüfen',
               onTap: () => StatusPage.open(context)),
+        // Fremde Dienste auf dem Server: getrennt von RIMPERIO selbst aktualisiert.
+        if (s.isAdmin && s.isProvider) ...[
+          const SectionHeader('Zusatzdienste'),
+          _area(caps, 'server-containers',
+              icon: Icons.extension_outlined,
+              title: 'Open WebUI, n8n, Portainer & Co.',
+              subtitle: 'Version, Neuigkeiten, Einstellungen, selbst aktualisieren',
+              onTap: () => ContainersPage.open(context)),
+        ],
         const SectionHeader('Sicherheit'),
         SwitchListTile(
           secondary: const Icon(Icons.fingerprint_rounded),
