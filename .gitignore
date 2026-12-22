@@ -13,7 +13,6 @@
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-pubspec.lock
 .metadata
 
 # IDE

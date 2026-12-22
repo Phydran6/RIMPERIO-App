@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.06.12.00.00
+# Version:      2026.12.21.23.30.00
 # Beschreibung: Bei jedem Push/PR: Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
 #               Play-Store-Bundle (AAB, nur mit Signatur-Secrets) und iOS
@@ -139,7 +139,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc  # v2.24.0
         with:
           channel: stable
           cache: true
@@ -243,7 +243,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc  # v2.24.0
         with:
           channel: stable
           cache: true
@@ -273,7 +273,7 @@ jobs:
 
       # Zuerst Universal-APK und AAB, danach die APKs je Prozessortyp: ältere
       # App-Ausgaben nehmen die erste APK des Releases.
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           tag_name: v${{ needs.version.outputs.name }}
           target_commitish: ${{ github.sha }}
