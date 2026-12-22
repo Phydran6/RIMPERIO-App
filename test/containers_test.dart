@@ -2,12 +2,12 @@
 // Datei:        test/containers_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.11.18.10.00
+// Version:      2026.12.22.23.55.00
 //
 // Beschreibung: Zusatzdienste gegen einen simulierten Server: Open WebUI mit
 //               laufender und neuer Version, „Was ist neu?“, Update mit
 //               Sicherungsfrage (Auftrag läuft, dann fertig) und „Auf Updates
-//               prüfen“ mit force=true.
+//               prüfen“ mit force=true. Baudatum statt „Version unbekannt“.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -141,6 +141,14 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Update fertig'), findsOneWidget);
     expect(requests.last.url.queryParameters['force'], 'true');
+  });
+
+  test('Image ohne Versionsnummer zeigt das Baudatum', () {
+    expect(containerVersionText({'installed': '1.6.0', 'build_date': '2026-12-22T12:00:00Z'}), 'Version 1.6.0');
+    expect(
+        containerVersionText({'installed': '', 'build_date': '2026-12-20T12:00:00.795258389Z', 'base': 'HAProxy 3.4.10'}),
+        'Stand 20.12.2026 (HAProxy 3.4.10)');
+    expect(containerVersionText({'installed': ''}), 'Version unbekannt');
   });
 
   testWidgets('Auf Updates prüfen fragt am Zwischenspeicher vorbei', (t) async {
