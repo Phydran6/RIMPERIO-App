@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.19.19.30.00
+// Version:      2026.12.23.00.10.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -202,8 +202,8 @@ class Api {
     return data is Map<String, dynamic> ? data : {'result': data};
   }
 
-  Future<Map<String, dynamic>> delete(String path) async {
-    final res = await _send(() => _http.delete(server.resolve(path), headers: _headers));
+  Future<Map<String, dynamic>> delete(String path, {Duration? timeout}) async {
+    final res = await _send(() => _http.delete(server.resolve(path), headers: _headers), timeout: timeout);
     final data = _decode(res);
     return data is Map<String, dynamic> ? data : {'result': data};
   }
