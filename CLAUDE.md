@@ -12,6 +12,11 @@ dann mergen. Gemergt wird über die API:
 gh api -X PUT repos/Phydran6/RIMPERIO-App/pulls/<NR>/merge -f merge_method=merge
 ```
 
+## Wann die CI läuft
+
+Bei jedem Pull Request und bei jedem Push auf `main`. Ein Branch ohne PR wird
+nicht automatisch geprüft (von Hand über „Run workflow“ möglich).
+
 ## Version
 
 `version:` in `pubspec.yaml` (MAJOR.MINOR.PATCH, ohne `+Code`). Neue Funktion:
