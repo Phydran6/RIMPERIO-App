@@ -2,7 +2,7 @@
 // Datei:        test/pages_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.29.02.00.00
+// Version:      2026.12.22.22.56.05
 //
 // Beschreibung: Die neuen Bereiche gegen einen simulierten Server: Logs
 //               ansehen (ohne Info/Hinweis, Filter ohne „ab“), Logs suchen
@@ -205,6 +205,10 @@ Object? _route(http.Request r) {
          'online': true, 'detecting': false, 'detected_count': 2, 'confirmed_count': 2, 'new_count': 0,
          'gone_count': 0, 'last_check': {'ok': false, 'at': '2026-11-30T10:00:00Z', 'context': 'x', 'problems': ['a']},
          'error': null},
+        for (final (host, check) in [('ok1', {'ok': true, 'at': '2026-11-30T10:00:00Z'}), ('neu1', null)])
+          {'agent_uid': host, 'hostname': host, 'platform': 'linux', 'status': 'confirmed', 'required': true,
+           'online': false, 'detecting': false, 'detected_count': 1, 'confirmed_count': 1, 'new_count': 0,
+           'gone_count': 0, 'last_check': check, 'error': null},
       ];
     case '/api/patching/agents/u1/systems':
     case '/api/patching/agents/u1/systems/confirm':
@@ -437,6 +441,13 @@ void main() {
     expect(find.text('1 Rechner warten auf Bestätigung'), findsOneWidget);
     expect(find.text('wartet auf Bestätigung'), findsOneWidget);
     expect(find.text('pve1'), findsOneWidget);
+    // Jedes Schild benennt, was seine Farbe meint – nie „bestätigt“ in Rot.
+    expect(find.text('Problem'), findsOneWidget);
+    expect(find.text('alle laufen'), findsOneWidget);
+    expect(find.text('noch nicht geprüft'), findsOneWidget);
+    expect(find.text('bestätigt'), findsNothing);
+    expect(find.text('online'), findsNWidgets(2));
+    expect(find.text('offline'), findsNWidgets(2));
     await t.tap(find.text('web01'));
     await t.pumpAndSettle();
     expect(find.text('DIENSTE (2)'), findsOneWidget);
