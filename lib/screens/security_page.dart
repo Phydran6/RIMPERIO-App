@@ -2,7 +2,7 @@
 // Datei:        lib/screens/security_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.19.25.49
+// Version:      2026.12.23.13.23.16
 //
 // Beschreibung: Sicherheit eines Rechners bzw. aller Rechner: Kennzahl,
 //               Lücken in installierten Paketen (mit Update), aktiv
@@ -15,6 +15,8 @@
 //               automatischen Behebung je Prüfung und Lücke, "braucht
 //               dich", Jetzt beheben:
 //                 POST /api/rmm/agents/{uid}/vulns/fix {"key"} (Admin)
+//               Lücken stehen getrennt nach fehlgeschlagen, braucht dich,
+//               läuft automatisch und abgelehnt.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -70,6 +72,32 @@ const fixLabel = <String, String>{
   'off': 'automatisch aus',
 };
 
+/// Überschriften der Lücken, in der Reihenfolge der Anzeige.
+const cveGroupLabel = <String, String>{
+  'failed': 'Fehlgeschlagen',
+  'you': 'Braucht dich',
+  'auto': 'Läuft automatisch',
+  'declined': 'Abgelehnt',
+};
+
+/// Wer ist bei dieser Lücke dran? (Schlüssel aus [cveGroupLabel])
+String cveGroup(Map<String, dynamic> i) {
+  final fix = (i['fix'] as Map?) ?? const {};
+  final state = fix['state'];
+  if (state == 'failed' || state == 'declined') return '$state';
+  return state == 'approval' || fix['escalated'] == true ? 'you' : 'auto';
+}
+
+/// Lücken je Gruppe, leere fehlen. Ohne Stand der Behebung (älterer Server
+/// oder Behebung abgeschaltet) gibt es keine Gruppen.
+Map<String, List<Map<String, dynamic>>> groupCves(List<Map<String, dynamic>> items) {
+  if (!items.any((i) => i['fix'] is Map)) return const {};
+  return {
+    for (final g in cveGroupLabel.keys)
+      if (items.any((i) => cveGroup(i) == g)) g: items.where((i) => cveGroup(i) == g).toList(),
+  };
+}
+
 /// Untertitel einer Prüfung: Angabe des Agents und Stand der Behebung.
 String? checkSubtitle(Map<String, dynamic> c) {
   final fix = (c['fix'] as Map?)?.cast<String, dynamic>();
@@ -117,6 +145,7 @@ class SecurityPage extends StatelessWidget {
           final updates = ((config['updates'] as List?) ?? const []).cast<Map<String, dynamic>>();
           final eol = (config['eol'] as Map?)?.cast<String, dynamic>();
           final items = ((cve?['items'] as List?) ?? const []).cast<Map<String, dynamic>>();
+          final groups = groupCves(items);
           final offline = ((d['fix'] as Map?)?['offline'] as Map?)?.cast<String, dynamic>();
           final canFix = s.isAdmin && s.hasCapability('rmm-vulns-autofix');
           if (d['cve'] == null && d['config'] == null) {
@@ -219,7 +248,15 @@ class SecurityPage extends StatelessWidget {
                     if ((cve['unfixed'] ?? 0) != 0) '${cve['unfixed']} weitere ohne Update vom Hersteller',
                   ].join(' · ')),
                 ),
-                for (final i in items.take(200)) _cveTile(context, i),
+                if (groups.isEmpty)
+                  for (final i in items.take(200)) _cveTile(context, i),
+                for (final g in groups.entries)
+                  ExpansionTile(
+                    key: PageStorageKey('cve-${g.key}'),
+                    initiallyExpanded: g.key == 'failed' || g.key == 'you',
+                    title: Text('${cveGroupLabel[g.key]} (${g.value.length})'),
+                    children: [for (final i in g.value.take(200)) _cveTile(context, i)],
+                  ),
               ],
               const SizedBox(height: 24),
             ]),
