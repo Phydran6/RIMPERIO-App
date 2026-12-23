@@ -2,7 +2,7 @@
 // Datei:        lib/ui/widgets.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.23.00.10.00
 //
 // Beschreibung: Gemeinsame Bausteine: Lade-/Fehler-/Leer-Zustand, Zeitangaben,
 //               Kacheln, Abzeichen, Hinweis bei unverschlüsselter Verbindung.
@@ -281,6 +281,28 @@ class StatTile extends StatelessWidget {
   }
 }
 
+/// Kacheln zu zweit nebeneinander. Die Höhe folgt dem Inhalt (auch bei großer
+/// Systemschrift) – ein festes Seitenverhältnis schneidet die Beschriftung ab.
+class StatGrid extends StatelessWidget {
+  final List<Widget> children;
+  final double spacing;
+  const StatGrid({super.key, required this.children, this.spacing = 8});
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        for (var i = 0; i < children.length; i += 2) ...[
+          if (i > 0) SizedBox(height: spacing),
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: children[i]),
+              SizedBox(width: spacing),
+              Expanded(child: i + 1 < children.length ? children[i + 1] : const SizedBox()),
+            ]),
+          ),
+        ],
+      ]);
+}
+
 class Pill extends StatelessWidget {
   final String text;
   final Color color;
@@ -294,7 +316,7 @@ class Pill extends StatelessWidget {
       decoration: BoxDecoration(color: color.withValues(alpha: .15), borderRadius: BorderRadius.circular(20)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 12, color: color), const SizedBox(width: 4)],
-        Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        Flexible(child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600))),
       ]),
     );
   }

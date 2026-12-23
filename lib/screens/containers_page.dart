@@ -2,7 +2,7 @@
 // Datei:        lib/screens/containers_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.20.40.00
+// Version:      2026.12.22.23.55.00
 //
 // Beschreibung: Zusatzdienste des RIMPERIO-Servers selbst aktualisieren –
 //               Open WebUI, n8n, Portainer, Caddy, PostgreSQL & Co. Je Dienst
@@ -15,6 +15,8 @@
 //               „Einstellungen“ öffnet je Dienst das Compose-YAML
 //               (ContainerConfigPage, ab Server 0.39.0); das Anwenden läuft als
 //               Auftrag wie ein Update und erscheint hier mit Fortschritt.
+//               Images ohne Versionsnummer zeigen ihr Baudatum (ab Server
+//               0.62.3).
 //               Quelle: /api/app/server/containers (Server 0.24.0).
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -36,9 +38,25 @@ const _labels = {
   'postgres': 'PostgreSQL',
   'postfix': 'Postfix',
   'guacd': 'guacd (Fernzugriff)',
+  'docker-proxy': 'Docker-Proxy',
 };
 
 String containerLabel(Map item) => _labels['${item['component']}'] ?? '${item['component'] ?? item['name']}';
+
+/// „Version 2.11.9“ – oder, wenn das Image keine nennt, sein Baudatum
+/// („Stand 20.12.2026 (HAProxy 3.4.10)“).
+String containerVersionText(Map item) {
+  final installed = '${item['installed'] ?? ''}';
+  final base = '${item['base'] ?? ''}';
+  final built = DateTime.tryParse('${item['build_date'] ?? ''}')?.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final text = installed.isNotEmpty
+      ? 'Version $installed'
+      : built != null
+          ? 'Stand ${two(built.day)}.${two(built.month)}.${built.year}'
+          : 'Version unbekannt';
+  return base.isEmpty ? text : '$text ($base)';
+}
 
 const _green = Color(0xFF30A46C);
 const _red = Color(0xFFE5484D);
@@ -364,7 +382,7 @@ class _ContainersPageState extends State<ContainersPage> {
           ]),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('Version ${installed.isEmpty ? 'unbekannt' : installed}',
+            Text(containerVersionText(item),
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             if (item['newer'] == true)
               Pill('$latest erschienen', color: RimTheme.gold, icon: Icons.arrow_upward_rounded)
