@@ -2,7 +2,7 @@
 // Datei:        lib/screens/devices_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.12.00.00
+// Version:      2026.12.22.22.50.41
 //
 // Beschreibung: Geräte mit Online-Zustand (/api/app/devices). Antippen zeigt,
 //               was mit dem Gerät geht: Logs, Analyse-Chat, und bei Rechnern mit
@@ -130,8 +130,11 @@ class _DevicesPageState extends State<DevicesPage> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      // Volle Höhe erlauben und scrollen – sonst schneidet das Blatt unten ab.
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: ListView(shrinkWrap: true, children: [
           ListTile(
             title: Text(host, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text([if (e['os'] != null) e['os'], if (e['ip'] != null) e['ip']].join(' · ')),

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/logs_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.21.10.00.00
+// Version:      2026.12.22.22.50.41
 //
 // Beschreibung: Logs — endlose Liste (Cursor: before_id). Zwei Arten:
 //                 * Ansehen: nur Warnungen und Schlimmeres. Info und Hinweis
@@ -453,8 +453,11 @@ class _LogDetailPageState extends State<LogDetailPage> {
     final scope = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      // Volle Höhe erlauben und scrollen – sonst schneidet das Blatt unten ab.
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: ListView(shrinkWrap: true, children: [
           const ListTile(
             title: Text('Diese Meldung sperren'),
             subtitle: Text('Meldungen dieser Art (Zahlen, IPs, IDs egal) werden ab sofort nicht mehr gespeichert. '
