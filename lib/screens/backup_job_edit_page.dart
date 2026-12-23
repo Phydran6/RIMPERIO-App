@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backup_job_edit_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.15.48.31
+// Version:      2026.12.23.00.10.00
 //
 // Beschreibung: Backup-Auftrag bearbeiten oder anlegen (Administratoren,
 //               nicht im Mandanten-Konto): Name, Quelle (RIMPERIO-Bereiche
@@ -21,6 +21,9 @@
 //               Ort wählbar – keiner = nur Proxmox-Speicher, sonst weiter an
 //               HiDrive, S3, NAS … mit Verschlüsselung, Aufbewahrung und
 //               „Kopie zusätzlich in Proxmox behalten“.
+//               Entfernen (deleteBackupJob, auch aus der Übersicht): DELETE
+//               /api/backups/jobs/{id}, auf Wunsch samt Dateien an den Orten.
+//               Neue Quellen wählt backup_job_new_page.
 //               Dieselben Regeln wie die Weboberfläche (Backup → Aufträge).
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -33,6 +36,60 @@ const _types = {'daily': 'täglich', 'weekly': 'wöchentl.', 'hourly': 'stündl.
 
 /// Darf der angemeldete Benutzer Aufträge ändern? Mandanten sehen sie nur.
 bool canEditBackupJobs(BuildContext context) => context.session.isAdmin && context.session.isProvider;
+
+/// Auftrag nach Rückfrage entfernen; Dateien an den Orten nur, wenn angekreuzt.
+/// [onStart]: nach der Rückfrage, bevor gelöscht wird. Liefert true, wenn der Auftrag weg ist.
+Future<bool> deleteBackupJob(BuildContext context, Map<String, dynamic> job, {VoidCallback? onStart}) async {
+  final hasFiles = BackupJobEditPage.targetIds(job).isNotEmpty;
+  var files = false;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: Text('„${job['name']}“ löschen?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Der Auftrag läuft dann nicht mehr.'),
+            if (hasFiles) ...[
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: files,
+                title: const Text('Auch die gespeicherten Sicherungen löschen'),
+                subtitle: Text(files
+                    ? 'Nicht umkehrbar: ${BackupJobEditPage.targetNames(job)}'
+                    : 'Sonst bleiben die Dateien an den Orten'),
+                onChanged: (v) => setLocal(() => files = v == true),
+              ),
+            ],
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40), backgroundColor: const Color(0xFFE5484D), foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Löschen'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+  onStart?.call();
+  try {
+    // Mit Dateien fragt der Server jeden Ort – das dauert länger als üblich.
+    await context.session.api!.delete('/api/backups/jobs/${job['id']}?delete_files=$files',
+        timeout: files ? const Duration(minutes: 5) : null);
+    if (context.mounted) showInfo(context, '„${job['name']}“ gelöscht.');
+    return true;
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return false;
+  }
+}
 
 class BackupJobEditPage extends StatefulWidget {
   final Map<String, dynamic> job;
@@ -118,6 +175,10 @@ class BackupJobEditPage extends StatefulWidget {
       case 'files':
         return x['agent_uid'] == y['agent_uid'] &&
             ((x['paths'] as List?) ?? const []).join('|') == ((y['paths'] as List?) ?? const []).join('|');
+      case 'nas_task':
+        return x['nas_id'] == y['nas_id'] && '${x['task_id']}' == '${y['task_id']}';
+      case 'pve':
+        return x['host_id'] == y['host_id'] && '${x['vmid']}' == '${y['vmid']}';
       case 'rimperio':
         return true;
     }
@@ -364,6 +425,13 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
     }
   }
 
+  Future<void> _delete() async {
+    final gone = await deleteBackupJob(context, _j, onStart: () => setState(() => _busy = true));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (gone) Navigator.of(context).pop(true);
+  }
+
   /// Server ab 0.48.0: ein Auftrag mit allen angekreuzten Orten. Gibt es denselben schon,
   /// ergänzt der Server dort die Orte („merged“).
   Future<void> _createOne(Map<String, dynamic> body) async {
@@ -511,8 +579,10 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                 ),
               ] else ...[
                 Text('${_j['source_label'] ?? ''}'),
-                const SizedBox(height: 4),
-                Text('Die Quelle ändern: in der Weboberfläche unter Backup → Aufträge.', style: muted),
+                if (!widget.create) ...[
+                  const SizedBox(height: 4),
+                  Text('Die Quelle steht fest – für eine andere einen neuen Auftrag anlegen.', style: muted),
+                ],
               ],
 
               // ---- Ort und Verschlüsselung -------------------------------
@@ -688,6 +758,15 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                     ? (_targetIds.length > 1 && !_multi ? '${_targetIds.length} Aufträge anlegen' : 'Anlegen')
                     : 'Speichern'),
               ),
+              if (!widget.create) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: const Color(0xFFE5484D)),
+                  onPressed: _busy ? null : _delete,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Auftrag löschen'),
+                ),
+              ],
             ]),
     );
   }
