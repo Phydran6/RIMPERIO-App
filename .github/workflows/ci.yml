@@ -2,8 +2,9 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
-# Beschreibung: Bei jedem Push/PR: Plattform-Ordner erzeugen, analysieren,
+# Version:      2026.12.23.17.47.59
+# Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
+#               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
 #               Play-Store-Bundle (AAB, nur mit Signatur-Secrets) und iOS
 #               (unsigniert) bauen.
@@ -43,7 +44,7 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]   # Branches prüft pull_request – sonst liefe alles doppelt
   pull_request:
   workflow_dispatch:
 

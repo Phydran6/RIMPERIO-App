@@ -2,7 +2,7 @@
 // Datei:        lib/screens/log_hub_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.12.22.22.50.41
 //
 // Beschreibung: Der Bereich „Logs“ unter Mehr — alles zu Logs an einer
 //               Stelle: ansehen (nur Probleme), suchen (alle Stufen),
@@ -258,8 +258,11 @@ class _NoisePageState extends State<_NoisePage> {
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      // Volle Höhe erlauben und scrollen – sonst schneidet das Blatt unten ab.
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: ListView(shrinkWrap: true, children: [
           ListTile(
             title: Text(g['title']?.toString().isNotEmpty == true ? '${g['title']}' : '${g['template']}'),
             subtitle: Text('≈ ${fmtInt(g['estimated_rows'])} Zeilen · ${g['share_percent']} % der Info/Hinweise'),

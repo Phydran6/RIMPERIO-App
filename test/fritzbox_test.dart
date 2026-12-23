@@ -2,7 +2,7 @@
 // Datei:        test/fritzbox_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.07.19.00.00
+// Version:      2026.12.22.23.30.00
 //
 // Beschreibung: FRITZ!Box gegen einen simulierten Server: Abschnitt „Alles an
 //               der Box“ nur mit Fähigkeit „fritzbox-full“, Protokolle mit
@@ -79,8 +79,20 @@ Object? _route(http.Request r) {
     case '/api/fritzbox/1/tr064':
       if (r.method == 'POST') {
         final b = jsonDecode(r.body) as Map;
-        return {'status': 'ok', 'result': b['action'] == 'GetInfo' ? {'NewEnable': '1', 'NewSSID': 'Buero'} : {}};
+        final info = b['action'] == 'GetInfo';
+        return {
+          'status': 'ok',
+          'result': info ? {'NewEnable': '1', 'NewSSID': 'Buero'} : {},
+          if (labels)
+            'rows': [
+              if (info) ...[
+                {'name': 'NewEnable', 'label': 'Funknetz eingeschaltet', 'value': '1', 'text': 'Ein'},
+                {'name': 'NewSSID', 'label': 'WLAN-Name (SSID)', 'value': 'Buero', 'text': 'Buero'},
+              ],
+            ],
+        };
       }
+      if (labels) return _labelled;
       return [
         {
           'service': 'urn:dslforum-org:service:WLANConfiguration:1', 'name': 'WLANConfiguration:1', 'version': 1,
@@ -112,6 +124,38 @@ Object? _route(http.Request r) {
   return {'detail': 'unbekannt'};
 }
 
+/// Server mit verständlichen Texten (Fähigkeit „fritzbox-labels“)?
+bool labels = false;
+
+const _labelled = [
+  {
+    'service': 'urn:dslforum-org:service:WLANConfiguration:1', 'name': 'WLANConfiguration', 'version': '1',
+    'title': 'WLAN 1 – Buero (2,4 GHz)', 'desc': 'Ein und aus, Name und Schlüssel', 'group': 'wlan', 'group_title': 'WLAN',
+    'error': null,
+    'actions': [
+      {'name': 'GetInfo', 'title': 'Funknetz im Überblick ansehen', 'hint': 'Name, an/aus', 'warn': '',
+       'in': [], 'out': [], 'readonly': true, 'prefill': null},
+      {'name': 'SetEnable', 'title': 'Dieses Funknetz ein- oder ausschalten', 'hint': '',
+       'warn': 'Beim Ausschalten verlieren alle Geräte die Verbindung.', 'readonly': false, 'out': [],
+       'in': [
+         {'name': 'NewEnable', 'type': 'boolean', 'allowed': [], 'default': '', 'label': 'Funknetz eingeschaltet',
+          'hint': '', 'unit': '', 'secret': false,
+          'options': [{'value': '1', 'label': 'Ein'}, {'value': '0', 'label': 'Aus'}]},
+       ],
+       'prefill': {'action': 'GetInfo', 'needs': [], 'fields': ['NewEnable']}},
+      {'name': 'SetConfig', 'title': 'Funknetz einrichten', 'hint': '', 'warn': '', 'readonly': false, 'out': [],
+       'in': [
+         {'name': 'NewPassword', 'type': 'string', 'allowed': [], 'default': '', 'label': 'Kennwort', 'hint': '',
+          'unit': '', 'secret': true},
+         {'name': 'NewBeaconType', 'type': 'string', 'allowed': ['None', '11i'], 'default': '', 'label': 'Verschlüsselung',
+          'hint': '', 'unit': '', 'secret': false,
+          'options': [{'value': 'None', 'label': 'Keine (offen)'}, {'value': '11i', 'label': 'WPA2'}]},
+       ],
+       'prefill': null},
+    ],
+  },
+];
+
 Session _session({bool full = true, bool admin = true}) {
   final client = MockClient((r) async {
     requests.add(r);
@@ -122,7 +166,7 @@ Session _session({bool full = true, bool admin = true}) {
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
     'server': {
-      'capabilities': ['fritzbox', if (full) 'fritzbox-full', 'backup-jobs'],
+      'capabilities': ['fritzbox', if (full) 'fritzbox-full', if (labels) 'fritzbox-labels', 'backup-jobs'],
       'version': 'test',
     },
     'user': admin
@@ -247,40 +291,101 @@ void main() {
     expect(_sent('POST', '/api/backups/jobs/7/run'), hasLength(1));
   });
 
-  testWidgets('Alle Funktionen: lesen ohne, ändern mit Rückfrage', (t) async {
+  testWidgets('Alle Funktionen: Titel und Felder in Worten, jetziger Stand vorausgefüllt', (t) async {
     _big(t);
+    labels = true;
+    addTearDown(() => labels = false);
     await t.pumpWidget(_wrap(_session(), const FritzFunctionsPage(id: 1, name: 'Büro-Box')));
     await t.pumpAndSettle();
-    expect(find.text('WLANConfiguration:1'), findsOneWidget);
-    await t.tap(find.text('WLANConfiguration:1'));
+    expect(find.textContaining('bitte Server aktualisieren'), findsNothing);
+    expect(find.text('SetEnable'), findsNothing);
+    await t.tap(find.text('WLAN 1 – Buero (2,4 GHz)'));
     await t.pumpAndSettle();
-    await t.tap(find.text('GetInfo'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Lesen'));
-    await t.pumpAndSettle();
-    expect(find.text('Buero'), findsOneWidget);
-    final read = jsonDecode(_sent('POST', '/api/fritzbox/1/tr064').single.body) as Map;
-    expect(read['confirm'], false);
 
+    // Ansehen ohne Angaben: das Ergebnis steht sofort da.
+    await t.tap(find.text('Funknetz im Überblick ansehen'));
+    await t.pumpAndSettle();
+    expect(find.text('WLAN-Name (SSID)'), findsOneWidget);
+    expect(find.text('Buero'), findsOneWidget);
+    expect((jsonDecode(_sent('POST', '/api/fritzbox/1/tr064').single.body) as Map)['confirm'], false);
     await t.pageBack();
     await t.pumpAndSettle();
-    await t.tap(find.text('nur lesende Funktionen'));
+
+    await t.tap(find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text('Ansehen')));
     await t.pumpAndSettle();
-    expect(find.text('SetEnable'), findsNothing);
-    await t.tap(find.text('nur lesende Funktionen'));
+    expect(find.text('Dieses Funknetz ein- oder ausschalten'), findsNothing);
+    await t.tap(find.descendant(of: find.byType(SegmentedButton<String>), matching: find.text('Ändern')));
     await t.pumpAndSettle();
-    await t.tap(find.text('SetEnable'));
+
+    // Ändern: erst der Stand der Box, dann Rückfrage mit der Warnung.
+    await t.tap(find.text('Dieses Funknetz ein- oder ausschalten'));
+    await t.pumpAndSettle();
+    expect(find.text('Die Felder zeigen den jetzigen Stand der Box.'), findsOneWidget);
+    expect(t.widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>)).selected, {'1'});
+    await t.tap(find.text('Aus'));
     await t.pumpAndSettle();
     await t.tap(find.text('Ausführen'));
     await t.pumpAndSettle();
-    expect(find.text('SetEnable ausführen?'), findsOneWidget);
+    expect(find.text('Dieses Funknetz ein- oder ausschalten?'), findsOneWidget);
+    expect(find.textContaining('verlieren alle Geräte', skipOffstage: false), findsNWidgets(2));
     await t.tap(find.widgetWithText(FilledButton, 'Ausführen').last);
     await t.pumpAndSettle();
     final set = jsonDecode(_sent('POST', '/api/fritzbox/1/tr064').last.body) as Map;
     expect(set['action'], 'SetEnable');
     expect(set['args'], {'NewEnable': '0'});
     expect(set['confirm'], true);
-    expect(find.text('Ausgeführt – keine Rückgabewerte.'), findsOneWidget);
+    expect(find.text('Erledigt.'), findsOneWidget);
+  });
+
+  testWidgets('Alle Funktionen: Suche findet Feldnamen, Kennwort verdeckt', (t) async {
+    _big(t);
+    labels = true;
+    addTearDown(() => labels = false);
+    await t.pumpWidget(_wrap(_session(), const FritzFunctionsPage(id: 1, name: 'Büro-Box')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'gibt es nicht');
+    await t.pumpAndSettle();
+    expect(find.text('Nichts gefunden.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'wlan kennwort');
+    await t.pumpAndSettle();
+    expect(find.text('Dieses Funknetz ein- oder ausschalten'), findsNothing);
+    await t.tap(find.text('Funknetz einrichten'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(find.widgetWithText(TextField, 'Kennwort')).obscureText, isTrue);
+    await t.tap(find.byTooltip('Anzeigen'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(find.widgetWithText(TextField, 'Kennwort')).obscureText, isFalse);
+    // Ohne Auswahl geht nichts an die Box.
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Ausführen')).onPressed, isNull);
+    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('WPA2').last);
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Ausführen')).onPressed, isNotNull);
+  });
+
+  testWidgets('Alle Funktionen: älterer Server – technische Namen mit Hinweis', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session(), const FritzFunctionsPage(id: 1, name: 'Büro-Box')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('bitte Server aktualisieren'), findsOneWidget);
+    await t.tap(find.text('WLANConfiguration:1'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('GetInfo'));
+    await t.pumpAndSettle();
+    expect(find.text('NewSSID'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('SetEnable'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Nein'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ausführen'));
+    await t.pumpAndSettle();
+    expect(find.text('SetEnable?'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'Ausführen').last);
+    await t.pumpAndSettle();
+    expect((jsonDecode(_sent('POST', '/api/fritzbox/1/tr064').last.body) as Map)['args'], {'NewEnable': '0'});
   });
 
   test('fritzFull hängt an der Fähigkeit', () {

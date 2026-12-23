@@ -2,7 +2,7 @@
 // Datei:        lib/screens/systems_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      0.5.0
+// Version:      2026.12.22.22.54.42
 //
 // Beschreibung: Systemliste je Rechner (ab Server 0.9.0) — was der Agent auf
 //               einem Rechner erkannt hat (Dienste, Container, Proxmox-Gäste),
@@ -10,6 +10,9 @@
 //               erkennen, Bestätigung zurücknehmen. Erst nach der Bestätigung
 //               bekommt der Rechner Updates; vor dem Löschen der Sicherung
 //               eines Patch-Laufs prüft der Server jedes bestätigte System.
+//               Das Schild in der Liste sagt, was seine Farbe meint: „alle
+//               laufen“, „Problem“, „noch nicht geprüft“ oder den offenen
+//               Schritt; der Punkt links ist mit online/offline beschriftet.
 //               Quelle: /api/patching/systems, /api/patching/agents/{uid}/systems.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -25,11 +28,20 @@ const _bad = Color(0xFFE5484D);
 
 /// Status der Systemliste → (Text, Farbe).
 (String, Color) systemStatus(String? status, ColorScheme cs) => switch (status) {
-      'confirmed' => ('bestätigt', _ok),
+      'confirmed' => ('Liste bestätigt', _ok),
       'pending' => ('wartet auf Bestätigung', RimTheme.gold),
       'detecting' => ('wird erkannt', cs.primary),
       _ => ('noch nicht erkannt', cs.outline),
     };
+
+/// Schild in der Übersicht → (Text, Farbe): solange die Liste nicht bestätigt
+/// ist der offene Schritt, danach das Ergebnis der letzten Prüfung.
+(String, Color) systemOverview(Map<String, dynamic> r, ColorScheme cs) {
+  if (r['status'] != 'confirmed') return systemStatus(r['status'] as String?, cs);
+  final check = r['last_check'] as Map?;
+  if (check == null) return ('noch nicht geprüft', cs.outline);
+  return check['ok'] == true ? ('alle laufen', _ok) : ('Problem', _bad);
+}
 
 const _kindTitle = {'guest': 'Proxmox-Gäste', 'container': 'Container', 'service': 'Dienste'};
 const _kindIcon = {
@@ -102,21 +114,34 @@ class _SystemsPageState extends State<SystemsPage> {
 
   Widget _row(BuildContext context, Map<String, dynamic> r) {
     final cs = context.cs;
-    final (label, color) = systemStatus(r['status'] as String?, cs);
+    final (label, color) = systemOverview(r, cs);
     final confirmed = r['status'] == 'confirmed';
+    final online = r['online'] == true;
     final count = confirmed ? r['confirmed_count'] : r['detected_count'];
     final check = (r['last_check'] as Map?)?.cast<String, dynamic>();
+    final problems = check != null && check['ok'] != true ? ((check['problems'] as List?) ?? const []) : const [];
     return ListTile(
-      leading: Icon(Icons.circle, size: 12, color: r['online'] == true ? _ok : cs.outline),
+      leading: SizedBox(
+        width: 44,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.circle, size: 12, color: online ? _ok : cs.outline),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(online ? 'online' : 'offline', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+          ),
+        ]),
+      ),
       title: Text('${r['hostname']}'),
       subtitle: Text([
-        '$count System${count == 1 ? '' : 'e'}',
+        '$count System${count == 1 ? '' : 'e'}${confirmed ? ' bestätigt' : ' erkannt'}',
         if ((r['new_count'] ?? 0) > 0) '+${r['new_count']} neu',
         if (r['detecting'] == true) 'wird erkannt …',
-        if (check != null) check['ok'] == true ? 'letzte Prüfung ok' : 'letzte Prüfung: Problem',
         if (r['required'] != true) 'Bestätigung nicht nötig',
-      ].join(' · ')),
-      trailing: Pill(label, color: check != null && check['ok'] != true ? _bad : color),
+        if (check != null) 'geprüft ${relativeTime(check['at'] as String?)}',
+      ].join(' · ') +
+          (problems.isEmpty ? '' : '\n${problems.join('\n')}')),
+      trailing: Pill(label, color: color),
       onTap: () async {
         await SystemDetailPage.open(context, '${r['agent_uid']}', host: '${r['hostname']}');
         _key.currentState?.reload();

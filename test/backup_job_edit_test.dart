@@ -2,18 +2,18 @@
 // Datei:        test/backup_job_edit_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.21.09.00.00
+// Version:      2026.12.23.00.10.00
 //
 // Beschreibung: Backup-Aufträge in der App bearbeiten, gegen einen simulierten
-//               Server: Stift am Auftrag → Bearbeiten-Seite, Name, Ordner und
+//               Server: Menü am Auftrag → Bearbeiten-Seite, Name, Ordner und
 //               Zeitplan ändern, PUT /api/backups/jobs/{id} mit vollständigem
 //               Auftrag; Wochentage nur bei „wöchentlich“; Mandanten-Konten
-//               und Leser sehen keinen Stift. „Weiteres Ziel“: belegte Orte
+//               und Leser sehen kein Menü. „Weiteres Ziel“: belegte Orte
 //               markiert, erster freier vorgeschlagen, je Ort ein POST mit
 //               „Name → Ort“. FRITZ!Box → Sicherung: ersten Auftrag direkt
 //               anlegen. Server ab 0.48.0 („backup-multi-target“): Orte
 //               im Auftrag ankreuzen, PUT mit target_ids, ein POST beim
-//               Anlegen, Stand je Ort, gleiche Aufträge zusammenführen.
+//               Anlegen, Stand je Ort, neue Aufträge je Art, Löschen, gleiche Aufträge zusammenführen.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -98,7 +98,41 @@ Object? _route(http.Request r) {
     case '/api/backups/jobs/3/merge':
       return {..._multiJob(), 'target_ids': [1, 4]};
     case '/api/backups/jobs/3':
+      if (r.method == 'DELETE') return {'status': 'ok', 'removed': 0};
       return {..._job(), ...(jsonDecode(r.body) as Map).cast<String, dynamic>()};
+    case '/api/rmm/agents':
+      return [
+        {'agent_uid': 'a1', 'hostname': 'fs01', 'platform': 'linux', 'online': true},
+      ];
+    case '/api/fritzbox':
+      return [
+        {'id': 7, 'name': 'Box', 'model': '7590'},
+      ];
+    case '/api/nas':
+      return [
+        {'id': 2, 'name': 'DS', 'host': '10.0.0.5', 'vendor': 'synology'},
+        {'id': 3, 'name': 'TN', 'host': '10.0.0.6', 'vendor': 'truenas'},
+      ];
+    case '/api/nas/2/backup-tasks':
+      return [
+        {'id': 4, 'name': 'Nachts'},
+      ];
+    case '/api/patching/pve/hosts':
+      return [
+        {
+          'id': 1,
+          'name': 'pve',
+          'guests': [
+            {'vmid': 101, 'name': 'web', 'type': 'lxc', 'node': 'n1'},
+          ],
+        },
+      ];
+    case '/api/backup/overview':
+      return {
+        'scopes': [
+          {'id': 'users', 'label': 'Benutzer', 'default': true, 'sensitive': true},
+        ],
+      };
     case '/api/backups/targets':
       return [
         {'id': 1, 'name': 'NAS1', 'kind': 'smb', 'enabled': true},
@@ -145,6 +179,13 @@ void _big(WidgetTester t) {
   addTearDown(t.view.reset);
 }
 
+/// Menü am ersten Auftrag öffnen und einen Eintrag antippen.
+Future<void> _menu(WidgetTester t, String entry) async {
+  await t.tap(find.byTooltip('Weitere Aktionen').first);
+  await t.pumpAndSettle();
+  await t.tap(find.text(entry));
+}
+
 void main() {
   setUp(() {
     requests.clear();
@@ -156,7 +197,7 @@ void main() {
     _big(t);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Bearbeiten'));
+    await _menu(t, 'Bearbeiten');
     await t.pumpAndSettle();
     expect(find.text('Auftrag bearbeiten'), findsOneWidget);
     // Nur Orte außerhalb des Servers zur Auswahl
@@ -217,7 +258,7 @@ void main() {
     _big(t);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Bearbeiten'));
+    await _menu(t, 'Bearbeiten');
     await t.pumpAndSettle();
     await t.enterText(find.widgetWithText(TextField, 'Behalten: letzte n Sicherungen'), '0');
     await t.tap(find.widgetWithText(FilledButton, 'Speichern'));
@@ -230,12 +271,14 @@ void main() {
     _big(t);
     await t.pumpWidget(_wrap(_session(provider: false)));
     await t.pumpAndSettle();
-    expect(find.byTooltip('Bearbeiten'), findsNothing);
+    expect(find.byTooltip('Weitere Aktionen'), findsNothing);
+    expect(find.text('Auftrag anlegen'), findsNothing);
     expect(find.byTooltip('Jetzt sichern'), findsOneWidget);
 
     await t.pumpWidget(_wrap(_session(admin: false)));
     await t.pumpAndSettle();
-    expect(find.byTooltip('Bearbeiten'), findsNothing);
+    expect(find.byTooltip('Weitere Aktionen'), findsNothing);
+    expect(find.text('Auftrag anlegen'), findsNothing);
     await t.tap(find.text('Fileserver'));
     await t.pumpAndSettle();
     expect(find.text('Auftrag bearbeiten'), findsNothing);
@@ -245,7 +288,7 @@ void main() {
     _big(t);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Weiteres Ziel'));
+    await _menu(t, 'Weiteres Ziel');
     await t.pumpAndSettle();
     expect(find.text('Weiteres Ziel'), findsOneWidget);
     expect(find.text('smb · schon vorhanden'), findsOneWidget);
@@ -279,7 +322,7 @@ void main() {
     _big(t);
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Weiteres Ziel'));
+    await _menu(t, 'Weiteres Ziel');
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(CheckboxListTile, 'Wolke'));
     await t.pumpAndSettle();
@@ -317,8 +360,10 @@ void main() {
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
     // kein „Weiteres Ziel“ mehr, Orte stecken im Auftrag
-    expect(find.byTooltip('Weiteres Ziel'), findsNothing);
-    await t.tap(find.byTooltip('Bearbeiten'));
+    await t.tap(find.byTooltip('Weitere Aktionen'));
+    await t.pumpAndSettle();
+    expect(find.text('Weiteres Ziel'), findsNothing);
+    await t.tap(find.text('Bearbeiten'));
     await t.pumpAndSettle();
     expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'NAS1')).value, true);
     expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Wolke')).value, false);
@@ -338,7 +383,7 @@ void main() {
     jobsOverride = [_multiJob()];
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Bearbeiten'));
+    await _menu(t, 'Bearbeiten');
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(CheckboxListTile, 'NAS1'));
     await t.pumpAndSettle();
@@ -356,8 +401,8 @@ void main() {
     jobsOverride = [j];
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
-    expect(find.text('→ NAS1 ✓'), findsOneWidget);
-    expect(find.text('→ Wolke · Fehler'), findsOneWidget);
+    expect(find.text('NAS1'), findsOneWidget);
+    expect(find.text('Wolke · Fehler'), findsOneWidget);
     expect(find.text('Wolke: kein Platz'), findsOneWidget);
   });
 
@@ -393,7 +438,9 @@ void main() {
     await t.pumpWidget(_wrap(_session()));
     await t.pumpAndSettle();
     expect(find.text('Zusammenführen'), findsNothing);
-    expect(find.byTooltip('Weiteres Ziel'), findsWidgets);
+    await t.tap(find.byTooltip('Weitere Aktionen').first);
+    await t.pumpAndSettle();
+    expect(find.text('Weiteres Ziel'), findsOneWidget);
   });
 
   testWidgets('FRITZ!Box mit mehreren Orten: ein POST mit target_ids', (t) async {
@@ -416,6 +463,153 @@ void main() {
     expect(body['name'], 'Box – Konfiguration');
     expect(body['target_ids'], [1, 5]);
     expect(body['target_id'], 1);
+  });
+
+  Future<Map<String, dynamic>> create(WidgetTester t, List<String> taps, {String? paths}) async {
+    _big(t);
+    multi = true;
+    jobsOverride = [];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auftrag anlegen'));
+    await t.pumpAndSettle();
+    for (final x in taps) {
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+    }
+    if (paths != null) await t.enterText(find.widgetWithText(TextField, 'Ordner (je Zeile einer)'), paths);
+    await t.tap(find.widgetWithText(FilledButton, 'Anlegen'));
+    await t.pumpAndSettle();
+    expect(find.text('Backup'), findsOneWidget); // zurück in der Übersicht
+    return jsonDecode(requests.singleWhere((r) => r.method == 'POST').body) as Map<String, dynamic>;
+  }
+
+  testWidgets('Anlegen: Ordner auf einem Rechner', (t) async {
+    final body = await create(t, ['Ordner auf einem Rechner', 'fs01'], paths: '/srv');
+    expect(body['kind'], 'files');
+    expect(body['name'], 'fs01 – Ordner');
+    expect(body['source'], {
+      'agent_uid': 'a1',
+      'paths': ['/srv'],
+      'excludes': <String>[],
+    });
+    expect(body['target_ids'], [1]);
+  });
+
+  testWidgets('Anlegen: RIMPERIO-Server', (t) async {
+    final body = await create(t, ['RIMPERIO-Server']);
+    expect(body['kind'], 'rimperio');
+    expect(body['source'], {'scopes': <String>[]});
+    expect(body['encrypt'], true);
+  });
+
+  testWidgets('Anlegen: FRITZ!Box', (t) async {
+    final body = await create(t, ['FRITZ!Box-Konfiguration', 'Box']);
+    expect(body['source'], {'fritz_id': 7});
+  });
+
+  testWidgets('Anlegen: NAS-Konfiguration, nur Synology', (t) async {
+    final body = await create(t, ['NAS-Konfiguration', 'DS']);
+    expect(body['kind'], 'nas_config');
+    expect(body['source'], {'nas_id': 2});
+  });
+
+  testWidgets('Anlegen: Hyper Backup ohne Ort', (t) async {
+    final body = await create(t, ['Hyper Backup', 'DS', 'Nachts']);
+    expect(body['source'], {'nas_id': 2, 'task_id': 4, 'task_name': 'Nachts'});
+    expect(body['target_ids'], isEmpty);
+    expect(body['encrypt'], false);
+  });
+
+  testWidgets('Anlegen: Proxmox-Gast', (t) async {
+    final body = await create(t, ['Proxmox-VM oder -Container', 'pve', '101 · web']);
+    expect(body['kind'], 'pve');
+    expect(body['source'], containsPair('vmid', 101));
+    expect(body['source'], containsPair('guest_type', 'lxc'));
+    expect(body['source'], containsPair('node', 'n1'));
+  });
+
+  testWidgets('Anlegen: Quelle gibt es schon – vorhandenen öffnen', (t) async {
+    _big(t);
+    multi = true;
+    jobsOverride = [
+      {
+        ..._multiJob(name: 'Meine Box'),
+        'kind': 'fritz_config',
+        'source': {'fritz_id': 7},
+      },
+    ];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auftrag anlegen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('FRITZ!Box-Konfiguration'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Box'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Vorhandenen öffnen'));
+    await t.pumpAndSettle();
+    expect(find.text('Auftrag bearbeiten'), findsOneWidget);
+  });
+
+  testWidgets('Anlegen am älteren Server: Proxmox und Hyper Backup gesperrt', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auftrag anlegen'));
+    await t.pumpAndSettle();
+    expect(find.text('Braucht ein Server-Update (ab 0.48.0)'), findsNWidgets(2));
+  });
+
+  testWidgets('Löschen: Dateien bleiben ohne Haken', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await _menu(t, 'Löschen');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Abbrechen'));
+    await t.pumpAndSettle();
+    expect(requests.where((r) => r.method == 'DELETE'), isEmpty);
+    await _menu(t, 'Löschen');
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Löschen'));
+    await t.pumpAndSettle();
+    final del = requests.singleWhere((r) => r.method == 'DELETE');
+    expect(del.url.path, '/api/backups/jobs/3');
+    expect(del.url.queryParameters, {'delete_files': 'false'});
+    expect(requests.where((r) => r.url.path == '/api/backups/jobs').length, 2);
+  });
+
+  testWidgets('Löschen aus dem Auftrag, mit Dateien', (t) async {
+    _big(t);
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Fileserver'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auftrag löschen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auch die gespeicherten Sicherungen löschen'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Löschen'));
+    await t.pumpAndSettle();
+    expect(requests.singleWhere((r) => r.method == 'DELETE').url.queryParameters, {'delete_files': 'true'});
+    expect(find.text('Auftrag bearbeiten'), findsNothing);
+  });
+
+  testWidgets('Schmales Handy mit großer Schrift: nichts läuft über', (t) async {
+    t.view.physicalSize = const Size(720, 1560);
+    t.view.devicePixelRatio = 2.0;
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    multi = true;
+    jobsOverride = [_multiJob(ids: [1, 4, 5])];
+    await t.pumpWidget(_wrap(_session()));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    final label = t.getRect(find.text('Fehlgeschlagen'));
+    final card = t.getRect(find.ancestor(of: find.text('Fehlgeschlagen'), matching: find.byType(Card)));
+    expect(label.bottom, lessThan(card.bottom));
   });
 
   test('Name ohne Ort und gleiche Quelle', () {

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_tools.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.20.15.49.09
+// Version:      2026.12.22.23.30.00
 //
 // Beschreibung: FRITZ!Box – alles, was die Box kann (ab Server 0.16.0,
 //               Fähigkeit „fritzbox-full“):
@@ -17,7 +17,9 @@
 //                 Administratoren legen Aufträge direkt an – „Weiteres Ziel
 //                 hinzufügen“ sichert die Box auf beliebig viele Orte (ab
 //                 Server 0.48.0 im vorhandenen Auftrag, sonst je Ort einer)
-//               * Alle Funktionen: jede TR-064-Aktion der Box mit Formular
+//               * Alle Funktionen: jede TR-064-Aktion der Box, nach Themen
+//                 sortiert, mit verständlichen Titeln und Feldern (ab Server
+//                 0.63.0) und dem jetzigen Stand im Formular
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -56,14 +58,6 @@ String _str(Object? v) => v == null ? '' : '$v';
 /// Ist ein Lauf an der zusätzlichen Bestätigung der Box gescheitert (866 bzw.
 /// „an der Box nicht bestätigt“, Server ab 0.19.1)?
 bool _needsConfirm(String error) => error.contains('866') || error.contains('nicht bestätigt');
-
-Widget _kv(BuildContext context, String k, String v) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 120, child: Text(k, style: TextStyle(color: context.cs.onSurfaceVariant, fontSize: 13))),
-        Expanded(child: SelectableText(v, style: const TextStyle(fontSize: 13))),
-      ]),
-    );
 
 // =============================================================================
 // Protokolle: Ereignisprotokoll und Anrufliste
@@ -833,7 +827,37 @@ class _FritzBackupPageState extends State<FritzBackupPage> {
 
 // =============================================================================
 // Alle Funktionen (TR-064)
+//
+// Titel, Erklärungen und Feldnamen kommen vom Server (Fähigkeit
+// „fritzbox-labels“, ab 0.63.0). Ein älterer Server liefert nur die
+// technischen Namen – dann stehen die da, mit Hinweis aufs Server-Update.
 // =============================================================================
+const _changeColor = Color(0xFFF5A524);
+const _dangerColor = Color(0xFFE5484D);
+
+/// Erster nicht leerer Text aus [m], sonst [fallback].
+String _text(Map<String, dynamic> m, String key, [String fallback = '']) {
+  final v = _str(m[key]);
+  return v.isNotEmpty ? v : fallback;
+}
+
+List<Map<String, dynamic>> _maps(Object? v) => ((v as List?) ?? const []).cast<Map<String, dynamic>>();
+
+String _actionTitle(Map<String, dynamic> a) => _text(a, 'title', _str(a['name']));
+String _argLabel(Map<String, dynamic> a) => _text(a, 'label', _str(a['name']));
+
+IconData _groupIcon(String group) => switch (group) {
+      'internet' => Icons.public_rounded,
+      'wlan' => Icons.wifi_rounded,
+      'home' => Icons.devices_rounded,
+      'phone' => Icons.call_rounded,
+      'smart' => Icons.lightbulb_outline_rounded,
+      'storage' => Icons.folder_outlined,
+      'remote' => Icons.vpn_lock_rounded,
+      'system' => Icons.router_rounded,
+      _ => Icons.build_outlined,
+    };
+
 class FritzFunctionsPage extends StatefulWidget {
   final int id;
   final String name;
@@ -845,8 +869,69 @@ class FritzFunctionsPage extends StatefulWidget {
 class _FritzFunctionsPageState extends State<FritzFunctionsPage> {
   final _key = GlobalKey<AsyncViewState<List<Map<String, dynamic>>>>();
   String _q = '';
-  bool _onlyRead = false;
+  String _mode = 'all';
   bool _fresh = false;
+
+  /// Gesucht wird in Titel, Erklärung, Feldnamen und im technischen Namen;
+  /// jedes Wort muss vorkommen.
+  List<Map<String, dynamic>> _filter(List<Map<String, dynamic>> services) {
+    final words = _q.trim().toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final out = <Map<String, dynamic>>[];
+    for (final s in services) {
+      final base = [for (final k in const ['group_title', 'title', 'desc', 'name']) _str(s[k])].join(' ');
+      final actions = _maps(s['actions']).where((a) {
+        if (_mode != 'all' && (a['readonly'] == true) != (_mode == 'read')) return false;
+        final text = '$base ${_str(a['title'])} ${_str(a['hint'])} ${_str(a['name'])} '
+                '${_maps(a['in']).map(_argLabel).join(' ')}'
+            .toLowerCase();
+        return words.every(text.contains);
+      }).toList();
+      if (actions.isNotEmpty) out.add({...s, 'actions': actions});
+    }
+    return out;
+  }
+
+  Widget _service(BuildContext context, Map<String, dynamic> s, bool searching) {
+    final cs = context.cs;
+    final actions = _maps(s['actions']);
+    final read = actions.where((a) => a['readonly'] == true).toList();
+    final write = actions.where((a) => a['readonly'] != true).toList();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        // Beim Suchen aufgeklappt – der Schlüssel wechselt, sonst bliebe der alte Zustand.
+        key: PageStorageKey('${s['service']}${searching ? '?' : ''}'),
+        shape: const Border(),
+        initiallyExpanded: searching,
+        leading: Icon(_groupIcon(_str(s['group'])), color: cs.primary),
+        title: Text(_text(s, 'title', _str(s['name'])), style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(_text(s, 'desc', '${actions.length} Funktionen'), style: const TextStyle(fontSize: 13)),
+        children: [
+          for (final (label, part) in [('Ansehen', read), ('Ändern', write)])
+            if (part.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(label,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
+                ),
+              ),
+              for (final a in part)
+                ListTile(
+                  leading: Icon(a['readonly'] == true ? Icons.visibility_outlined : Icons.edit_outlined,
+                      size: 20, color: a['readonly'] == true ? cs.onSurfaceVariant : _changeColor),
+                  title: Text(_actionTitle(a), style: const TextStyle(fontSize: 15)),
+                  subtitle: _str(a['hint']).isEmpty ? null : Text(_str(a['hint']), style: const TextStyle(fontSize: 13)),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => FritzActionPage(id: widget.id, name: widget.name, service: s, action: a))),
+                ),
+            ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -871,48 +956,44 @@ class _FritzFunctionsPageState extends State<FritzFunctionsPage> {
               .cast<Map<String, dynamic>>();
         },
         builder: (context, services, reload) {
-          final needle = _q.trim().toLowerCase();
-          final shown = <Map<String, dynamic>>[];
-          for (final s in services) {
-            var actions = ((s['actions'] as List?) ?? const []).cast<Map<String, dynamic>>();
-            if (_onlyRead) actions = actions.where((a) => a['readonly'] == true).toList();
-            if (needle.isNotEmpty && !_str(s['name']).toLowerCase().contains(needle)) {
-              actions = actions.where((a) => _str(a['name']).toLowerCase().contains(needle)).toList();
-            }
-            if (actions.isNotEmpty) shown.add({...s, 'actions': actions});
-          }
+          final searching = _q.trim().isNotEmpty;
+          final shown = _filter(services);
+          String? group;
           return ListView(padding: const EdgeInsets.all(12), children: [
-            Text('Alles, was die Box über TR-064 anbietet – so, wie sie es selbst beschreibt. Lesen ändert nichts; '
-                'alles andere fragt vorher nach und steht im Systemtagebuch.',
-                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
             TextField(
-              decoration: const InputDecoration(isDense: true, hintText: 'Dienst oder Funktion suchen …', prefixIcon: Icon(Icons.search_rounded)),
+              decoration: const InputDecoration(
+                  isDense: true, hintText: 'Suchen, z. B. WLAN-Schlüssel', prefixIcon: Icon(Icons.search_rounded)),
               onChanged: (v) => setState(() => _q = v),
             ),
-            SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('nur lesende Funktionen'),
-                value: _onlyRead,
-                onChanged: (v) => setState(() => _onlyRead = v)),
-            for (final s in shown)
-              ExpansionTile(
-                key: PageStorageKey(s['service']),
-                tilePadding: EdgeInsets.zero,
-                initiallyExpanded: needle.isNotEmpty,
-                title: Text('${s['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(':${s['version']} · ${(s['actions'] as List).length} Funktionen', style: const TextStyle(fontSize: 12)),
-                children: [
-                  for (final a in (s['actions'] as List).cast<Map<String, dynamic>>())
-                    ListTile(
-                      dense: true,
-                      leading: Icon(a['readonly'] == true ? Icons.visibility_outlined : Icons.edit_outlined,
-                          size: 18, color: a['readonly'] == true ? cs.onSurfaceVariant : const Color(0xFFF5A524)),
-                      title: Text(_str(a['name']), style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => FritzActionPage(id: widget.id, name: widget.name, service: s, action: a))),
-                    ),
-                ],
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'all', label: Text('Alle')),
+                ButtonSegment(value: 'read', label: Text('Ansehen')),
+                ButtonSegment(value: 'write', label: Text('Ändern')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (v) => setState(() => _mode = v.first),
+            ),
+            const SizedBox(height: 12),
+            Text(
+                context.session.hasCapability('fritzbox-labels')
+                    ? 'Ansehen ändert nichts. Ändern fragt vorher nach und steht im Systemtagebuch.'
+                    : 'Dieser RIMPERIO-Server liefert nur die technischen Namen. Verständliche Titel und '
+                        'Erklärungen gibt es ab Server 0.63.0 – bitte Server aktualisieren.',
+                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            const SizedBox(height: 8),
+            if (shown.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text('Nichts gefunden.', textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
               ),
+            for (final s in shown) ...[
+              if (_str(s['group_title']).isNotEmpty && group != (group = _str(s['group_title'])))
+                SectionHeader(_str(s['group_title'])),
+              _service(context, s, searching),
+            ],
           ]);
         },
       ),
@@ -932,25 +1013,60 @@ class FritzActionPage extends StatefulWidget {
 }
 
 class _FritzActionPageState extends State<FritzActionPage> {
-  late final List<Map<String, dynamic>> _args =
-      ((widget.action['in'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  late final List<Map<String, dynamic>> _args = _maps(widget.action['in']);
   late final Map<String, TextEditingController> _ctrl = {
     for (final a in _args)
-      if (((a['allowed'] as List?) ?? const []).isEmpty && a['type'] != 'boolean')
-        _str(a['name']): TextEditingController(text: _str(a['default'])),
+      if (_options(a) == null) _str(a['name']): TextEditingController(text: _str(a['default'])),
   };
-  late final Map<String, String> _choice = {
+
+  /// Auswahlfelder; null = noch nichts gewählt.
+  late final Map<String, String?> _choice = {
     for (final a in _args)
-      if (((a['allowed'] as List?) ?? const []).isNotEmpty)
-        _str(a['name']): _str(a['default']).isNotEmpty ? _str(a['default']) : _str((a['allowed'] as List).first)
-      else if (a['type'] == 'boolean')
-        _str(a['name']): _str(a['default']).isNotEmpty ? _str(a['default']) : '0',
+      if (_options(a) != null) _str(a['name']): _str(a['default']).isEmpty ? null : _str(a['default']),
   };
+  final _visible = <String>{};
   Map<String, dynamic>? _result;
+  List<Map<String, dynamic>> _rows = const [];
   bool _busy = false;
+  bool _filling = false;
+  bool _filled = false;
   Object? _error;
+  Object? _fillError;
 
   bool get _readonly => widget.action['readonly'] == true;
+  Map<String, dynamic>? get _prefill => (widget.action['prefill'] as Map?)?.cast<String, dynamic>();
+  List<String> get _needs => ((_prefill?['needs'] as List?) ?? const []).cast<String>();
+
+  /// Auswahl eines Feldes: Wert → Text. null = freie Eingabe.
+  static Map<String, String>? _options(Map<String, dynamic> a) {
+    final labelled = _maps(a['options']);
+    if (labelled.isNotEmpty) return {for (final o in labelled) _str(o['value']): _str(o['label'])};
+    final allowed = (a['allowed'] as List?) ?? const [];
+    if (allowed.isNotEmpty) return {for (final v in allowed) '$v': '$v'};
+    if (a['type'] == 'boolean') return const {'1': 'Ja', '0': 'Nein'};
+    return null;
+  }
+
+  bool get _complete => _choice.values.every((v) => v != null);
+  String _value(String name) => _ctrl[name]?.text ?? _choice[name] ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    for (final n in _needs) {
+      _ctrl[n]?.addListener(_changed);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_readonly && _args.isEmpty) {
+        _run();
+      } else if (_prefill != null && _needs.isEmpty) {
+        _fill();
+      }
+    });
+  }
+
+  void _changed() => setState(() {});
 
   @override
   void dispose() {
@@ -960,11 +1076,54 @@ class _FritzActionPageState extends State<FritzActionPage> {
     super.dispose();
   }
 
+  Future<Map<String, dynamic>> _post(String action, Map<String, String> args, {bool confirm = false}) async =>
+      await context.session.api!.postJson('/api/fritzbox/${widget.id}/tr064', {
+        'service': widget.service['service'],
+        'action': action,
+        'args': args,
+        'confirm': confirm,
+      });
+
+  /// Den jetzigen Stand der Box in die Felder holen.
+  Future<void> _fill() async {
+    setState(() {
+      _filling = true;
+      _filled = false;
+      _fillError = null;
+    });
+    try {
+      final r = await _post(_str(_prefill!['action']), {for (final n in _needs) n: _value(n)});
+      if (!mounted) return;
+      final got = {
+        for (final e in ((r['result'] as Map?) ?? const {}).entries) '${e.key}'.toLowerCase(): _str(e.value),
+      };
+      for (final n in ((_prefill!['fields'] as List?) ?? const []).cast<String>()) {
+        var v = got[n.toLowerCase()];
+        // Verdecktes Kennwort (****) nicht zurückschreiben.
+        if (v == null || RegExp(r'^\*+$').hasMatch(v)) continue;
+        final arg = _args.firstWhere((a) => a['name'] == n);
+        if (arg['type'] == 'boolean') v = v == '1' || v.toLowerCase() == 'true' ? '1' : '0';
+        if (_choice.containsKey(n)) {
+          _choice[n] = v.isEmpty && !_options(arg)!.containsKey('') ? null : v;
+        } else {
+          _ctrl[n]?.text = v;
+        }
+      }
+      _filled = true;
+    } catch (e) {
+      _fillError = e;
+    } finally {
+      if (mounted) setState(() => _filling = false);
+    }
+  }
+
   Future<void> _run() async {
-    if (!_readonly &&
-        !await confirmDialog(context, '${widget.action['name']} ausführen?',
-            'Das ändert etwas an „${widget.name}“.', action: 'Ausführen', danger: true)) {
-      return;
+    if (!_readonly) {
+      final warn = _text(widget.action, 'warn', 'Das ändert etwas an der Box.');
+      if (!await confirmDialog(context, '${_actionTitle(widget.action)}?', '$warn\n\nBox: „${widget.name}“',
+          action: 'Ausführen', danger: true)) {
+        return;
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -973,17 +1132,16 @@ class _FritzActionPageState extends State<FritzActionPage> {
       _result = null;
     });
     try {
-      final args = {
-        for (final e in _ctrl.entries) e.key: e.value.text,
-        ..._choice,
-      };
-      final r = await context.session.api!.postJson('/api/fritzbox/${widget.id}/tr064', {
-        'service': widget.service['service'],
-        'action': widget.action['name'],
-        'args': args,
-        'confirm': !_readonly,
-      });
-      if (mounted) setState(() => _result = (r['result'] as Map?)?.cast<String, dynamic>() ?? {});
+      final r = await _post(_str(widget.action['name']), {for (final a in _args) _str(a['name']): _value(_str(a['name']))},
+          confirm: !_readonly);
+      if (mounted) {
+        setState(() {
+          _result = (r['result'] as Map?)?.cast<String, dynamic>() ?? {};
+          _rows = r['rows'] is List
+              ? _maps(r['rows'])
+              : [for (final e in _result!.entries) {'label': e.key, 'text': _str(e.value)}];
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -991,62 +1149,149 @@ class _FritzActionPageState extends State<FritzActionPage> {
     }
   }
 
+  Widget _field(BuildContext context, Map<String, dynamic> a) {
+    final name = _str(a['name']);
+    final unit = _str(a['unit']);
+    final secret = a['secret'] == true;
+    final label = '${_argLabel(a)}${unit.isEmpty ? '' : ' ($unit)'}';
+    final hint = _str(a['hint']);
+    final options = _options(a);
+    if (options != null) {
+      final now = _choice[name];
+      // Zwei kurze Möglichkeiten (Ein/Aus) nebeneinander: der Stand ist auf einen Blick zu sehen.
+      if (a['type'] == 'boolean') {
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+          if (hint.isNotEmpty) Text(hint, style: TextStyle(fontSize: 13, color: context.cs.onSurfaceVariant)),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            emptySelectionAllowed: now == null,
+            segments: [for (final e in options.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+            selected: {?now},
+            onSelectionChanged: _filling ? null : (v) => setState(() => _choice[name] = v.firstOrNull),
+          ),
+        ]);
+      }
+      return DropdownButtonFormField<String>(
+        // Neuer Schlüssel nach dem Vorausfüllen, sonst behält das Feld den alten Wert.
+        key: ValueKey('$name/$now'),
+        initialValue: now,
+        isExpanded: true,
+        hint: const Text('Bitte wählen'),
+        decoration: InputDecoration(labelText: label, helperText: hint.isEmpty ? null : hint, helperMaxLines: 3),
+        items: [
+          // Meldet die Box einen Wert, den sie selbst nicht als erlaubt nennt, bleibt er wählbar.
+          for (final e in {...options, if (now != null && !options.containsKey(now)) now: now}.entries)
+            DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: _filling ? null : (v) => setState(() => _choice[name] = v),
+      );
+    }
+    final shown = _visible.contains(name);
+    return TextField(
+      controller: _ctrl[name],
+      enabled: !_filling,
+      obscureText: secret && !shown,
+      enableSuggestions: !secret,
+      autocorrect: false,
+      keyboardType: RegExp(r'^(ui|i)\d$').hasMatch(_str(a['type'])) ? TextInputType.number : TextInputType.text,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: hint.isEmpty ? null : hint,
+        helperMaxLines: 3,
+        suffixIcon: secret
+            ? IconButton(
+                tooltip: shown ? 'Verbergen' : 'Anzeigen',
+                icon: Icon(shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                onPressed: () => setState(() => shown ? _visible.remove(name) : _visible.add(name)))
+            : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.cs;
+    final muted = TextStyle(color: cs.onSurfaceVariant, fontSize: 13);
+    final hint = _str(widget.action['hint']);
+    final warn = _str(widget.action['warn']);
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.action['name']}')),
+      appBar: AppBar(title: Text(_text(widget.service, 'title', _str(widget.service['name'])))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Row(children: [
-          Pill(_readonly ? 'liest' : 'ändert', color: _readonly ? cs.onSurfaceVariant : const Color(0xFFF5A524)),
-          const SizedBox(width: 8),
-          Expanded(child: Text('${widget.service['name']}', style: const TextStyle(fontWeight: FontWeight.w600))),
-        ]),
-        const SizedBox(height: 4),
-        Text('${widget.service['service']}', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
-        const SizedBox(height: 12),
-        if (_args.isEmpty) Text('Keine Angaben nötig.', style: TextStyle(color: cs.onSurfaceVariant)),
-        for (final a in _args)
+        Text(_actionTitle(widget.action), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Pill(_readonly ? 'nur ansehen' : 'ändert etwas', color: _readonly ? cs.onSurfaceVariant : _changeColor),
+        ),
+        if (hint.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(hint)),
+        if (warn.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.warning_amber_rounded, size: 20, color: _changeColor),
+              const SizedBox(width: 8),
+              Expanded(child: Text(warn)),
+            ]),
+          ),
+        const SizedBox(height: 16),
+        if (_filling)
+          Text('Lese den jetzigen Stand von der Box …', style: muted)
+        else if (_fillError != null)
+          Text('Der jetzige Stand ließ sich nicht lesen – bitte alle Felder selbst ausfüllen. ($_fillError)',
+              style: const TextStyle(color: _dangerColor, fontSize: 13))
+        else if (_filled)
+          Text('Die Felder zeigen den jetzigen Stand der Box.', style: muted),
+        if (_filling || _filled || _fillError != null) const SizedBox(height: 12),
+        for (final a in _args) Padding(padding: const EdgeInsets.only(bottom: 16), child: _field(context, a)),
+        if (_needs.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _choice.containsKey(_str(a['name']))
-                ? DropdownButtonFormField<String>(
-                    initialValue: _choice[_str(a['name'])],
-                    decoration: InputDecoration(labelText: '${a['name']} (${a['type']})'),
-                    items: [
-                      for (final v in (((a['allowed'] as List?) ?? const []).isNotEmpty
-                          ? (a['allowed'] as List).map((e) => '$e')
-                          : const ['1', '0']))
-                        DropdownMenuItem(value: v, child: Text(v)),
-                    ],
-                    onChanged: (v) => setState(() => _choice[_str(a['name'])] = v ?? ''),
-                  )
-                : TextField(
-                    controller: _ctrl[_str(a['name'])],
-                    keyboardType: RegExp(r'^(ui|i)\d$').hasMatch(_str(a['type'])) ? TextInputType.number : TextInputType.text,
-                    decoration: InputDecoration(labelText: '${a['name']} (${a['type']})'),
-                  ),
+            child: OutlinedButton.icon(
+              onPressed: _filling || _busy || _needs.any((n) => _value(n).trim().isEmpty) ? null : _fill,
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('Jetzigen Stand laden'),
+            ),
           ),
-        const SizedBox(height: 8),
         FilledButton.icon(
-          style: _readonly ? null : FilledButton.styleFrom(backgroundColor: const Color(0xFFE5484D)),
-          onPressed: _busy ? null : _run,
+          style: _readonly ? null : FilledButton.styleFrom(backgroundColor: _dangerColor),
+          onPressed: _busy || _filling || !_complete ? null : _run,
           icon: _busy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : Icon(_readonly ? Icons.visibility_rounded : Icons.play_arrow_rounded),
-          label: Text(_readonly ? 'Lesen' : 'Ausführen'),
+              : Icon(_readonly ? Icons.visibility_rounded : Icons.check_rounded),
+          label: Text(_readonly ? (_result == null ? 'Ansehen' : 'Neu lesen') : 'Ausführen'),
         ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Text('$_error',
-                style: const TextStyle(color: Color(0xFFE5484D))),
+            child: Text('$_error', style: const TextStyle(color: _dangerColor)),
           ),
         if (_result != null) ...[
-          const SectionHeader('Antwort der Box'),
-          if (_result!.isEmpty) Text('Ausgeführt – keine Rückgabewerte.', style: TextStyle(color: cs.onSurfaceVariant)),
-          for (final e in _result!.entries) _kv(context, e.key, _str(e.value)),
+          const SizedBox(height: 16),
+          if (!_readonly)
+            const Text('Erledigt.', style: TextStyle(fontWeight: FontWeight.w600))
+          else if (_rows.isEmpty)
+            Text('Die Box hat dazu nichts gemeldet.', style: muted),
+          for (final r in _rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_str(r['label']), style: muted),
+                SelectableText(_str(r['text']), style: const TextStyle(fontSize: 15)),
+              ]),
+            ),
         ],
+        const SizedBox(height: 16),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          title: Text('Technische Angaben', style: muted),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText('${widget.service['service']}#${widget.action['name']}', style: muted),
+            for (final a in _args) SelectableText('${a['name']} (${a['type']}) – ${_argLabel(a)}', style: muted),
+          ],
+        ),
       ]),
     );
   }
