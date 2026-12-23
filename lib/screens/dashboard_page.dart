@@ -2,10 +2,11 @@
 // Datei:        lib/screens/dashboard_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.23.13.19.19
 //
 // Beschreibung: Startbildschirm — „Was ist los?“ (Analyse-Chat), Logs heute,
 //               Probleme, Geräte, offene Freigaben und die Verteilung nach Schweregrad.
+//               Oben rechts nur bei HTTP ein Hinweis „Unverschlüsselt“.
 //               Quellen: /api/app/summary, /api/app/patching/summary.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -56,14 +57,12 @@ class DashboardPage extends StatelessWidget {
             SliverAppBar.large(
               title: Text(s.serverName),
               actions: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Tooltip(
-                    message: s.isSecure ? 'Verschlüsselt (HTTPS)' : 'Unverschlüsselt (HTTP)',
-                    child: Icon(s.isSecure ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        color: s.isSecure ? const Color(0xFF30A46C) : const Color(0xFFF2555A)),
+                // Verschlüsselt ist der Normalfall und steht unter „Mehr“ – hier nur warnen.
+                if (!s.isSecure)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 12),
+                    child: Pill('Unverschlüsselt', color: Color(0xFFF2555A), icon: Icons.lock_open_rounded),
                   ),
-                ),
               ],
             ),
             if (hasChat)
