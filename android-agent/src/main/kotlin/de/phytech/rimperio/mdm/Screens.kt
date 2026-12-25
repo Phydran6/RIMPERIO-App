@@ -63,7 +63,7 @@ class Page(private val activity: Activity) {
     }
 
     fun title(value: String) = text(value, 26f)
-    fun heading(value: String) = text(value, 18f, top = 24).also { if (Build.VERSION.SDK_INT >= 28) it.isAccessibilityHeading = true }
+    fun heading(value: String) = text(value, 18f, top = 24).also { it.isAccessibilityHeading = true }
 
     fun text(value: String, size: Float = 16f, top: Int = 8, alpha: Float = 1f) = TextView(activity).apply {
         text = value

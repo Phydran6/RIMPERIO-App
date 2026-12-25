@@ -63,8 +63,7 @@ class Commands(private val context: Context, private val store: Store) {
             "message" -> Notify.message(context, store.org.ifEmpty { "Verwaltung" }, values.optString("message"))
             "restart" -> {
                 requireOwner()
-                if (context.getSystemService(android.telecom.TelecomManager::class.java)?.let { runCatching { it.isInCall }.getOrDefault(false) } == true)
-                    throw Problem("Es läuft gerade ein Gespräch")
+                if (inCall()) throw Problem("Es läuft gerade ein Gespräch")
                 return Outcome(after = { dpm.reboot(admin) })
             }
             "wipe" -> {
@@ -79,6 +78,11 @@ class Commands(private val context: Context, private val store: Store) {
             else -> throw Problem("Diese Fassung der App kennt den Befehl nicht")
         }
         return Outcome()
+    }
+
+    private fun inCall(): Boolean {
+        if (context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+        return context.getSystemService(android.telecom.TelecomManager::class.java)?.isInCall == true
     }
 
     private fun requireOwner() {

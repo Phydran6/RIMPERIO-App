@@ -17,6 +17,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -147,7 +148,15 @@ abstract class PinnedActivity : Activity() {
         Ui.fullscreen(window)
     }
 
-    @Deprecated("Zurück führt hier nirgendwo hin")
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // Zurück führt hier nirgendwo hin. Ab Android 16 kommt die Geste nur noch auf diesem Weg an.
+        if (Build.VERSION.SDK_INT >= 33)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { }
+    }
+
+    @android.annotation.SuppressLint("GestureBackNavigation")       // bis Android 12; danach siehe onCreate
+    @Deprecated("Ersetzt durch OnBackInvokedDispatcher")
     override fun onBackPressed() = Unit
 }
 
