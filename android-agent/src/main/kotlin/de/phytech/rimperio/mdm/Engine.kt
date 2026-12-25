@@ -1,0 +1,179 @@
+/*
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
+ * Projekt:      RIMPERIO-App
+ * Autor:        Phydran6
+ * Version:      2026.12.25.14.30.00
+ * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
+ */
+package de.phytech.rimperio.mdm
+
+import android.app.admin.DevicePolicyManager
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+object Engine {
+    private val lock = ReentrantLock()
+
+    /** Mit den Angaben aus QR-Code oder Link anmelden. Wirft einen Fehler mit Klartext. */
+    fun enroll(context: Context, server: String, code: String, pin: String) = lock.withLock {
+        val store = Store(context)
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        val owner = dpm.isDeviceOwnerApp(context.packageName)
+        if (!owner && !dpm.isProfileOwnerApp(context.packageName)) throw Problem("Die App verwaltet dieses Gerät noch nicht")
+        store.server = server.trimEnd('/')
+        store.pin = pin
+        store.token = ""
+        store.ca = if (pin.isEmpty()) "" else Api(store).fetchCa(code, pin)
+        if (store.ident.isEmpty()) store.ident = UUID.randomUUID().toString()
+        if (owner) for (permission in Policy.OWN) runCatching {          // sonst fehlt die Seriennummer
+            dpm.setPermissionGrantState(Admin.component(context), context.packageName, permission, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        }
+        val out = Api(store).json("/api/mdm/android/enroll", JSONObject().put("code", code)
+            .put("mode", if (owner) "owner" else "work").put("ident", store.ident).put("info", Info(context).collect()))
+        store.token = out.getString("token")
+        store.org = out.optString("org")
+        store.error = ""
+        store.log("Angemeldet bei ${store.server}")
+        if (!owner) {
+            dpm.setProfileName(Admin.component(context), store.org.ifEmpty { "Arbeit" })
+            dpm.setProfileEnabled(Admin.component(context))
+        }
+        Schedule.start(context)
+    }
+
+    /** Melden, bis nichts mehr zu tun ist. Gibt false zurück, wenn der Server nicht zu erreichen war. */
+    fun sync(context: Context): Boolean = lock.withLock {
+        val store = Store(context)
+        if (!store.enrolled) return true
+        store.json("wipe").takeIf { it.has("external") }?.let {      // beim ersten Versuch gescheitert
+            Commands.wipe(context, it.optBoolean("external"), it.optBoolean("lift"))
+            return true
+        }
+        try {
+            var apps = false
+            var again = ""
+            repeat(8) {
+                val body = JSONObject().put("info", Info(context).collect()).put("app_states", store.appStates)
+                val sent = store.results
+                body.put("results", sent)
+                if (store.policy.has("token")) body.put("policy", store.policy.getString("token")).put("report", store.report).put("applied", again)
+                val everything = store.policy.optJSONObject("report")?.optString("apps") == "all"
+                Family.report(context, store)?.let { report -> body.put("family", report) }
+                if (apps) body.put("apps", Apps(context, store).inventory(!everything))
+                val answer = Api(store).json("/api/mdm/android/checkin", body, 120_000)
+                delivered(store, sent)
+                store.lastContact = System.currentTimeMillis()
+                store.error = ""
+                if (answer.optBoolean("released")) return released(context)
+
+                val after = mutableListOf<() -> Unit>()
+                val commands = answer.optJSONArray("commands").objects()
+                for (command in commands) command(context, store, command)?.let { after += it }
+                val fresh = answer.optJSONObject("policy")
+                if (fresh != null) {
+                    if (fresh.has("tls_ca")) store.ca = fresh.getString("tls_ca")
+                    store.policy = fresh
+                    again = fresh.optString("again")
+                }
+                if (fresh != null || unfinished(store) && it == 0 || Certs.anyDue(store.applied)) apply(context, store)
+                if (after.isNotEmpty()) {
+                    // Erst Bescheid geben, dann handeln: Danach ist die App oder das ganze Gerät weg.
+                    report(store)
+                    after.forEach { it() }
+                    return true
+                }
+                apps = "apps" in answer.optJSONArray("want").strings() || fresh != null || commands.any { it.optString("kind") == "refresh" }
+                if (fresh == null && commands.isEmpty() && !apps) {
+                    Apps(context, store).updateSelf(store.policy.optJSONObject("agent"))
+                    return true
+                }
+            }
+            true
+        } catch (error: Refused) {
+            if (error.status == 410) return released(context)
+            store.error = error.message.orEmpty()
+            store.log("Server: ${error.message}")
+            false
+        } catch (error: IOException) {
+            store.error = "Keine Verbindung zum Server"
+            store.log("Verbindung: ${error.message}")
+            false
+        }
+    }
+
+    private fun released(context: Context): Boolean {
+        Store(context).log("Der Server verwaltet dieses Gerät nicht mehr")
+        Leaving.leave(context)
+        return true
+    }
+
+    /** Hat beim letzten Mal etwas nicht geklappt? Dann bei jeder Meldung noch einmal versuchen. */
+    private fun unfinished(store: Store): Boolean = store.report.let { report -> report.keyList().any { report.optString(it).isNotEmpty() } } ||
+        store.appStates.let { states -> states.keyList().any { states.getJSONObject(it).optString("state") in setOf("prompting", "installing", "failed") } }
+
+    fun apply(context: Context, store: Store = Store(context)) = lock.withLock {
+        val policy = store.policy
+        if (policy.optString("again").let { it.isNotEmpty() && it != store.json("tries").optString("again") })
+            store.putJson("tries", JSONObject().put("again", policy.optString("again")))
+        Apps(context, store).apply(policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
+        store.report = Policy(context, store).apply(policy)
+        Live.plan()
+        Family.step(context, force = true)          // die Richtlinie hat gerade womöglich etwas freigegeben
+        Notify.passcode(context)
+    }
+
+    private fun report(store: Store) {
+        val sent = store.results
+        Api(store).post("/api/mdm/android/checkin", JSONObject().put("partial", true).put("results", sent).put("app_states", store.appStates))
+        delivered(store, sent)
+    }
+
+    private fun delivered(store: Store, sent: JSONArray) {
+        val gone = sent.objects().map { it.getString("uuid") }.toSet()
+        store.results = JSONArray(store.results.objects().filter { it.getString("uuid") !in gone })
+    }
+
+    private fun command(context: Context, store: Store, command: JSONObject): (() -> Unit)? {
+        val uuid = command.getString("uuid")
+        if (uuid in store.done.strings()) return null
+        val outcome = Commands(context, store).run(command.getString("kind"), command.optJSONObject("values") ?: JSONObject())
+        val row = JSONObject().put("uuid", uuid).put("error", outcome.error)
+        outcome.result?.let { row.put("result", it) }
+        store.results = store.results.put(row)
+        store.done = JSONArray((store.done.strings() + uuid).takeLast(200))
+        return outcome.after
+    }
+
+    /** Wartet auf Arbeit. Rückgabe: true = jetzt melden. */
+    fun wait(context: Context): Boolean = Api(Store(context)).json("/api/mdm/android/wait", JSONObject(), 75_000).optBoolean("work")
+}
+
+/** Verwaltung beenden: alles zurücknehmen, Firmen-Apps entfernen, Rechte abgeben. Private Daten bleiben. */
+object Leaving {
+    fun leave(context: Context) {
+        val store = Store(context)
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        store.log("Verwaltung wird beendet")
+        Schedule.stop(context)
+        if (dpm.isProfileOwnerApp(context.packageName)) {
+            store.clear()
+            dpm.wipeData(0)                 // entfernt nur das Arbeitsprofil
+            return
+        }
+        if (store.lost.optBoolean("on")) runCatching { Lost.leave(context) }
+        val apps = store.json("leaving").optJSONArray("apps").strings()
+        store.policy = JSONObject()
+        Family.step(context)
+        runCatching { Policy(context, store).apply(JSONObject()) }.onFailure { store.log("Zurücknehmen: ${it.message}") }
+        for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
+            runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }
+        store.clear()
+        @Suppress("DEPRECATION")
+        runCatching { dpm.clearDeviceOwnerApp(context.packageName) }
+    }
+}

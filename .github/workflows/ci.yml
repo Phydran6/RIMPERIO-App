@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.23.17.47.59
+# Version:      2026.12.25.15.00.00
 # Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
 #               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
@@ -24,7 +24,7 @@
 #               einem Push auf main, wenn sich seit dem letzten Release an
 #               der App etwas geändert hat (lib/, assets/, pubspec.yaml,
 #               scripts/setup_platforms.sh, scripts/self_update_permission.sh,
-#               scripts/android/). Reine Doku-/CI-Änderungen
+#               scripts/android/, android-agent/). Reine Doku-/CI-Änderungen
 #               lösen keins aus. "Run workflow" auf main erzwingt eins.
 #
 #               Signatur: APK und AAB mit demselben Upload-Schlüssel (Secrets).
@@ -39,6 +39,12 @@
 #               demselben Versionscode (scripts/setup_platforms.sh). Die
 #               Universal-APK kommt zuerst ins Release: ältere App-Ausgaben
 #               nehmen die erste APK der Liste.
+#
+#               Verwaltungs-App für Android (MDM): android-agent/ ist ein
+#               eigenes Gradle-Projekt mit eigener Version (agent.properties),
+#               signiert mit demselben Schlüssel. Sie hängt als
+#               rimperio-mdm-<Version>.apk an jedem Release – RIMPERIO-Server
+#               holt sie sich dort und verteilt sie an die Geräte.
 # ---------------------------------------------------------------------------
 name: CI
 
@@ -107,11 +113,11 @@ jobs:
               if [ -z "$last" ]; then
                 echo "Noch kein Release → Release."
                 release=true
-              elif git diff --quiet "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android; then
+              elif git diff --quiet "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android android-agent; then
                 echo "Keine App-Änderung seit $last → kein Release."
               else
                 echo "App geändert seit $last:"
-                git diff --stat "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android
+                git diff --stat "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android android-agent
                 release=true
               fi
             fi
@@ -236,6 +242,77 @@ jobs:
         if: always()
         run: rm -f key.properties "$RUNNER_TEMP/upload-keystore.jks"
 
+  agent:
+    name: Verwaltungs-App (MDM) — prüfen, testen, APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      # Verwaltete Geräte nehmen nur eine höhere Version an.
+      - name: Version angehoben?
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -z "$last" ] || ! git cat-file -e "$last:android-agent/agent.properties" 2>/dev/null; then exit 0; fi
+          git diff --quiet "$last" HEAD -- android-agent/src/main android-agent/build.gradle.kts && exit 0
+          old=$(git show "$last:android-agent/agent.properties" | sed -n 's/^version=//p')
+          new=$(sed -n 's/^version=//p' android-agent/agent.properties)
+          if [ "$old" = "$new" ] || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" != "$new" ]; then
+            echo "::error::android-agent geändert, aber agent.properties steht noch auf $new (Release $last: $old)."; exit 1
+          fi
+
+      - name: Upload-Schlüssel einrichten
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "Keine Signatur-Secrets — Debug-Schlüssel."; exit 0; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=$RUNNER_TEMP/upload-keystore.jks"
+          } > key.properties
+
+      - name: Prüfen, testen, bauen
+        working-directory: android-agent
+        run: ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease
+
+      - name: APK benennen, Signatur ins Protokoll
+        run: |
+          version=$(sed -n 's/^version=//p' android-agent/agent.properties)
+          cp android-agent/build/outputs/apk/release/*-release.apk "rimperio-mdm-${version}.apk"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "rimperio-mdm-${version}.apk" | grep -E 'DN|SHA-256'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-mdm
+          path: rimperio-mdm-*.apk
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: agent-berichte
+          path: android-agent/build/reports
+          retention-days: 7
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -f key.properties "$RUNNER_TEMP/upload-keystore.jks"
+
   ios:
     name: iOS — bauen (ohne Signatur)
     needs: [version]
@@ -261,7 +338,7 @@ jobs:
   release:
     name: GitHub-Release
     if: needs.version.outputs.release == 'true'
-    needs: [version, android]
+    needs: [version, android, agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -285,6 +362,7 @@ jobs:
             - `RIMPERIO-${{ needs.version.outputs.name }}.apk` — direkt aufs Handy installieren (passt auf jedes Gerät); danach aktualisiert sich die App per Knopfdruck (Mehr → App-Update)
             - `RIMPERIO-${{ needs.version.outputs.name }}.arm64-v8a.apk` — kleiner, für fast alle aktuellen Handys (64-Bit-ARM); `.armeabi-v7a.apk` für ältere 32-Bit-Geräte, `.x86_64.apk` für Emulatoren. Das App-Update lädt die passende selbst
             - `RIMPERIO-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.aab` — für die Google Play Console
+            - `rimperio-mdm-….apk` — Verwaltungs-App für Android-Geräte (MDM); holt sich der RIMPERIO-Server selbst
           files: |
             dist/RIMPERIO-${{ needs.version.outputs.name }}.apk
             dist/*.aab
@@ -299,3 +377,5 @@ jobs:
             "dist/RIMPERIO-${NAME}.arm64-v8a.apk" \
             "dist/RIMPERIO-${NAME}.armeabi-v7a.apk" \
             "dist/RIMPERIO-${NAME}.x86_64.apk"
+          # Zuletzt: ältere App-Ausgaben nehmen im Zweifel die erste APK.
+          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber dist/rimperio-mdm-*.apk

@@ -22,8 +22,10 @@ import '../ui/widgets.dart';
 import 'backups_page.dart';
 import 'db_updates_page.dart';
 import 'device_page.dart';
+import 'family_page.dart';
 import 'fritzbox_page.dart';
 import 'logs_page.dart';
+import 'mdm_page.dart';
 import 'nas_page.dart';
 import 'patches_page.dart';
 import 'pve_page.dart';
@@ -58,6 +60,10 @@ String targetLabel(Map<String, dynamic> t) {
       return 'NAS$name öffnen';
     case 'fritzbox':
       return 'FRITZ!Box öffnen';
+    case 'mdm':
+      return 'Mobilgerät$name öffnen';
+    case 'family':
+      return 'Familie öffnen';
     case 'snmp':
       return 'SNMP-Gerät$name öffnen';
     case 'patch_run':
@@ -98,6 +104,16 @@ Future<bool> openTarget(BuildContext context, Map<String, dynamic> t) async {
       final id = _int(t['id']);
       if (id == null || !s.hasCapability('fritzbox')) return false;
       await push(FritzBoxDetailPage(id: id));
+      return true;
+    case 'mdm':
+      final id = _int(t['id']);
+      if (id == null || !s.hasCapability('mdm')) return false;
+      await push(MdmDevicePage(id: id));
+      return true;
+    case 'family':
+      final id = _int(t['id']);
+      if (id == null || !s.hasCapability('family')) return false;
+      await push(FamilyChildPage(id: id));
       return true;
     case 'snmp':
       await SnmpPage.open(context);
