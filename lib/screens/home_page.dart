@@ -2,7 +2,7 @@
 // Datei:        lib/screens/home_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.08.12.00.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Gerüst der App mit unterer Navigationsleiste (Übersicht,
 //               Geräte, Meldungen, Mehr). Logs sind ein eigener Bereich unter
@@ -20,6 +20,7 @@ import '../core/app_update.dart';
 import '../core/biometrics.dart';
 import '../core/notifications.dart';
 import '../core/storage.dart';
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'app_update_page.dart';
@@ -52,7 +53,7 @@ class _HomePageState extends State<HomePage> {
     AppUpdate.available.addListener(_onUpdateChanged);
     Notifications.opened.addListener(_onNotificationOpened);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onNotificationOpened());
-    _poll = Timer.periodic(const Duration(minutes: 1), (_) {
+    _poll = pollWhileVisible(const Duration(minutes: 1), () {
       _pollNow();
       _appUpdateCheck(); // nur alle 24 h wirklich bei GitHub
     });

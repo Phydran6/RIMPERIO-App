@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 
@@ -90,7 +91,7 @@ class _StatusPageState extends State<StatusPage> {
     // Erst nach dem ersten Bild: _load liest die Sitzung aus dem Kontext.
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
     // Wie die Seite in der Weboberfläche: alle 30 s neu, solange sie offen ist.
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
+    _timer = pollWhileVisible(const Duration(seconds: 30), () => _load());
   }
 
   @override

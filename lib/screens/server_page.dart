@@ -2,7 +2,7 @@
 // Datei:        lib/screens/server_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.23.58.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: RIMPERIO selbst aktualisieren — installierter und
 //               verfügbarer Stand, Update starten (vorher Sicherung) und das
@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -117,7 +118,7 @@ class _ServerPageState extends State<ServerPage> {
   Future<void> _follow() async {
     _timer?.cancel();
     setState(() => _following = true);
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) async {
+    _timer = pollWhileVisible(const Duration(seconds: 4), () async {
       try {
         final d = await context.session.api!.getJson('/api/app/server/update/log', {'lines': 60});
         if (mounted) setState(() => _log = ((d['lines'] as List?) ?? const []).map((e) => '$e').toList());

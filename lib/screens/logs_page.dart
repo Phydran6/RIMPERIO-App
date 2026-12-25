@@ -2,7 +2,7 @@
 // Datei:        lib/screens/logs_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.22.50.41
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Logs — endlose Liste (Cursor: before_id). Zwei Arten:
 //                 * Ansehen: nur Warnungen und Schlimmeres. Info und Hinweis
@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -82,6 +83,10 @@ class _LogsPageState extends State<LogsPage> {
   Object? _error;
   bool _live = false;
   Timer? _liveTimer;
+  bool _tailing = false;
+
+  /// Zählt mit jedem Neuladen hoch: Antworten auf ältere Filter verfallen.
+  int _generation = 0;
 
   bool get _isSearch => widget.mode == LogMode.search;
 
@@ -120,7 +125,10 @@ class _LogsPageState extends State<LogsPage> {
       };
 
   Future<void> _reload() async {
+    _generation++;
     setState(() {
+      _loading = false; // ein laufender Abruf gehört zum alten Filter
+      _newest = null;
       _items.clear();
       _nextBefore = null;
       _hasMore = true;
@@ -132,6 +140,7 @@ class _LogsPageState extends State<LogsPage> {
   Future<void> _loadMore() async {
     if (_loading || !_hasMore) return;
     setState(() => _loading = true);
+    final generation = _generation;
     var refill = false;
     try {
       final d = await context.session.api!.getJson('/api/app/logs', {
@@ -140,8 +149,8 @@ class _LogsPageState extends State<LogsPage> {
         'before_id': _nextBefore,
       });
       var items = (d['items'] as List).cast<Map<String, dynamic>>();
+      if (!mounted || generation != _generation) return;
       if (!_isSearch && _groups.isEmpty) items = withoutLow(items);
-      if (!mounted) return;
       setState(() {
         _items.addAll(items);
         _nextBefore = d['next_before_id'] as int?;
@@ -154,11 +163,11 @@ class _LogsPageState extends State<LogsPage> {
       // die nächste Seite holen.
       refill = _hasMore && _items.length < 20;
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && generation == _generation) setState(() => _error = e);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _generation) setState(() => _loading = false);
     }
-    if (refill && mounted) await _loadMore();
+    if (refill && mounted && generation == _generation) await _loadMore();
   }
 
   void _toggleLive() {
@@ -166,34 +175,55 @@ class _LogsPageState extends State<LogsPage> {
     _liveTimer?.cancel();
     if (_live) {
       HapticFeedback.selectionClick();
-      _liveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _tail());
+      _liveTimer = pollWhileVisible(const Duration(seconds: 5), _tail);
       _tail();
     }
   }
 
   Future<void> _tail() async {
+    // Bei langsamer Verbindung läuft der vorige Abruf noch: beide brächten
+    // dieselben Zeilen.
+    if (_tailing || _loading) return;
     final since = _newest;
     if (since == null) return _reload();
+    final generation = _generation;
+    _tailing = true;
     try {
-      final f = Map<String, Object?>.from(_filters)
-        ..remove('search')
-        ..remove('since_hours')
-        ..remove('levels');
-      final d = await context.session.api!.getJson('/api/app/logs/tail', {...f, 'since_id': since});
-      var items = (d['items'] as List).cast<Map<String, dynamic>>();
-      if (_groups.isEmpty) items = withoutLow(items);
-      if (_groups.isNotEmpty) {
-        // /tail kennt nur "ab Stufe" – die Auswahl hier filtern.
-        final wanted = _levels!.split(',').toSet();
-        items = items.where((i) => wanted.contains('${i['level']}'.toLowerCase())).toList();
+      final f = _filters; // „Live“ gibt es nur beim Ansehen: ohne Suchtext und Zeitraum
+      final api = context.session.api!;
+      final List<Map<String, dynamic>> items; // neueste zuerst
+      final int newest;
+      final bool gap;
+      if (f['levels'] != null) {
+        // /tail kennt keine einzelnen Stufen – die Liste schon.
+        final d = await api.getJson('/api/app/logs', {...f, 'limit': 50});
+        final page = (d['items'] as List).cast<Map<String, dynamic>>();
+        items = page.where((i) => (i['id'] as int) > since).toList();
+        newest = items.isEmpty ? since : items.first['id'] as int;
+        gap = items.length == page.length && d['has_more'] == true;
+      } else {
+        final d = await api.getJson('/api/app/logs/tail', {...f, 'since_id': since});
+        items = withoutLow((d['items'] as List).cast<Map<String, dynamic>>().reversed.toList()); // Server: älteste zuerst
+        newest = d['newest_id'] as int? ?? since;
+        gap = d['truncated'] == true;
       }
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
+      // Mehr Neues, als eine Antwort fasst: neu laden statt eine Lücke zeigen.
+      if (gap) return await _reload();
       setState(() {
-        _items.insertAll(0, items.reversed); // Server liefert älteste zuerst
-        _newest = d['newest_id'] as int?;
-        if (_items.length > 1000) _items.removeRange(1000, _items.length);
+        _items.insertAll(0, items);
+        _newest = newest;
+        if (_items.length > 1000) {
+          _items.removeRange(1000, _items.length);
+          _nextBefore = _items.last['id'] as int; // beim Scrollen dort weiter
+          _hasMore = true;
+        }
       });
-    } catch (_) {}
+    } catch (_) {
+      // Der nächste Takt versucht es wieder.
+    } finally {
+      _tailing = false;
+    }
   }
 
   Future<void> _pickHost() async {

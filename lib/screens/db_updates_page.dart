@@ -2,7 +2,7 @@
 // Datei:        lib/screens/db_updates_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.23.06.00.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Datenbank-Updates mit Probelauf — Datenbank-Container der
 //               Rechner sehen, Analyse + Sicherung + Probelauf starten, den
@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -140,7 +141,7 @@ class _DbUpdateDetailPageState extends State<DbUpdateDetailPage> {
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _timer = pollWhileVisible(const Duration(seconds: 4), () {
       if (_m == null || _active.contains(_m!['status'])) _load();
     });
   }
