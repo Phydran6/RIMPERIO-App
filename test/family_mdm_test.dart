@@ -2,10 +2,11 @@
 // Datei:        test/family_mdm_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.21.30.00
+// Version:      2026.12.25.22.30.00
 //
 // Beschreibung: „Familie“ und „Mobilgeräte“ gegen einen simulierten Server:
-//               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung.
+//               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung,
+//               Bereiche und App-Sicherungen (Family).
 //               Prüft die Anfragen, die rausgehen, und dass nichts abstürzt.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
@@ -39,7 +40,7 @@ Map<String, dynamic> _child(int id, String name) => {
     };
 
 final _device = {
-  'id': 7, 'platform': 'ios', 'display_name': 'Mias iPhone', 'user_name': 'Mia', 'serial': 'C39', 'model': 'iPhone 16', 'os_version': '26.1',
+  'id': 7, 'platform': 'ios', 'child': {'id': 1, 'name': 'Mia'}, 'display_name': 'Mias iPhone', 'user_name': 'Mia', 'serial': 'C39', 'model': 'iPhone 16', 'os_version': '26.1',
   'status_label': 'verwaltet', 'channel_label': 'Gerät', 'supervised': true, 'compliance': 'violation', 'lost_mode': false, 'battery': 80,
   'storage_total': 128.0, 'storage_free': 64.2, 'last_seen_at': '2026-12-25T10:00:00', 'push_error': '',
   'compliance_detail': [{'label': 'Code gesetzt', 'state': 'violation', 'text': 'Kein Code'}],
@@ -53,6 +54,8 @@ final _device = {
   ],
 };
 
+final _papa = {..._device, 'id': 8, 'platform': 'android', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': true};
+
 Object? _route(http.Request r) => switch (r.url.path) {
       '/api/family' || '/api/family/action' => {'children': [_child(1, 'Mia'), _child(2, 'Ben')], 'mode': 'home', 'can_manage': true},
       '/api/family/requests' => [
@@ -64,7 +67,16 @@ Object? _route(http.Request r) => switch (r.url.path) {
           'apps': [{'id': 'minecraft.exe', 'name': 'Minecraft', 'minutes': 60}],
         },
       '/api/family/children/1/apps' => [{'id': 'minecraft.exe', 'name': 'Minecraft'}, {'id': 'com.video', 'name': 'Video'}],
-      '/api/mdm/devices' => [_device],
+      '/api/mdm/org' => {'settings': {'mode': 'home'}},
+      '/api/mdm/devices' => [_device, _papa],
+      '/api/mdm/devices/8' => _papa,
+      '/api/mdm/devices/8/backups' => {
+          'rows': [
+            {'id': 4, 'package': 'com.whatsapp', 'name': 'WhatsApp', 'version': '2.26', 'size': 90000000, 'permissions': 3, 'files': 2, 'complete': true, 'note': '', 'created_at': '2026-12-24T02:00:00Z'},
+            {'id': 5, 'package': 'org.karten', 'name': 'Karten', 'version': '1', 'size': 10, 'permissions': 0, 'files': 0, 'complete': false, 'note': '', 'created_at': '2026-12-24T02:00:00Z'},
+          ],
+          'last': {'at': '2026-12-24T02:00:00Z', 'error': ''}, 'used': 90000010, 'problem': 'Dateizugriff fehlt', 'active': true, 'ready': true, 'enrolled': true,
+        },
       '/api/mdm/devices/7' => _device,
       '/api/mdm/devices/7/apps' => [{'name': 'Karten', 'version': '1', 'managed': true, 'system': false, 'error': '', 'update_available': true}],
       '/api/mdm/devices/7/history' => {'commands': [{'label': 'Sperren', 'status': 'done', 'created_at': '2026-12-25T10:00:00'}], 'events': []},
@@ -76,7 +88,7 @@ Object? _route(http.Request r) => switch (r.url.path) {
       _ => {'status': 'queued'},
     };
 
-Session _session({List<String> caps = const ['family', 'mdm']}) {
+Session _session({List<String> caps = const ['family', 'mdm', 'mdm-areas', 'mdm-app-backup']}) {
   final s = Session();
   s.server = ServerAddress.parse('https://rmm.test');
   s.api = Api(s.server!, token: 'x', client: MockClient((r) async {
@@ -90,13 +102,13 @@ Session _session({List<String> caps = const ['family', 'mdm']}) {
   return s;
 }
 
-Future<void> _show(WidgetTester t, Widget page) async {
+Future<void> _show(WidgetTester t, Widget page, {List<String>? caps}) async {
   t.view.physicalSize = const Size(1080, 6400);
   t.view.devicePixelRatio = 2.5;
   addTearDown(t.view.reset);
   requests.clear();
   now = {'mode': 'open', 'reason': '', 'until': 4102444800, 'left': 18};
-  await t.pumpWidget(SessionScope(session: _session(), child: MaterialApp(theme: RimTheme.dark(), home: page)));
+  await t.pumpWidget(SessionScope(session: caps == null ? _session() : _session(caps: caps), child: MaterialApp(theme: RimTheme.dark(), home: page)));
   await t.pumpAndSettle();
 }
 
@@ -199,6 +211,54 @@ void main() {
     await t.tap(find.text('Apps'));
     await t.pumpAndSettle();
     expect(find.text('Karten'), findsOneWidget);
+  });
+
+  testWidgets('Family: Bereiche getrennt, App zurückspielen', (t) async {
+    await _show(t, const MdmPage());
+    expect(find.textContaining('Kindersicherung: Mia'), findsOneWidget);
+    await t.tap(find.text('Familiengeräte'));
+    await t.pumpAndSettle();
+    expect(find.text('Mias iPhone'), findsNothing);
+    await t.tap(find.text('Papas Handy'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('App-Sicherungen'));
+    await t.pumpAndSettle();
+    expect(find.text('Dateizugriff fehlt'), findsOneWidget);
+    await t.tap(find.text('Jetzt sichern'));
+    await t.pumpAndSettle();
+    expect(_sent().first, 'POST /api/mdm/devices/8/backups/run');
+    await t.tap(find.text('Karten 1'));                 // unvollständig: nicht wählbar
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.tap(find.text('WhatsApp 2.26'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Dateien zurücklegen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Wiederherstellen'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['POST /api/mdm/backups/4/restore', {'app': true, 'permissions': true, 'files': true, 'replace': false}]);
+  });
+
+  testWidgets('Älterer Server: keine Bereiche, keine Sicherungen', (t) async {
+    await _show(t, const MdmPage(), caps: const ['family', 'mdm']);
+    expect(find.text('Familiengeräte'), findsNothing);
+    expect(requests.any((r) => r.url.path == '/api/mdm/org'), isFalse);
+    await t.tap(find.text('Papas Handy'));
+    await t.pumpAndSettle();
+    expect(find.text('App-Sicherungen'), findsNothing);
+  });
+
+  testWidgets('Einladung für ein Kind', (t) async {
+    await _show(t, const MdmInvitePage());
+    await t.tap(find.text('Android, neu oder zurückgesetzt'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Familiengerät, ohne Kindersicherung'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mia – mit Kindersicherung').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'platform': 'android', 'channel': 'owner', 'ownership': 'company', 'user_name': '', 'child_id': 1});
   });
 
   testWidgets('Einladung mit QR-Code', (t) async {

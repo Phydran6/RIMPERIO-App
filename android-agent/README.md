@@ -11,8 +11,14 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **Der Server rechnet, die App führt aus.** Der Server vereint alle Richtlinien zu einem Soll-Zustand mit Kennung. Die App
   stellt ihn her, nimmt Weggefallenes zurück und meldet je Teil Erfolg oder Grund.
 - **Zwei Betriebsarten:** `owner` (vollständig verwaltet) und `work` (Arbeitsprofil).
+- **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
+  geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
   App den *Nutzungsdatenzugriff* – den schaltet man am Gerät in der App ein. Zeiten und Pause gehen ohne.
+- **App-Sicherungen** ([Family](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#app-sicherungen-family)): App-Dateien,
+  Rechte und abgelegte Dateien gehen einmal am Tag zum Server, nur was sich geändert hat. Beim Zurückholen wird erst alles geladen
+  und geprüft, dann etwas geändert. Das Innenleben einer App gibt Android nicht heraus. Für Dateien braucht die App den
+  *Dateizugriff* (ab Android 11), auch der wird von Hand eingeschaltet.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 
@@ -24,10 +30,14 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Policy.kt`, `Wifi.kt`, `Certs.kt`, `Apps.kt` | Soll-Zustand herstellen |
 | `Commands.kt` | Fernbefehle |
 | `Family.kt` | Kindersicherung: Zeiten, Minuten und Apps nach dem Plan des Servers, auch ohne Netz |
+| `Backup.kt` | App-Sicherungen: vergleichen, hochladen, zurückholen |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
 | `Info.kt` | Bestand und Sicherheitslage |
-| `Admin.kt`, `Screens.kt` | Einrichtung und Seiten auf dem Gerät |
+| `Details.kt` | alle Gerätedaten, die Android herausgibt – ohne Zugangsdaten |
+| `Logs.kt` | eigenes Protokoll, Sicherheits- und Netzwerkprotokoll von Android; wartet auf dem Gerät, bis der Server bestätigt |
+| `Setup.kt`, `Admin.kt` | Einrichtung: Einladung, Arbeitsprofil, Hindernisse, Stand an den Server |
+| `Screens.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
 
 ## Bauen
 

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.25.22.30.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -39,11 +39,17 @@ object Engine {
         store.org = out.optString("org")
         store.error = ""
         store.log("Angemeldet bei ${store.server}")
-        if (!owner) {
-            dpm.setProfileName(Admin.component(context), store.org.ifEmpty { "Arbeit" })
-            dpm.setProfileEnabled(Admin.component(context))
-        }
+        if (!owner) Setup.open(context)           // jetzt mit dem richtigen Namen
         Schedule.start(context)
+    }
+
+    /** Fehler beim Anmelden in einem Satz, mit dem die Person etwas anfangen kann. */
+    fun explain(error: Throwable): String = when (error) {
+        is Problem, is Refused -> error.message.orEmpty()
+        is java.net.UnknownHostException -> "Der Server ist nicht zu finden. Hat das Gerät Internet?"
+        is javax.net.ssl.SSLException -> "Die Verbindung ist nicht sicher: Android kennt das Zertifikat des Servers nicht. (${error.message})"
+        is IOException -> "Der Server ist nicht zu erreichen. (${error.message})"
+        else -> "Unerwarteter Fehler: $error"
     }
 
     /** Melden, bis nichts mehr zu tun ist. Gibt false zurück, wenn der Server nicht zu erreichen war. */
@@ -56,15 +62,18 @@ object Engine {
         }
         try {
             var apps = false
+            var details = false
             var again = ""
             repeat(8) {
                 val body = JSONObject().put("info", Info(context).collect()).put("app_states", store.appStates)
+                    .put("can", JSONArray().put("details"))
                 val sent = store.results
                 body.put("results", sent)
                 if (store.policy.has("token")) body.put("policy", store.policy.getString("token")).put("report", store.report).put("applied", again)
                 val everything = store.policy.optJSONObject("report")?.optString("apps") == "all"
                 Family.report(context, store)?.let { report -> body.put("family", report) }
                 if (apps) body.put("apps", Apps(context, store).inventory(!everything))
+                if (details) body.put("details", Details(context).collect())
                 val answer = Api(store).json("/api/mdm/android/checkin", body, 120_000)
                 delivered(store, sent)
                 store.lastContact = System.currentTimeMillis()
@@ -88,7 +97,10 @@ object Engine {
                     return true
                 }
                 apps = "apps" in answer.optJSONArray("want").strings() || fresh != null || commands.any { it.optString("kind") == "refresh" }
-                if (fresh == null && commands.isEmpty() && !apps) {
+                details = "details" in answer.optJSONArray("want").strings() ||
+                    commands.any { it.optString("kind") == "refresh" } && store.policy.optJSONObject("report")?.optBoolean("details") == true
+                if (fresh == null && commands.isEmpty() && !apps && !details) {
+                    Logs.send(context, store)
                     Apps(context, store).updateSelf(store.policy.optJSONObject("agent"))
                     return true
                 }
@@ -123,6 +135,7 @@ object Engine {
         Apps(context, store).apply(policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
         store.report = Policy(context, store).apply(policy)
         Live.plan()
+        Schedule.backup(context, policy.has("app_backup"))
         Family.step(context, force = true)          // die Richtlinie hat gerade womöglich etwas freigegeben
         Notify.passcode(context)
     }
@@ -141,12 +154,32 @@ object Engine {
     private fun command(context: Context, store: Store, command: JSONObject): (() -> Unit)? {
         val uuid = command.getString("uuid")
         if (uuid in store.done.strings()) return null
-        val outcome = Commands(context, store).run(command.getString("kind"), command.optJSONObject("values") ?: JSONObject())
+        val kind = command.getString("kind")
+        val values = command.optJSONObject("values") ?: JSONObject()
+        if (kind == "app_backup" || kind == "app_restore") {         // dauert – das Ergebnis kommt nach
+            store.log("Befehl: $kind")
+            Backup.command(context.applicationContext, uuid, kind, values)
+            return null
+        }
+        val outcome = Commands(context, store).run(kind, values)
+        note(store, uuid, outcome)
+        return outcome.after
+    }
+
+    /** Ergebnis eines Befehls, der nebenher lief. */
+    fun finish(context: Context, uuid: String, outcome: Outcome) = lock.withLock {
+        val store = Store(context)
+        if (store.enrolled) note(store, uuid, outcome)
+    }
+
+    /** Apps und Rechte ändern, ohne dass gleichzeitig ein Abgleich läuft. */
+    fun <T> exclusive(work: () -> T): T = lock.withLock(work)
+
+    private fun note(store: Store, uuid: String, outcome: Outcome) {
         val row = JSONObject().put("uuid", uuid).put("error", outcome.error)
         outcome.result?.let { row.put("result", it) }
         store.results = store.results.put(row)
         store.done = JSONArray((store.done.strings() + uuid).takeLast(200))
-        return outcome.after
     }
 
     /** Wartet auf Arbeit. Rückgabe: true = jetzt melden. */
@@ -162,6 +195,7 @@ object Leaving {
         Schedule.stop(context)
         if (dpm.isProfileOwnerApp(context.packageName)) {
             store.clear()
+            Logs.clear(context)
             dpm.wipeData(0)                 // entfernt nur das Arbeitsprofil
             return
         }
@@ -173,6 +207,7 @@ object Leaving {
         for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
             runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }
         store.clear()
+        Logs.clear(context)
         @Suppress("DEPRECATION")
         runCatching { dpm.clearDeviceOwnerApp(context.packageName) }
     }

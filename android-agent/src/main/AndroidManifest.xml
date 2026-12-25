@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Kindersicherung: Zeit je App. Wird von Hand unter „Nutzungsdatenzugriff“ erteilt. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- App-Sicherungen (Family): Dateien, die Apps ablegen. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
     <!-- Nur auf vollständig verwalteten Geräten vergeben: Seriennummer/IMEI und „Standort abfragen“. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
@@ -69,6 +71,9 @@
         </service>
         <service android:name=".SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <service android:name=".BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <activity android:name=".BackupActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -78,6 +83,12 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rimperio-mdm" android:host="enroll" />
+            </intent-filter>
+            <!-- Offene Einladung aus dem privaten Bereich, siehe Setup.enter -->
+            <intent-filter>
+                <action android:name="de.phytech.rimperio.mdm.CONTINUE" />
+                <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="rimperio-mdm" android:host="enroll" />
             </intent-filter>
         </activity>

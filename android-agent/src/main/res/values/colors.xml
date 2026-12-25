@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#1257C4</color>
+    <color name="brand">#0A1222</color>
+    <color name="gold">#D4AF37</color>
+    <!-- Oberfläche, hell. Dunkel: values-night -->
+    <color name="page">#F4F5F8</color>
+    <color name="card">#FFFFFF</color>
+    <color name="line">#DEE2EA</color>
+    <color name="ink">#131A2A</color>
+    <color name="soft">#566076</color>
+    <color name="accent">#15305F</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="good">#1B7F4B</color>
+    <color name="warn">#8F5B00</color>
+    <color name="bad">#B3261E</color>
+    <bool name="light">true</bool>
 </resources>

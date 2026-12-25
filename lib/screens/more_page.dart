@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.21.30.00
+// Version:      2026.12.25.21.29.15
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -232,13 +232,13 @@ class _MorePageState extends State<MorePage> {
         const SectionHeader('Bereiche'),
         _area(caps, 'family',
             icon: Icons.family_restroom_rounded,
-            title: 'Familie',
+            title: 'Kindersicherung',
             subtitle: 'Gerätezeiten der Kinder: Pause, mehr Zeit, Regeln, Wünsche',
             onTap: () => FamilyPage.open(context)),
         _area(caps, 'mdm',
             icon: Icons.phonelink_setup_rounded,
             title: 'Mobilgeräte',
-            subtitle: 'iPhones, iPads und Android: Zustand, sperren, Verloren-Modus, hinzufügen',
+            subtitle: 'Handys und Tablets: Zustand, sperren, Apps sichern, hinzufügen',
             onTap: () => MdmPage.open(context)),
         _area(caps, 'ai-chat',
             icon: Icons.psychology_alt_rounded,

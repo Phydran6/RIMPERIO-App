@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Store.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.00.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Was sich die App merkt: Server, Geräteschlüssel, Soll-Zustand, Protokoll.
  */
 package de.phytech.rimperio.mdm
@@ -66,6 +66,7 @@ class Store(val context: Context) {
             if (file.length() > 200_000) file.writeText(file.readText().takeLast(100_000))
             file.appendText("${Instant.now().toString().take(19)}Z $message\n")
         }
+        Logs.add(context, listOf(Logs.Line(System.currentTimeMillis(), "info", "agent", message)))
     }
 
     fun logText(): String = synchronized(LOCK) { if (file.exists()) file.readText().takeLast(50_000) else "" }

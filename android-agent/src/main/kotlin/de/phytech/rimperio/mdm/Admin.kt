@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.15.00.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -14,9 +14,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
 import kotlin.concurrent.thread
 
 class Admin : DeviceAdminReceiver() {
@@ -25,7 +23,19 @@ class Admin : DeviceAdminReceiver() {
         val store = Store(context)
         Setup.remember(store, Setup.extras(intent))
         if (store.enrolled) return
+        Setup.open(context)
         context.startActivity(Intent(context, MainActivity::class.java).putExtra("setup", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun onSecurityLogsAvailable(context: Context, intent: Intent) = collect(context) { Logs.security(context) }
+
+    override fun onNetworkLogsAvailable(context: Context, intent: Intent, batchToken: Long, networkLogsCount: Int) =
+        collect(context) { Logs.network(context, batchToken) }
+
+    /** Android hält die Logs nur kurz bereit – sofort abholen, verschickt werden sie mit der nächsten Meldung. */
+    private fun collect(context: Context, work: () -> Unit) {
+        val pending = goAsync()
+        thread { try { runCatching(work).onFailure { Store(context).log("Logs von Android: ${it.message}") } } finally { pending.finish() } }
     }
 
     companion object {
@@ -38,7 +48,13 @@ class Restart : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) return
         val store = Store(context)
-        if (!store.enrolled) return
+        if (!store.enrolled) {
+            // Angefangene Einrichtung (z. B. war der Server nicht zu erreichen): Profil sichtbar machen und weitermachen.
+            if (!Setup.manages(context)) return
+            val pending = goAsync()
+            thread { try { Setup.resume(context) } finally { pending.finish() } }
+            return
+        }
         store.log(if (intent.action == Intent.ACTION_BOOT_COMPLETED) "Gerät gestartet" else "Neue Fassung ${BuildInfo.version(context)} läuft")
         Schedule.start(context)
         val pending = goAsync()
@@ -50,22 +66,6 @@ class Restart : BroadcastReceiver() {
                 pending.finish()
             }
         }
-    }
-}
-
-/** Angaben aus QR-Code oder Link, bis die Anmeldung geklappt hat. */
-object Setup {
-    fun extras(intent: Intent): PersistableBundle? =
-        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, PersistableBundle::class.java)
-        else @Suppress("DEPRECATION") intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
-
-    fun remember(store: Store, extras: PersistableBundle?) {
-        val server = extras?.getString("server").orEmpty()
-        val code = extras?.getString("code").orEmpty()
-        if (server.isEmpty() || code.isEmpty() || store.enrolled) return
-        store.server = server
-        store.code = code
-        store.pin = extras?.getString("pin").orEmpty()
     }
 }
 
