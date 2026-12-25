@@ -1,0 +1,81 @@
+/*
+ * Datei:        android-agent/build.gradle.kts
+ * Projekt:      RIMPERIO-App
+ * Autor:        Phydran6
+ * Version:      2026.12.25.14.00.00
+ * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
+ */
+import java.util.Properties
+
+plugins {
+    id("com.android.application") version "8.13.0"
+    id("org.jetbrains.kotlin.android") version "2.2.20"
+}
+
+fun load(name: String) = Properties().apply { file(name).takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+
+val agent = load("agent.properties")
+val signing = load("../key.properties")
+val parts = agent.getProperty("version").split(".").map { it.toInt() }
+
+android {
+    namespace = "de.phytech.rimperio.mdm"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "de.phytech.rimperio.mdm"
+        minSdk = 28
+        targetSdk = 36
+        versionName = agent.getProperty("version")
+        versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+    }
+    signingConfigs {
+        if (signing.containsKey("storeFile")) create("upload") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    // Keine Liste der Bibliotheken in der APK (verschlüsselter Block von Google).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+    lint {
+        abortOnError = true
+        // Geräteverwaltung braucht genau das, wovor Lint normale Apps warnt.
+        disable += setOf("QueryAllPackagesPermission", "HardwareIds", "ProtectedPermissions", "SetTextI18n",
+                         "GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi", "BatteryLife")
+    }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.testLogging {
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStandardStreams = System.getenv("CI") != null
+            }
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+}
