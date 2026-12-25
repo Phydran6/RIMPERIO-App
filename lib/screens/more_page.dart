@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.23.58.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -365,7 +365,7 @@ class _MorePageState extends State<MorePage> {
             subtitle: const Text('Zeigt eine Test-Meldung und prüft die Abfrage beim Server'),
             onTap: () async {
               final msg = await Notifications.test();
-              if (mounted) showInfo(context, msg);
+              if (context.mounted) showInfo(context, msg);
             },
           ),
         const SectionHeader('App'),

@@ -2,7 +2,7 @@
 // Datei:        test/app_update_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.18.30.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: App-Update: Versionen lesen und vergleichen, Release von
 //               GitHub auswerten (APK, Prüfsumme, Versionscode), tägliche
@@ -86,8 +86,8 @@ void main() {
       expect(isLegacyVersion('2026.11.25'), isTrue);
       expect(isLegacyVersion('0.0.1'), isFalse);
       const app = InstalledApp(version: '2026.11.25', code: 150);
-      expect(isNewer(AppRelease(tag: 'v0.0.1', version: '0.0.1', code: 151, pageUrl: ''), app), isTrue);
-      expect(isNewer(AppRelease(tag: 'v0.0.1', version: '0.0.1', code: null, pageUrl: ''), app), isTrue);
+      expect(isNewer(const AppRelease(tag: 'v0.0.1', version: '0.0.1', code: 151, pageUrl: ''), app), isTrue);
+      expect(isNewer(const AppRelease(tag: 'v0.0.1', version: '0.0.1', code: null, pageUrl: ''), app), isTrue);
     });
 
     test('Versionscode aus dem Release-Text', () {
