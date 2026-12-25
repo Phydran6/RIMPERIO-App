@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -187,16 +187,40 @@ class Apps(private val context: Context, private val store: Store) {
         val managed = store.appStates.keyList().toSet()
         val manager = context.packageManager
         val out = JSONArray()
-        for (entry in manager.getInstalledPackages(0)) {
+        val more = store.policy.optJSONObject("report")?.optBoolean("details") == true
+        for (entry in manager.getInstalledPackages(if (more) PackageManager.GET_PERMISSIONS else 0)) {
             val app = entry.applicationInfo ?: continue
             if (managedOnly && entry.packageName !in managed) continue
-            out.put(JSONObject().put("package", entry.packageName).put("name", app.loadLabel(manager).toString().take(200))
+            val row = JSONObject().put("package", entry.packageName).put("name", app.loadLabel(manager).toString().take(200))
                 .put("version", entry.versionName.orEmpty()).put("version_code", entry.longVersionCode.toString())
                 .put("system", system(entry)).put("managed", entry.packageName in managed)
-                .put("size_mb", File(app.sourceDir.orEmpty()).length() / 1_000_000))
+                .put("size_mb", File(app.sourceDir.orEmpty()).length() / 1_000_000)
+            if (more) row.put("details", details(manager, entry, app))
+            out.put(row)
         }
         return out
     }
+
+    private val dangerous = HashMap<String, Boolean>()
+
+    /** Woher eine App kommt, seit wann sie da ist und was sie darf. */
+    @Suppress("DEPRECATION")
+    private fun details(manager: PackageManager, entry: PackageInfo, app: ApplicationInfo): JSONObject {
+        val installer = runCatching {
+            if (Build.VERSION.SDK_INT >= 30) manager.getInstallSourceInfo(entry.packageName).installingPackageName else manager.getInstallerPackageName(entry.packageName)
+        }.getOrNull()
+        val granted = entry.requestedPermissions.orEmpty().filterIndexed { index, name ->
+            (entry.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && dangerous.getOrPut(name) {
+                runCatching { manager.getPermissionInfo(name, 0).protection == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS }.getOrDefault(false)
+            }
+        }
+        return JSONObject().put("installer", installer.orEmpty()).put("installed_at", moment(entry.firstInstallTime))
+            .put("updated_at", moment(entry.lastUpdateTime)).put("target_sdk", app.targetSdkVersion).put("enabled", app.enabled)
+            .put("permissions", JSONArray(granted.map { it.substringAfterLast('.') }))
+    }
+
+    /** Vorinstallierte Apps tragen oft ein Datum von 1970 oder 2009 – das sagt nichts. */
+    private fun moment(millis: Long) = if (millis < 1_300_000_000_000) "" else java.time.Instant.ofEpochMilli(millis).toString()
 
     companion object {
         val waiting = ConcurrentHashMap<String, CountDownLatch>()

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -62,15 +62,18 @@ object Engine {
         }
         try {
             var apps = false
+            var details = false
             var again = ""
             repeat(8) {
                 val body = JSONObject().put("info", Info(context).collect()).put("app_states", store.appStates)
+                    .put("can", JSONArray().put("details"))
                 val sent = store.results
                 body.put("results", sent)
                 if (store.policy.has("token")) body.put("policy", store.policy.getString("token")).put("report", store.report).put("applied", again)
                 val everything = store.policy.optJSONObject("report")?.optString("apps") == "all"
                 Family.report(context, store)?.let { report -> body.put("family", report) }
                 if (apps) body.put("apps", Apps(context, store).inventory(!everything))
+                if (details) body.put("details", Details(context).collect())
                 val answer = Api(store).json("/api/mdm/android/checkin", body, 120_000)
                 delivered(store, sent)
                 store.lastContact = System.currentTimeMillis()
@@ -94,7 +97,10 @@ object Engine {
                     return true
                 }
                 apps = "apps" in answer.optJSONArray("want").strings() || fresh != null || commands.any { it.optString("kind") == "refresh" }
-                if (fresh == null && commands.isEmpty() && !apps) {
+                details = "details" in answer.optJSONArray("want").strings() ||
+                    commands.any { it.optString("kind") == "refresh" } && store.policy.optJSONObject("report")?.optBoolean("details") == true
+                if (fresh == null && commands.isEmpty() && !apps && !details) {
+                    Logs.send(context, store)
                     Apps(context, store).updateSelf(store.policy.optJSONObject("agent"))
                     return true
                 }
@@ -168,6 +174,7 @@ object Leaving {
         Schedule.stop(context)
         if (dpm.isProfileOwnerApp(context.packageName)) {
             store.clear()
+            Logs.clear(context)
             dpm.wipeData(0)                 // entfernt nur das Arbeitsprofil
             return
         }
@@ -179,6 +186,7 @@ object Leaving {
         for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
             runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }
         store.clear()
+        Logs.clear(context)
         @Suppress("DEPRECATION")
         runCatching { dpm.clearDeviceOwnerApp(context.packageName) }
     }

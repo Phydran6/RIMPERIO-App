@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Policy.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Wendet den Soll-Zustand des Servers an und meldet je Teil, ob es geklappt hat.
  */
 package de.phytech.rimperio.mdm
@@ -58,6 +58,7 @@ class Policy(private val context: Context, private val store: Store = Store(cont
         device(policy.optJSONObject("device"))
         settings(policy.optJSONArray("settings").objects())
         kiosk(policy.optJSONObject("kiosk"))
+        Logs.switch(context, store, applied)
         store.applied = applied
         return report
     }

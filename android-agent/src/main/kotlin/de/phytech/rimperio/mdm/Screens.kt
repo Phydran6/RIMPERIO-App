@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -315,6 +315,10 @@ open class MainActivity : Activity() {
         heading("Was die Verwaltung sieht")
         point("✓", "Modell, Android-Version, Speicher, Akku und ob ein Code gesetzt ist", R.color.good)
         point("✓", if (whole) "Einstellungen, Apps und – je nach Vorgabe – der Standort" else "Einstellungen und Apps im Arbeitsprofil", R.color.good)
+        if (whole) point("✓", "Technische Daten: Netz, SIM, Sensoren, Konten, Geräteeinstellungen, Rechte der Apps", R.color.good)
+        val logs = Logs.sources(store)
+        if ("security" in logs) point("✓", "Protokolle: zum Beispiel Entsperren und App-Starts", R.color.good)
+        if ("network" in logs) point("✓", "Welche App sich mit welcher Adresse im Internet verbindet", R.color.good)
         point("–", if (whole) "Nicht: Fotos, Nachrichten, Anrufe, Passwörter und Inhalte von Apps"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }

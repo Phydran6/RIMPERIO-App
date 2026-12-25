@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.25.21.00.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -25,6 +25,17 @@ class Admin : DeviceAdminReceiver() {
         if (store.enrolled) return
         Setup.open(context)
         context.startActivity(Intent(context, MainActivity::class.java).putExtra("setup", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun onSecurityLogsAvailable(context: Context, intent: Intent) = collect(context) { Logs.security(context) }
+
+    override fun onNetworkLogsAvailable(context: Context, intent: Intent, batchToken: Long, networkLogsCount: Int) =
+        collect(context) { Logs.network(context, batchToken) }
+
+    /** Android hält die Logs nur kurz bereit – sofort abholen, verschickt werden sie mit der nächsten Meldung. */
+    private fun collect(context: Context, work: () -> Unit) {
+        val pending = goAsync()
+        thread { try { runCatching(work).onFailure { Store(context).log("Logs von Android: ${it.message}") } } finally { pending.finish() } }
     }
 
     companion object {
