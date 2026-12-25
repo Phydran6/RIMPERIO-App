@@ -52,15 +52,22 @@ class SyncJob : JobService() {
 class Live : DeviceAdminService() {
     @Volatile private var running = false
     private val signal = Semaphore(0)
+    private val clock = Semaphore(0)
+    @Volatile private var counting = false
 
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_USER_PRESENT -> background("Sperrtext") { restoreLockText() }
+                Intent.ACTION_USER_PRESENT -> {
+                    clock.release()
+                    background("Sperrtext") { restoreLockText() }
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF -> clock.release()
                 // Neue App: Sperren und Rechte gelten auch für sie, und der Server soll davon erfahren.
                 Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED ->
                     if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) background("Neue App") {
                         val store = Store(context)
+                        clock.release()                 // neue Apps warten auf die Eltern
                         if (store.policy.has("app_rules") || store.policy.has("apps")) Engine.apply(context, store)
                         Engine.sync(context)
                     }
@@ -77,7 +84,7 @@ class Live : DeviceAdminService() {
         instance = this
         val packages = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package") }
         registerReceiver(events, packages)
-        registerReceiver(events, IntentFilter(Intent.ACTION_USER_PRESENT))
+        registerReceiver(events, IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) })
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) }
         begin()
     }
@@ -85,7 +92,9 @@ class Live : DeviceAdminService() {
     override fun onDestroy() {
         instance = null
         running = false
+        counting = false
         signal.release()
+        clock.release()
         runCatching { unregisterReceiver(events) }
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         super.onDestroy()
@@ -97,7 +106,23 @@ class Live : DeviceAdminService() {
 
     private fun wanted(store: Store) = store.enrolled && store.policy.optJSONObject("report")?.optBoolean("instant", true) != false
 
+    /** Kindersicherung: alle paar Sekunden nachsehen, solange der Bildschirm an ist. Braucht kein Netz. */
+    @Synchronized private fun count() {
+        if (counting || Family.plan(Store(this)) == null) return
+        counting = true
+        thread(name = "family") {
+            while (counting && Family.plan(Store(this)) != null) {
+                val news = runCatching { Family.step(this) }.onFailure { Store(this).log("Familie: $it") }.getOrDefault(false)
+                if (news) background("Familie melden") { Engine.sync(this) }
+                clock.tryAcquire(if (Family.active(this)) 15 else 900, TimeUnit.SECONDS)
+                clock.drainPermits()
+            }
+            counting = false
+        }
+    }
+
     @Synchronized private fun begin() {
+        count()
         if (running || !wanted(Store(this))) return
         running = true
         thread(name = "live") {
@@ -131,5 +156,7 @@ class Live : DeviceAdminService() {
     companion object {
         @Volatile private var instance: Live? = null
         fun kick() { instance?.begin() }
+        /** Neuer Plan: sofort prüfen, nicht erst beim nächsten Schritt. */
+        fun plan() { instance?.let { it.count(); it.clock.release() } }
     }
 }

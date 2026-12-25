@@ -211,6 +211,7 @@ open class MainActivity : Activity() {
         val contact = store.lastContact
         page.text(if (contact == 0L) "Noch keine Verbindung" else "Zuletzt verbunden: ${DateUtils.getRelativeTimeSpanString(contact)}", alpha = 0.7f)
         if (store.error.isNotEmpty()) page.text(store.error)
+        family(page)
         page.button("Jetzt abgleichen") { background { Engine.sync(applicationContext) } }
 
         val org = store.policy.optJSONObject("org") ?: JSONObject()
@@ -225,6 +226,30 @@ open class MainActivity : Activity() {
         if (problems > 0) page.text("$problems Vorgaben passen nicht zu diesem Gerät. Die Verwaltung sieht das.", alpha = 0.7f, top = 24)
         page.text("Version ${BuildInfo.version(this)}", 13f, top = 24, alpha = 0.6f)
         if (dpm.isProfileOwnerApp(packageName)) page.button("Verwaltung beenden") { confirmLeave() }
+    }
+
+    /** Seite des Kindes: wie viel Zeit ist noch, mehr Zeit erbitten. */
+    private fun family(page: Page) {
+        val now = Family.verdict(store) ?: return
+        page.heading(Family.title(now))
+        page.text(Family.hint(now))
+        if (now.mode == "open" && now.left == null) return needsUsage(page)
+        val asked = store.json("family_asked")
+        if (System.currentTimeMillis() - asked.optLong("at") < 15 * 60_000) page.text("Du hast nach ${asked.optInt("minutes")} Minuten mehr gefragt. Deine Eltern haben eine Nachricht bekommen.")
+        else for (minutes in listOf(15, 30, 60)) page.button("$minutes Minuten mehr?") {
+            background {
+                Api(store).post("/api/mdm/android/family/ask", JSONObject().put("minutes", minutes))
+                store.putJson("family_asked", JSONObject().put("at", System.currentTimeMillis()).put("minutes", minutes))
+            }
+        }
+        needsUsage(page)
+    }
+
+    /** Einmal nötig, damit die Zeit je App zählt. Android lässt das nur von Hand zu. */
+    private fun needsUsage(page: Page) {
+        if (Family.usageAccess(this)) return
+        page.text("Für die Zeit je App fehlt noch eine Freigabe – bitte von den Eltern einschalten lassen.", alpha = 0.7f)
+        page.button("Nutzungsdatenzugriff öffnen") { runCatching { startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
     }
 
     private fun shop(page: Page) {

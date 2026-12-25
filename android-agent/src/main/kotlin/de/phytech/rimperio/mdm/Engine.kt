@@ -63,6 +63,7 @@ object Engine {
                 body.put("results", sent)
                 if (store.policy.has("token")) body.put("policy", store.policy.getString("token")).put("report", store.report).put("applied", again)
                 val everything = store.policy.optJSONObject("report")?.optString("apps") == "all"
+                Family.report(context, store)?.let { report -> body.put("family", report) }
                 if (apps) body.put("apps", Apps(context, store).inventory(!everything))
                 val answer = Api(store).json("/api/mdm/android/checkin", body, 120_000)
                 delivered(store, sent)
@@ -121,6 +122,8 @@ object Engine {
             store.putJson("tries", JSONObject().put("again", policy.optString("again")))
         Apps(context, store).apply(policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
         store.report = Policy(context, store).apply(policy)
+        Live.plan()
+        Family.step(context, force = true)          // die Richtlinie hat gerade womöglich etwas freigegeben
         Notify.passcode(context)
     }
 
@@ -164,6 +167,8 @@ object Leaving {
         }
         if (store.lost.optBoolean("on")) runCatching { Lost.leave(context) }
         val apps = store.json("leaving").optJSONArray("apps").strings()
+        store.policy = JSONObject()
+        Family.step(context)
         runCatching { Policy(context, store).apply(JSONObject()) }.onFailure { store.log("Zurücknehmen: ${it.message}") }
         for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
             runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }

@@ -18,6 +18,7 @@ import android.content.Intent
 object Notify {
     private const val APPS = 2
     private const val PASSCODE = 3
+    private const val FAMILY = 4
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel("agent", "Verwaltung", NotificationManager.IMPORTANCE_HIGH))
@@ -42,6 +43,14 @@ object Notify {
         val text = open.joinToString(", ") { it.first.ifEmpty { it.second } }
         show(context, APPS, if (open.size == 1) "Bitte App installieren" else "Bitte ${open.size} Apps installieren", text,
             if (open.size == 1) Apps.store(open[0].second) else Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Kindersicherung: bald ist Schluss oder jetzt. Bei [stop] erscheint gleich die Seite dazu statt einer Fehlermeldung der App. */
+    fun family(context: Context, title: String, text: String, stop: Boolean = false) {
+        if (title.isEmpty()) return manager(context).cancel(FAMILY)
+        val page = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        show(context, FAMILY, title, text, page)
+        if (stop) runCatching { context.startActivity(page) }
     }
 
     fun passcode(context: Context) {
