@@ -10,9 +10,6 @@ package de.phytech.rimperio.mdm
 import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpsConfigurator
-import com.sun.net.httpserver.HttpsServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -30,15 +27,16 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
-import java.util.concurrent.Executors
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 33])
@@ -240,8 +238,7 @@ class FakeServer {
     private val pem: String
     val pin: String
     val url: String
-    private val server: HttpsServer
-    private val pool = Executors.newCachedThreadPool()
+    private val server: SSLServerSocket
 
     init {
         val home = File.createTempFile("schluessel", ".p12").apply { delete() }
@@ -255,20 +252,34 @@ class FakeServer {
         pem = "-----BEGIN CERTIFICATE-----\n${Base64.getMimeEncoder().encodeToString(raw)}\n-----END CERTIFICATE-----\n"
         val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, "geheim1".toCharArray()) }
         val tls = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
-        server = HttpsServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
-        server.httpsConfigurator = HttpsConfigurator(tls)
-        server.executor = pool
-        server.createContext("/") { answer(it) }
-        server.start()
-        url = "https://127.0.0.1:${server.address.port}"
+        server = tls.serverSocketFactory.createServerSocket(0, 20, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val socket = try { server.accept() } catch (_: java.io.IOException) { break }
+                // Bricht die App den Handschlag ab (falsches Zertifikat), endet nur diese Verbindung.
+                thread(isDaemon = true) { try { socket.use { answer(it) } } catch (_: java.io.IOException) { } }
+            }
+        }
+        url = "https://127.0.0.1:${server.localPort}"
     }
 
     fun checkins() = calls.filter { it.path.endsWith("/checkin") }.map { it.body }
 
-    private fun answer(exchange: HttpExchange) {
-        val path = exchange.requestURI.path
-        val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
-        calls += Call(path, exchange.requestHeaders.getFirst("Authorization"), if (body.isEmpty()) JSONObject() else JSONObject(body))
+    private fun line(input: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        while (true) {
+            val next = input.read()
+            if (next < 0 || next == 10) return out.toString("UTF-8").trim()
+            out.write(next)
+        }
+    }
+
+    private fun answer(socket: Socket) {
+        val input = socket.getInputStream().buffered()
+        val path = line(input).split(" ").getOrNull(1) ?: return
+        val headers = generateSequence { line(input).ifEmpty { null } }.associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
+        val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { java.io.DataInputStream(input).readFully(it) }.toString(Charsets.UTF_8)
+        calls += Call(path, headers["authorization"], if (body.isEmpty()) JSONObject() else JSONObject(body))
         var code = 200
         val out = when {
             path.endsWith("/ca") -> pem.toByteArray()
@@ -277,12 +288,11 @@ class FakeServer {
             status != 200 -> { code = status; """{"error":"Nein"}""".toByteArray() }
             else -> (if (calls.last().body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()
         }
-        exchange.sendResponseHeaders(code, out.size.toLong())
-        exchange.responseBody.use { it.write(out) }
+        val output = socket.getOutputStream()
+        output.write("HTTP/1.1 $code Antwort\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray())
+        output.write(out)
+        output.flush()
     }
 
-    fun close() {
-        server.stop(0)
-        pool.shutdownNow()
-    }
+    fun close() = server.close()
 }
