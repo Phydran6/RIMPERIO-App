@@ -2,9 +2,9 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.23.58.00
+// Version:      2026.12.25.21.30.00
 //
-// Beschreibung: Weitere Bereiche und Einstellungen — Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
+// Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
 //               Zusatzdienste (eigener Abschnitt),
 //               Dienste-Status, Agent-Update, Alarme & RAID, Hypervisoren, Schwachstellen,
@@ -28,9 +28,11 @@ import 'backups_page.dart';
 import 'chat_page.dart';
 import 'containers_page.dart';
 import 'db_updates_page.dart';
+import 'family_page.dart';
 import 'fritzbox_page.dart';
 import 'hypervisors_page.dart';
 import 'log_hub_page.dart';
+import 'mdm_page.dart';
 import 'nas_page.dart';
 import 'patches_page.dart';
 import 'pve_page.dart';
@@ -228,6 +230,16 @@ class _MorePageState extends State<MorePage> {
           ),
         ],
         const SectionHeader('Bereiche'),
+        _area(caps, 'family',
+            icon: Icons.family_restroom_rounded,
+            title: 'Familie',
+            subtitle: 'Gerätezeiten der Kinder: Pause, mehr Zeit, Regeln, Wünsche',
+            onTap: () => FamilyPage.open(context)),
+        _area(caps, 'mdm',
+            icon: Icons.phonelink_setup_rounded,
+            title: 'Mobilgeräte',
+            subtitle: 'iPhones, iPads und Android: Zustand, sperren, Verloren-Modus, hinzufügen',
+            onTap: () => MdmPage.open(context)),
         _area(caps, 'ai-chat',
             icon: Icons.psychology_alt_rounded,
             title: 'Analyse-Chat',
