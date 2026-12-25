@@ -227,6 +227,7 @@ Neues Logo? Die drei Dateien ersetzen und `dart run flutter_launcher_icons` ausf
 | [`scripts/android/AppUpdater.kt`](scripts/android/AppUpdater.kt) | App-Update im System: DownloadManager, Prüfsumme, PackageInstaller, Benachrichtigungen – läuft auch bei geschlossener App zu Ende |
 | [`scripts/android/SsoCallbackActivity.kt`](scripts/android/SsoCallbackActivity.kt) | Rückweg der Microsoft-Anmeldung (`de.phytech.rimperio://sso`), auch wenn die App zwischendurch beendet war |
 | [`scripts/android/TunnelService.kt`](scripts/android/TunnelService.kt) | Vordergrunddienst, der die App wach hält, solange der RDP-Tunnel offen ist |
+| [`android-agent/`](android-agent/README.md) | Verwaltungs-App für Android-Geräte (MDM) – eigenes Gradle-Projekt, hängt als `rimperio-mdm-<Version>.apk` am Release; der Server verteilt sie |
 | [`scripts/self_update_permission.sh`](scripts/self_update_permission.sh) | Selbst-Update-Berechtigung an (APK) / aus (Play-Store-AAB) |
 | [`scripts/create_upload_key.sh`](scripts/create_upload_key.sh) | Upload-Schlüssel + `key.properties` für den Play Store |
 | [`scripts/store/`](scripts/store/) | erzeugt die Store-Grafiken, macht persönliche Daten in Screenshots unkenntlich |

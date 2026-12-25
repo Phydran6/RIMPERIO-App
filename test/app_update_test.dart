@@ -2,7 +2,7 @@
 // Datei:        test/app_update_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.18.30.00
+// Version:      2026.12.25.15.00.00
 //
 // Beschreibung: App-Update: Versionen lesen und vergleichen, Release von
 //               GitHub auswerten (APK, Prüfsumme, Versionscode), tägliche
@@ -137,6 +137,12 @@ void main() {
             'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-$tag.$abi.apk',
             'digest': 'sha256:${abi == 'arm64-v8a' ? 'a64' : 'a32'}',
           },
+        // Verwaltungs-App (MDM) im selben Release - gehört nicht zu dieser App.
+        {
+          'name': 'rimperio-mdm-1.0.0.apk',
+          'size': 1000000,
+          'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/rimperio-mdm-1.0.0.apk',
+        },
       ];
       return j;
     }

@@ -1,0 +1,288 @@
+/*
+ * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/AgentTest.kt
+ * Projekt:      RIMPERIO-App
+ * Autor:        Phydran6
+ * Version:      2026.12.25.15.00.00
+ * Beschreibung: Prüfungen der Verwaltungs-App ohne Gerät: Soll-Zustand, Anmeldung über HTTPS, Befehle, Abmelden.
+ */
+package de.phytech.rimperio.mdm
+
+import android.app.Application
+import android.app.admin.DevicePolicyManager
+import android.content.Context
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.concurrent.Executors
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 33])
+class AgentTest {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val dpm = context.getSystemService(DevicePolicyManager::class.java)
+    private val store = Store(context)
+    private var server: FakeServer? = null
+
+    @Before fun owner() {
+        shadowOf(dpm).setDeviceOwner(Admin.component(context))
+        shadowOf(context as Application).grantPermissions(*Policy.OWN.toTypedArray())
+    }
+
+    @After fun stop() { server?.close() }
+
+    private fun policy(text: String) = JSONObject(text.trimIndent())
+
+    // --- Soll-Zustand ------------------------------------------------------------------------
+    @Test fun restrictionsComeAndGo() {
+        val report = Policy(context, store).apply(policy("""{"restrictions":["no_config_wifi","no_safe_boot"],"off":["camera"]}"""))
+        assertEquals("", report.getString("restriction:no_config_wifi"))
+        assertEquals("", report.getString("off:camera"))
+        assertTrue(dpm.getCameraDisabled(Admin.component(context)))
+        Policy(context, store).apply(policy("""{"restrictions":["no_safe_boot"]}"""))
+        val active = dpm.getUserRestrictions(Admin.component(context))
+        assertFalse(active.getBoolean("no_config_wifi"))
+        assertTrue(active.getBoolean("no_safe_boot"))
+        assertFalse(dpm.getCameraDisabled(Admin.component(context)))
+    }
+
+    @Test fun oneErrorDoesNotStopTheRest() {
+        val report = Policy(context, store).apply(policy("""{"off":["gibt_es_nicht","camera"],"restrictions":["no_config_wifi"]}"""))
+        assertTrue(report.getString("off:gibt_es_nicht").contains("kennt diese App noch nicht"))
+        assertEquals("", report.getString("off:camera"))
+        assertEquals("", report.getString("restriction:no_config_wifi"))
+    }
+
+    @Test fun lostModeKeepsItsRestrictions() {
+        Policy(context, store).apply(policy("""{"restrictions":["no_factory_reset"]}"""))
+        store.lost = JSONObject().put("on", true)
+        Policy(context, store).apply(policy("{}"))
+        assertTrue(dpm.getUserRestrictions(Admin.component(context)).getBoolean("no_factory_reset"))
+    }
+
+    @Test fun kioskFeatures() {
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_NONE, Kiosk.features(emptyList()))
+        // Benachrichtigungen ohne Home-Taste lehnt Android ab.
+        assertEquals(DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or DevicePolicyManager.LOCK_TASK_FEATURE_HOME,
+            Kiosk.features(listOf("notifications")))
+    }
+
+    @Test fun kioskPauseEndsWithNewSettings() {
+        store.policy = policy("""{"kiosk":{"url":"https://a","exit_code":"1"}}""")
+        store.putJson("kiosk_pause", JSONObject().put("config", Kiosk.config(store).toString()))
+        assertTrue(Kiosk.paused(store))
+        store.policy = policy("""{"kiosk":{"url":"https://b","exit_code":"1"}}""")
+        assertFalse(Kiosk.paused(store))
+    }
+
+    // --- Kleinteile ------------------------------------------------------------------------------
+    @Test fun appConfiguration() {
+        val bundle = Apps.bundle(policy("""{"an":true,"port":443,"name":"x","liste":["a","b"],"mehr":{"k":"v"},"zeilen":[{"n":1}],"leer":null}"""))
+        assertTrue(bundle.getBoolean("an"))
+        assertEquals(443, bundle.getInt("port"))
+        assertEquals(listOf("a", "b"), bundle.getStringArray("liste")!!.toList())
+        assertEquals("v", bundle.getBundle("mehr")!!.getString("k"))
+        assertEquals(1, bundle.getParcelableArray("zeilen")!!.size)
+        assertFalse(bundle.containsKey("leer"))
+    }
+
+    @Test fun certificateRequestIsValid() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val pem = Pkcs10.pem(pair.public) { Signature.getInstance("SHA256withECDSA").run { initSign(pair.private); update(it); sign() } }
+        val file = File.createTempFile("anfrage", ".pem").apply { writeText(pem) }
+        val check = ProcessBuilder("keytool", "-printcertreq", "-file", file.path).redirectErrorStream(true).start()
+        val text = check.inputStream.bufferedReader().readText()
+        assertEquals(text, 0, check.waitFor())
+        assertTrue(text, text.contains("256") && text.contains("EC"))
+    }
+
+    @Test fun certificatesRenewInTime() {
+        val entry = JSONObject().put("from", 0L).put("until", 1000L)
+        assertFalse(Certs.due(entry, 700))
+        assertTrue(Certs.due(entry, 801))
+    }
+
+    // --- Mit einem Server ---------------------------------------------------------------------------
+    @Test fun enrollOnlyWithTheRightCertificate() {
+        val fake = FakeServer().also { server = it }
+        try {
+            Engine.enroll(context, fake.url, "CODE", "00".repeat(32))
+            fail("Ein fremdes Zertifikat darf nicht durchgehen")
+        } catch (error: java.io.IOException) {
+            assertTrue(error.message!!.contains("passt nicht zur Einladung"))
+        }
+        assertTrue("Vor der Prüfung darf nichts Geheimes hinaus", fake.calls.all { it.path.endsWith("/ca") && it.auth == null })
+        try {
+            Engine.enroll(context, fake.url, "CODE", "")
+            fail("Ohne Prüfsumme gilt nur, was Android kennt")
+        } catch (_: java.io.IOException) { }
+        assertFalse(store.enrolled)
+        Engine.enroll(context, fake.url, "CODE", fake.pin)
+        assertTrue(store.enrolled)
+        assertEquals("owner", fake.calls.last().body.getString("mode"))
+    }
+
+    @Test fun plainHttpIsRefused() {
+        try {
+            Engine.enroll(context, "http://127.0.0.1:1", "CODE", "")
+            fail()
+        } catch (error: java.io.IOException) {
+            assertTrue(error.message!!.contains("https://"))
+        }
+    }
+
+    private fun enrolled() = FakeServer().also { server = it; Engine.enroll(context, it.url, "CODE", it.pin); it.calls.clear() }
+
+    @Test fun syncAppliesAndReports() {
+        val fake = enrolled()
+        fake.answers += """{"commands":[{"uuid":"u1","kind":"lock","values":{}}],"policy":{"token":"t1","again":"a1","off":["camera"],"apps":[]}}"""
+        assertTrue(Engine.sync(context))
+        assertTrue(dpm.getCameraDisabled(Admin.component(context)))
+        val second = fake.checkins()[1]
+        assertEquals("t1", second.getString("policy"))
+        assertEquals("a1", second.getString("applied"))
+        assertEquals("", second.getJSONObject("report").getString("off:camera"))
+        assertEquals("u1", second.getJSONArray("results").getJSONObject(0).getString("uuid"))
+        assertTrue(second.has("apps"))
+        assertTrue("Der Schlüssel fehlt", fake.calls.all { it.auth == "Bearer geheim" })
+        assertEquals(0, store.results.length())
+    }
+
+    @Test fun aCommandRunsOnlyOnce() {
+        val fake = enrolled()
+        val same = """{"commands":[{"uuid":"u1","kind":"logs","values":{}}]}"""
+        fake.answers += listOf(same, same)
+        Engine.sync(context)
+        val results = fake.checkins().flatMap { it.optJSONArray("results").objects() }
+        assertEquals(1, results.size)
+        assertTrue(results[0].getJSONObject("result").getString("text").contains("Angemeldet"))
+    }
+
+    @Test fun resultsSurviveAnOutage() {
+        val fake = enrolled()
+        store.results = JSONArray("""[{"uuid":"alt","error":""}]""")
+        fake.status = 503
+        assertFalse(Engine.sync(context))
+        assertEquals(1, store.results.length())
+        fake.status = 200
+        assertTrue(Engine.sync(context))
+        assertEquals(0, store.results.length())
+    }
+
+    @Test fun wipeReportsFirst() {
+        val fake = enrolled()
+        fake.answers += """{"commands":[{"uuid":"w","kind":"wipe","values":{"external_storage":true}}]}"""
+        Engine.sync(context)
+        val last = fake.checkins().last()
+        assertTrue(last.getBoolean("partial"))
+        assertEquals("w", last.getJSONArray("results").getJSONObject(0).getString("uuid"))
+        assertTrue("Scheitert das Löschen, versucht es die App wieder", store.json("wipe").getBoolean("external"))
+    }
+
+    @Test fun releasedDeviceForgetsEverything() {
+        val fake = enrolled()
+        fake.answers += """{"commands":[],"policy":{"token":"t1","off":["camera"]}}"""
+        Engine.sync(context)
+        fake.status = 410
+        assertTrue(Engine.sync(context))
+        assertFalse(store.enrolled)
+        assertFalse(dpm.getCameraDisabled(Admin.component(context)))
+        assertNull(store.resetToken)
+    }
+
+    @Test fun damagedDownloadIsRefused() {
+        val fake = enrolled()
+        val file = File(context.cacheDir, "x.apk")
+        try {
+            Api(store).download("/datei", file, "00".repeat(32))
+            fail()
+        } catch (error: java.io.IOException) {
+            assertTrue(error.message!!.contains("beschädigt"))
+        }
+        assertFalse(file.exists())
+        Api(store).download("/datei", file, Api.hex(java.security.MessageDigest.getInstance("SHA-256").digest(fake.file)))
+        assertEquals(fake.file.size.toLong(), file.length())
+    }
+}
+
+/** RIMPERIO-Server im Kleinen – mit HTTPS und eigenem Zertifikat, wie im Homelab. */
+class FakeServer {
+    class Call(val path: String, val auth: String?, val body: JSONObject)
+
+    val calls: MutableList<Call> = java.util.Collections.synchronizedList(mutableListOf())
+    val answers = java.util.ArrayDeque<String>()
+    val file = ByteArray(200_000) { it.toByte() }
+    @Volatile var status = 200
+    private val pem: String
+    val pin: String
+    val url: String
+    private val server: HttpsServer
+    private val pool = Executors.newCachedThreadPool()
+
+    init {
+        val home = File.createTempFile("schluessel", ".p12").apply { delete() }
+        val make = ProcessBuilder("keytool", "-genkeypair", "-alias", "a", "-keyalg", "EC", "-dname", "CN=Homelab", "-ext", "san=ip:127.0.0.1",
+            "-validity", "30", "-storetype", "PKCS12", "-storepass", "geheim1", "-keystore", home.path).redirectErrorStream(true).start()
+        val text = make.inputStream.bufferedReader().readText()
+        check(make.waitFor() == 0) { text }
+        val keys = KeyStore.getInstance("PKCS12").apply { home.inputStream().use { load(it, "geheim1".toCharArray()) } }
+        val raw = keys.getCertificate("a").encoded
+        pin = Api.hex(java.security.MessageDigest.getInstance("SHA-256").digest(raw))
+        pem = "-----BEGIN CERTIFICATE-----\n${Base64.getMimeEncoder().encodeToString(raw)}\n-----END CERTIFICATE-----\n"
+        val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, "geheim1".toCharArray()) }
+        val tls = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
+        server = HttpsServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        server.httpsConfigurator = HttpsConfigurator(tls)
+        server.executor = pool
+        server.createContext("/") { answer(it) }
+        server.start()
+        url = "https://127.0.0.1:${server.address.port}"
+    }
+
+    fun checkins() = calls.filter { it.path.endsWith("/checkin") }.map { it.body }
+
+    private fun answer(exchange: HttpExchange) {
+        val path = exchange.requestURI.path
+        val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+        calls += Call(path, exchange.requestHeaders.getFirst("Authorization"), if (body.isEmpty()) JSONObject() else JSONObject(body))
+        var code = 200
+        val out = when {
+            path.endsWith("/ca") -> pem.toByteArray()
+            path == "/datei" -> file
+            path.endsWith("/android/enroll") -> """{"device_id":1,"token":"geheim","org":"Muster","ownership":"company"}""".toByteArray()
+            status != 200 -> { code = status; """{"error":"Nein"}""".toByteArray() }
+            else -> (if (calls.last().body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()
+        }
+        exchange.sendResponseHeaders(code, out.size.toLong())
+        exchange.responseBody.use { it.write(out) }
+    }
+
+    fun close() {
+        server.stop(0)
+        pool.shutdownNow()
+    }
+}
