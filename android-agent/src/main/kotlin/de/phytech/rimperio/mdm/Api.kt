@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Api.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.00.00
+ * Version:      2026.12.25.22.30.00
  * Beschreibung: Verbindung zum RIMPERIO-Server – nur HTTPS, auf Wunsch mit eigener Zertifizierungsstelle (Homelab).
  */
 package de.phytech.rimperio.mdm
@@ -59,6 +59,22 @@ class Api(private val store: Store) {
         val known = runCatching { JSONObject(text) }.getOrNull()
         return Refused(status, known?.optString("error")?.ifEmpty { null } ?: known?.optString("detail")?.ifEmpty { null }
             ?: "Der Server antwortet mit Fehler $status")
+    }
+
+    /** Datei roh hochladen, ohne sie ganz in den Speicher zu holen. */
+    fun upload(path: String, file: File) {
+        val connection = open(path, 600_000)
+        try {
+            connection.requestMethod = "PUT"
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(file.length())
+            connection.setRequestProperty("Content-Type", "application/octet-stream")
+            connection.outputStream.use { output -> file.inputStream().use { it.copyTo(output, 65_536) } }
+            val status = connection.responseCode
+            if (status !in 200..299) throw refused(connection, status)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /** Datei laden und ihre Prüfsumme vergleichen. Stimmt sie nicht, bleibt nichts liegen. */

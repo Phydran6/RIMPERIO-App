@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.15.00.00
+ * Version:      2026.12.25.22.30.00
  * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall.
  */
 package de.phytech.rimperio.mdm
@@ -25,12 +25,22 @@ import kotlin.concurrent.thread
 
 object Schedule {
     private const val JOB = 1
+    private const val BACKUP = 2
 
     fun start(context: Context) {
         val job = JobInfo.Builder(JOB, ComponentName(context, SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15 * 60_000L).build()
         context.getSystemService(JobScheduler::class.java).schedule(job)
         Live.kick()
+    }
+
+    /** Einmal am Tag Apps sichern: im WLAN und am Ladekabel, also meist nachts. */
+    fun backup(context: Context, on: Boolean) {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        if (!on) return jobs.cancel(BACKUP)
+        if (jobs.getPendingJob(BACKUP) != null) return              // neu planen finge die Frist von vorn an
+        jobs.schedule(JobInfo.Builder(BACKUP, ComponentName(context, BackupJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setRequiresCharging(true).setPersisted(true).setPeriodic(24 * 3_600_000L).build())
     }
 
     fun stop(context: Context) = context.getSystemService(JobScheduler::class.java).cancelAll()
@@ -46,6 +56,19 @@ class SyncJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters) = true
+}
+
+class BackupJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        thread {
+            runCatching { Backup(applicationContext).run() }.onFailure { Store(applicationContext).log("Tägliche Sicherung: ${it.message}") }
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    /** Android beendet lange Aufträge nach zehn Minuten. Die Übertragung läuft weiter, solange die App lebt; sonst holt der nächste Tag den Rest. */
+    override fun onStopJob(params: JobParameters) = false
 }
 
 /** Diesen Dienst hält Android selbst am Leben, solange die App das Gerät oder Profil verwaltet. */

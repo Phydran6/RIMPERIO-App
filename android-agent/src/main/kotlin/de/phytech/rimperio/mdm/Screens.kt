@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
- * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Verwaltung beenden.
+ * Version:      2026.12.25.22.30.00
+ * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen und wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
 
@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.provider.Settings
@@ -283,20 +284,23 @@ open class MainActivity : Activity() {
             }
             text("●  $word", tone, 17f).typeface = Box.MEDIUM
             if (store.error.isNotEmpty()) text(store.error, R.color.ink)
-            if (contact != 0L) row("Zuletzt", if (System.currentTimeMillis() - contact < DateUtils.MINUTE_IN_MILLIS) "gerade eben"
-                else DateUtils.getRelativeTimeSpanString(contact, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+            if (contact != 0L) row("Zuletzt", ago(contact))
             row("Server", Uri.parse(store.server).host.orEmpty())
             if (report.length() > 0) row("Vorgaben", "${report.length() - problems} von ${report.length()} aktiv", if (problems == 0) R.color.ink else R.color.warn)
             else row("Vorgaben", "noch keine")
             if (problems > 0) text("Was fehlt, passt nicht zu diesem Gerät. Die Verwaltung sieht das.")
             button("Jetzt abgleichen", main = false) { background { Engine.sync(applicationContext) } }
         }
+        backup(page)
         shop(page)
         sees(page, whole)
         help(page)
         page.text("RIMPERIO Verwaltung ${BuildInfo.version(this)}", size = 13f, top = 20).gravity = Gravity.CENTER
         if (dpm.isProfileOwnerApp(packageName)) page.button("Verwaltung beenden", main = false, tone = R.color.bad) { confirmLeave() }
     }
+
+    private fun ago(at: Long) = if (System.currentTimeMillis() - at < DateUtils.MINUTE_IN_MILLIS) "gerade eben"
+        else DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
     private fun help(page: Page) {
         val org = store.policy.optJSONObject("org") ?: JSONObject()
@@ -319,7 +323,9 @@ open class MainActivity : Activity() {
         val logs = Logs.sources(store)
         if ("security" in logs) point("✓", "Protokolle: zum Beispiel Entsperren und App-Starts", R.color.good)
         if ("network" in logs) point("✓", "Welche App sich mit welcher Adresse im Internet verbindet", R.color.good)
-        point("–", if (whole) "Nicht: Fotos, Nachrichten, Anrufe, Passwörter und Inhalte von Apps"
+        val saving = store.policy.optJSONObject("app_backup")
+        if (saving != null) point("✓", "Sicherungen: Ihre Apps, deren Rechte" + if (saving.optBoolean("files")) " und Dateien, die Apps ablegen – zum Beispiel die verschlüsselte Chat-Sicherung von WhatsApp" else "", R.color.good)
+        point("–", if (whole) "Nicht: Fotos, Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }
 
@@ -347,6 +353,37 @@ open class MainActivity : Activity() {
             }
         }
     }
+
+    /** Nur Family: letzte Sicherung, von Hand sichern, eigene Apps zurückholen. */
+    private fun backup(page: Page) {
+        val rules = store.policy.optJSONObject("app_backup") ?: return
+        val last = store.json("backup_last")
+        val files = rules.optBoolean("files") && Build.VERSION.SDK_INT >= 30
+        page.card(if (files && !Backup.access()) R.color.warn else R.color.line) {
+            heading("App-Sicherung")
+            text("Einmal am Tag, im WLAN und am Ladekabel.")
+            row("Zuletzt", if (last.has("at")) ago(last.getLong("at")) else "noch nie")
+            last.optString("error").takeIf { it.isNotEmpty() }?.let { text(it, R.color.warn) }
+            last.optJSONArray("failed").objects().size.takeIf { it > 0 }?.let { text(if (it == 1) "Eine App ist nicht vollständig gesichert." else "$it Apps sind nicht vollständig gesichert.", R.color.warn) }
+            if (files && !Backup.access()) {
+                text("Bitte einmal den Dateizugriff einschalten. Dann werden auch Dateien der Apps gesichert, etwa die Chats von WhatsApp.", R.color.ink, top = 14)
+                button("Dateizugriff einschalten") {
+                    runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+                        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+                }
+            }
+            if (rules.optBoolean("self")) button("Apps wiederherstellen", main = !files || Backup.access()) { startActivity(Intent(this@MainActivity, BackupActivity::class.java)) }
+            button("Jetzt sichern", main = false) {
+                if (!Backup.unmetered(this@MainActivity)) say("Kein WLAN", "Gesichert wird nur im WLAN, damit es kein Datenvolumen kostet.")
+                else {
+                    thread { runCatching { Backup(applicationContext).run() }; runOnUiThread { if (!isDestroyed && !working) show() } }
+                    say("Sicherung läuft", "Das Gerät lässt sich dabei normal benutzen. Beim ersten Mal kann es länger dauern.")
+                }
+            }
+        }
+    }
+
+    private fun say(title: String, text: String) { AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show() }
 
     private fun shop(page: Page) {
         lateinit var box: Box
@@ -446,5 +483,110 @@ class PolicyComplianceActivity : MainActivity() {
     private fun leave() {
         setResult(RESULT_OK)
         finish()
+    }
+}
+
+/** „Apps wiederherstellen“: Die Person holt sich eine ihrer Apps selbst zurück. */
+class BackupActivity : Activity() {
+    private val store by lazy { Store(this) }
+    @Volatile private var working = false
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        load()
+    }
+
+    @Deprecated("Ohne Zusatzbibliothek der einzige Weg")
+    @Suppress("DEPRECATION", "GestureBackNavigation")
+    override fun onBackPressed() { if (!working) super.onBackPressed() }
+
+    private fun load() {
+        Page(this).apply { head("Apps wiederherstellen"); busy() }
+        thread {
+            val found = runCatching { Api(store).list("${Backup.PATH}/list").objects() }
+            runOnUiThread { if (!isDestroyed) show(found.getOrNull(), found.exceptionOrNull()?.let { Engine.explain(it) }.orEmpty()) }
+        }
+    }
+
+    private fun show(rows: List<JSONObject>?, trouble: String) {
+        val page = Page(this)
+        page.head("Apps wiederherstellen", "Gesicherte Apps dieses Geräts")
+        when {
+            rows == null -> page.card(R.color.bad) { text(trouble, R.color.ink); button("Noch einmal versuchen") { load() } }
+            rows.isEmpty() -> page.card { text("Noch keine Sicherung. Das Gerät sichert einmal am Tag im WLAN am Ladekabel.", R.color.ink) }
+            else -> page.card {
+                val apps = rows.groupBy { it.getString("package") }.values.sortedBy { it[0].getString("name").lowercase() }
+                for (versions in apps) entry(this, versions)
+            }
+        }
+        page.text("Zurück kommen die App, ihre Rechte und gesicherte Dateien. Anmeldungen und Einstellungen innerhalb einer App gibt Android nicht heraus – die bringt die Google-Sicherung des Geräts mit, wenn sie eingeschaltet ist.", size = 13f, top = 20)
+        page.button("Zurück", main = false) { finish() }
+    }
+
+    private fun entry(box: Box, versions: List<JSONObject>) {
+        val newest = versions[0]
+        val here = Apps.installed(this, newest.getString("package"))
+        box.add(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val texts = Box(context, LinearLayout(context).apply { orientation = LinearLayout.VERTICAL })
+            texts.text(newest.getString("name"), R.color.ink, 16f).typeface = Box.MEDIUM
+            texts.text((if (here) "" else "Fehlt auf dem Gerät · ") + "gesichert ${moment(newest)}", if (here) R.color.soft else R.color.warn, 14f, 2)
+            addView(texts.column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(context, 12) })
+            addView(box.press("Zurückholen", !here) { if (versions.size == 1) choose(newest) else pick(versions) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }, 14)
+    }
+
+    private fun moment(row: JSONObject) = runCatching {
+        DateUtils.formatDateTime(this, java.time.Instant.parse(row.getString("created_at")).toEpochMilli(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL)
+    }.getOrDefault("")
+
+    private fun pick(versions: List<JSONObject>) {
+        AlertDialog.Builder(this).setTitle("Welcher Stand?")
+            .setItems(versions.map { "${moment(it)} · Version ${it.optString("version")}" }.toTypedArray()) { _, index -> choose(versions[index]) }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun choose(row: JSONObject) {
+        val files = row.optInt("files") > 0
+        val here = Apps.installed(this, row.getString("package"))
+        val ways = listOfNotNull(
+            "App installieren" to { app(row, false) },
+            if (files) "App und ihre Dateien" to { app(row, true) } else null,
+            if (files && here) "Nur die Dateien" to { ask(row, "Gleichnamige Dateien am Gerät werden überschrieben.", app = false, files = true, replace = false) } else null)
+        AlertDialog.Builder(this).setTitle("${row.getString("name")}: Was soll zurück?")
+            .setItems(ways.map { it.first }.toTypedArray()) { _, index -> ways[index].second() }.setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun app(row: JSONObject, files: Boolean) {
+        val current = Apps.info(this, row.getString("package"))
+        val newer = current != null && current.longVersionCode > (row.optString("version_code").toLongOrNull() ?: 0)
+        val text = if (newer) "Auf dem Gerät ist eine neuere Fassung (${current?.versionName}). Sie wird dafür entfernt. Alles, was nur in der App gespeichert ist, geht verloren – Anmeldungen, Chats, Spielstände."
+            else "Version ${row.optString("version")} wird installiert." + if (current != null) " Die Daten in der App bleiben." else ""
+        ask(row, text, app = true, files = files, replace = newer)
+    }
+
+    private fun ask(row: JSONObject, text: String, app: Boolean, files: Boolean, replace: Boolean) {
+        val load = if (Backup.unmetered(this)) "" else "\n\nAchtung: kein WLAN. Bis zu ${row.optLong("size") / 1_000_000 + 1} MB gehen über das Datenvolumen."
+        AlertDialog.Builder(this).setTitle("${row.getString("name")} zurückholen?").setMessage(text + load).setNegativeButton("Abbrechen", null)
+            .setPositiveButton(if (replace) "Entfernen und zurückholen" else "Zurückholen") { _, _ -> work(row, app, files, replace) }.show()
+    }
+
+    private fun work(row: JSONObject, app: Boolean, files: Boolean, replace: Boolean) {
+        if (working) return
+        working = true
+        val name = row.getString("name")
+        Page(this).apply { head("$name wird zurückgeholt"); text("Bitte das Gerät nicht ausschalten."); busy() }
+        thread {
+            val trouble = runCatching { Backup(applicationContext).restore(row.getInt("id"), app, app, files, replace) }.exceptionOrNull()
+                ?.also { store.log("Zurückholen: $it") }?.let { Engine.explain(it) }.orEmpty()
+            runCatching { Api(store).post("${Backup.PATH}/report", JSONObject().put("restored", JSONObject().put("name", name).put("error", trouble))) }
+            runOnUiThread {
+                working = false
+                if (isDestroyed) return@runOnUiThread
+                load()
+                AlertDialog.Builder(this).setTitle(if (trouble.isEmpty()) "$name ist wieder da" else "Das hat nicht geklappt")
+                    .setMessage(trouble.ifEmpty { "Beim ersten Öffnen fragt die App vielleicht nach der Anmeldung." }).setPositiveButton("OK", null).show()
+            }
+        }
     }
 }

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/family_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.21.30.00
+// Version:      2026.12.25.22.30.00
 //
 // Beschreibung: Familie (Kindersicherung) — Kinder mit Stand von heute, Pause,
 //               mehr Zeit, Lernzeit, freigeben, Wünsche entscheiden, Zeiten,
@@ -238,7 +238,7 @@ class FamilyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = context.session.api!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Familie')),
+      appBar: AppBar(title: const Text('Kindersicherung')),
       body: AsyncView<(Map<String, dynamic>, List<Map<String, dynamic>>)>(
         load: () async {
           final data = await api.getJson('/api/family');
@@ -254,7 +254,7 @@ class FamilyPage extends StatelessWidget {
                     icon: Icons.family_restroom_rounded,
                     title: 'Noch kein Kind',
                     text: data.$1['can_manage'] == true
-                        ? 'Anlegen in der Weboberfläche: Familie → Kind hinzufügen. Dort verbindet ihr auch die Geräte.'
+                        ? 'Anlegen in der Weboberfläche: Mobilgeräte → Kindersicherung. Dort verbindet ihr auch die Geräte.'
                         : 'Ein Admin muss euch erst als Eltern eintragen.'),
               _Requests(data.$2, onDone: reload),
               if (children.length > 1)
@@ -439,7 +439,7 @@ class _FamilyChildPageState extends State<FamilyChildPage> {
                     (v) => _save({'web': v}, reload)),
                 const SectionHeader('Geräte'),
                 if ((c['devices'] as List).isEmpty)
-                  const ListTile(title: Text('Noch kein Gerät'), subtitle: Text('Verbinden in der Weboberfläche: Familie → Geräte.')),
+                  const ListTile(title: Text('Noch kein Gerät'), subtitle: Text('Verbinden in der Weboberfläche: Mobilgeräte → Kindersicherung.')),
                 for (final g in (c['devices'] as List).cast<Map>()) _device(g),
               ]),
             );

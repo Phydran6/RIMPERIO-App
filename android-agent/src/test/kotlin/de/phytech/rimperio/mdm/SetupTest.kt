@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.25.23.30.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -119,26 +119,6 @@ class SetupTest {
         }
     }
 
-    private fun texts(view: View): String = when (view) {
-        is TextView -> view.text.toString() + "\n"
-        is ViewGroup -> (0 until view.childCount).joinToString("") { texts(view.getChildAt(it)) }
-        else -> ""
-    }
-
-    private fun Activity.has(text: String) = text in texts(window.decorView)
-
-    private fun Activity.draw(name: String) {
-        shadowOf(Looper.getMainLooper()).idle()
-        val view = window.decorView
-        val content = (findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup)
-        val high = content.getChildAt(0).height + content.paddingTop + content.paddingBottom + 80
-        view.measure(View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(maxOf(high, view.height), View.MeasureSpec.EXACTLY))
-        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-        val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(picture))
-        File("build/seiten").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
     private fun page(intent: Intent = Intent()) = Robolectric.buildActivity(MainActivity::class.java, intent).setup().get()
 
     @Test fun pageWithoutInvitation() {
@@ -224,4 +204,25 @@ class SetupTest {
         assertEquals(Activity.RESULT_OK, shadowOf(fine).resultCode)
         assertTrue(store.enrolled)
     }
+}
+
+// --- Seiten lesen und zeichnen (auch für BackupTest) -------------------------------------
+internal fun texts(view: View): String = when (view) {
+    is TextView -> view.text.toString() + "\n"
+    is ViewGroup -> (0 until view.childCount).joinToString("") { texts(view.getChildAt(it)) }
+    else -> ""
+}
+
+internal fun Activity.has(text: String) = text in texts(window.decorView)
+
+internal fun Activity.draw(name: String) {
+    shadowOf(Looper.getMainLooper()).idle()
+    val view = window.decorView
+    val content = (findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup)
+    val high = content.getChildAt(0).height + content.paddingTop + content.paddingBottom + 80
+    view.measure(View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(maxOf(high, view.height), View.MeasureSpec.EXACTLY))
+    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+    val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    view.draw(Canvas(picture))
+    File("build/seiten").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }

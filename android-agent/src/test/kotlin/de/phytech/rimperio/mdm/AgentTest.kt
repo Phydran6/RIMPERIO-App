@@ -232,7 +232,7 @@ class AgentTest {
 
 /** RIMPERIO-Server im Kleinen – mit HTTPS und eigenem Zertifikat, wie im Homelab. */
 class FakeServer {
-    class Call(val path: String, val auth: String?, val body: JSONObject)
+    class Call(val path: String, val auth: String?, val body: JSONObject, val method: String = "", val raw: ByteArray = ByteArray(0))
 
     val calls: MutableList<Call> = java.util.Collections.synchronizedList(mutableListOf())
     val answers = java.util.ArrayDeque<String>()
@@ -240,6 +240,8 @@ class FakeServer {
     @Volatile var status = 200
     /** Antwort auf Einladung und Anmeldung; darüber hinaus zählt [status]. */
     @Volatile var inviteStatus = 200
+    /** Eigene Antworten für einen Test: null = wie sonst. */
+    @Volatile var special: (Call) -> Pair<Int, ByteArray>? = { null }
     private val pem: String
     val pin: String
     val url: String
@@ -281,12 +283,17 @@ class FakeServer {
 
     private fun answer(socket: Socket) {
         val input = socket.getInputStream().buffered()
-        val path = line(input).split(" ").getOrNull(1) ?: return
+        val first = line(input).split(" ")
+        val path = first.getOrNull(1) ?: return
         val headers = generateSequence { line(input).ifEmpty { null } }.associate { it.substringBefore(":").lowercase() to it.substringAfter(":").trim() }
-        val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { java.io.DataInputStream(input).readFully(it) }.toString(Charsets.UTF_8)
-        calls += Call(path, headers["authorization"], if (body.isEmpty()) JSONObject() else JSONObject(body))
+        val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { java.io.DataInputStream(input).readFully(it) }
+        val json = if (body.isEmpty() || first[0] == "PUT") JSONObject() else JSONObject(body.toString(Charsets.UTF_8))
+        val call = Call(path, headers["authorization"], json, first[0], body)
+        calls += call
         var code = 200
+        val own = special(call)
         val out = when {
+            own != null -> { code = own.first; own.second }
             path.endsWith("/ca") -> pem.toByteArray()
             path == "/datei" -> file
             inviteStatus != 200 && (path.endsWith("/android/enroll") || path.endsWith("/android/progress")) -> {
@@ -296,7 +303,7 @@ class FakeServer {
             path.endsWith("/android/progress") -> """{"org":"Muster"}""".toByteArray()
             path.endsWith("/android/enroll") -> """{"device_id":1,"token":"geheim","org":"Muster","ownership":"company"}""".toByteArray()
             status != 200 -> { code = status; """{"error":"Nein"}""".toByteArray() }
-            else -> (if (calls.last().body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()
+            else -> (if (call.body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()
         }
         val output = socket.getOutputStream()
         output.write("HTTP/1.1 $code Antwort\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray())

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
+ * Version:      2026.12.25.22.30.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -135,6 +135,7 @@ object Engine {
         Apps(context, store).apply(policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
         store.report = Policy(context, store).apply(policy)
         Live.plan()
+        Schedule.backup(context, policy.has("app_backup"))
         Family.step(context, force = true)          // die Richtlinie hat gerade womöglich etwas freigegeben
         Notify.passcode(context)
     }
@@ -153,12 +154,32 @@ object Engine {
     private fun command(context: Context, store: Store, command: JSONObject): (() -> Unit)? {
         val uuid = command.getString("uuid")
         if (uuid in store.done.strings()) return null
-        val outcome = Commands(context, store).run(command.getString("kind"), command.optJSONObject("values") ?: JSONObject())
+        val kind = command.getString("kind")
+        val values = command.optJSONObject("values") ?: JSONObject()
+        if (kind == "app_backup" || kind == "app_restore") {         // dauert – das Ergebnis kommt nach
+            store.log("Befehl: $kind")
+            Backup.command(context.applicationContext, uuid, kind, values)
+            return null
+        }
+        val outcome = Commands(context, store).run(kind, values)
+        note(store, uuid, outcome)
+        return outcome.after
+    }
+
+    /** Ergebnis eines Befehls, der nebenher lief. */
+    fun finish(context: Context, uuid: String, outcome: Outcome) = lock.withLock {
+        val store = Store(context)
+        if (store.enrolled) note(store, uuid, outcome)
+    }
+
+    /** Apps und Rechte ändern, ohne dass gleichzeitig ein Abgleich läuft. */
+    fun <T> exclusive(work: () -> T): T = lock.withLock(work)
+
+    private fun note(store: Store, uuid: String, outcome: Outcome) {
         val row = JSONObject().put("uuid", uuid).put("error", outcome.error)
         outcome.result?.let { row.put("result", it) }
         store.results = store.results.put(row)
         store.done = JSONArray((store.done.strings() + uuid).takeLast(200))
-        return outcome.after
     }
 
     /** Wartet auf Arbeit. Rückgabe: true = jetzt melden. */

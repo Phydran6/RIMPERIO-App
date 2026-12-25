@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
+ * Version:      2026.12.25.22.30.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -134,15 +134,32 @@ class Apps(private val context: Context, private val store: Store) {
         }
     }
 
-    fun install(name: String, file: File) {
+    /** Gesicherte App einspielen, auch wenn Installieren gerade gesperrt ist. */
+    fun place(name: String, parts: List<Pair<String, File>>) = free(UserManager.DISALLOW_INSTALL_APPS) { install(name, parts) }
+
+    /** App entfernen, auch wenn das gerade gesperrt ist. Die Sperre gilt danach wieder. */
+    fun remove(name: String) {
+        val blocked = runCatching { dpm.isUninstallBlocked(admin, name) }.getOrDefault(false)
+        if (blocked) dpm.setUninstallBlocked(admin, name, false)
+        try {
+            free(UserManager.DISALLOW_UNINSTALL_APPS) { uninstall(name) }
+        } finally {
+            if (blocked) runCatching { dpm.setUninstallBlocked(admin, name, true) }
+        }
+    }
+
+    fun install(name: String, file: File) = install(name, listOf("base.apk" to file))
+
+    /** [parts]: base.apk und – bei Apps aus Google Play – die Teile für Sprache, Bildschirm und Prozessor. */
+    private fun install(name: String, parts: List<Pair<String, File>>) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(name)
-        params.setSize(file.length())
+        params.setSize(parts.sumOf { it.second.length() })
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
         try {
             installer.openSession(id).use { session ->
-                session.openWrite("base.apk", 0, file.length()).use { output ->
+                for ((title, file) in parts) session.openWrite(title, 0, file.length()).use { output ->
                     file.inputStream().use { it.copyTo(output) }
                     session.fsync(output)
                 }
