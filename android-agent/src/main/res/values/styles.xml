@@ -3,6 +3,12 @@
     <style name="App" parent="@android:style/Theme.DeviceDefault.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
     </style>
     <style name="Full" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 </resources>

@@ -1,0 +1,150 @@
+/*
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Setup.kt
+ * Projekt:      RIMPERIO-App
+ * Autor:        Phydran6
+ * Version:      2026.12.25.23.00.00
+ * Beschreibung: Der Weg bis zur Anmeldung: Einladung merken, Arbeitsprofil sichtbar machen und wiederfinden, Hindernisse benennen, Stand melden.
+ */
+package de.phytech.rimperio.mdm
+
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.CrossProfileApps
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import android.os.UserManager
+import org.json.JSONObject
+
+object Setup {
+    const val SCHEME = "rimperio-mdm"
+    /** Einladung aus dem privaten Bereich ins Arbeitsprofil weiterreichen. */
+    private const val CONTINUE = "de.phytech.rimperio.mdm.CONTINUE"
+
+    // --- Einladung: aus QR-Code oder Link, bis die Anmeldung geklappt hat ---------------------
+    fun extras(intent: Intent): PersistableBundle? =
+        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, PersistableBundle::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
+
+    fun remember(store: Store, extras: PersistableBundle?) =
+        remember(store, extras?.getString("server").orEmpty(), extras?.getString("code").orEmpty(), extras?.getString("pin").orEmpty())
+
+    fun remember(store: Store, server: String, code: String, pin: String): Boolean {
+        if (!server.startsWith("https://") || code.isEmpty() || store.enrolled) return false
+        store.server = server.trimEnd('/')
+        store.code = code
+        store.pin = pin
+        store.ca = ""
+        store.error = ""
+        return true
+    }
+
+    /** Beide Formen: rimperio-mdm://enroll?… aus dem Knopf der Seite und die Adresse der Seite selbst. */
+    fun remember(store: Store, link: Uri): Boolean = when (link.scheme) {
+        SCHEME -> remember(store, link.getQueryParameter("s").orEmpty(), link.getQueryParameter("c").orEmpty(), link.getQueryParameter("p").orEmpty())
+        "https" -> PAGE.matchEntire(link.toString().trim())?.let { remember(store, it.groupValues[1], it.groupValues[2], "") } ?: false
+        else -> false
+    }
+
+    private val PAGE = Regex("(https://[^?#]+)/api/mdm/enroll/([A-Za-z0-9-]+)/?")
+
+    // --- Arbeitsprofil -------------------------------------------------------------------------
+    private fun dpm(context: Context) = context.getSystemService(DevicePolicyManager::class.java)
+
+    fun manages(context: Context) = dpm(context).let { it.isDeviceOwnerApp(context.packageName) || it.isProfileOwnerApp(context.packageName) }
+
+    /**
+     * Profil sichtbar machen – VOR der Anmeldung beim Server. Sonst bleibt nach einem Fehler ein unsichtbares Profil
+     * zurück: Niemand kann es öffnen, und ein zweites lässt Android nicht zu.
+     */
+    fun open(context: Context) {
+        val dpm = dpm(context)
+        if (!dpm.isProfileOwnerApp(context.packageName)) return
+        val admin = Admin.component(context)
+        val store = Store(context)
+        fun step(work: () -> Unit) { runCatching(work).onFailure { store.log("Profil öffnen: $it") } }
+        step { dpm.setProfileEnabled(admin) }
+        step { dpm.setProfileName(admin, store.org.ifEmpty { "Arbeit" }) }
+        step {
+            dpm.addCrossProfileIntentFilter(admin, IntentFilter(CONTINUE).apply { addDataScheme(SCHEME); addCategory(Intent.CATEGORY_DEFAULT) },
+                DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
+        }
+    }
+
+    private fun neighbour(context: Context) = runCatching { context.getSystemService(CrossProfileApps::class.java).targetUserProfiles.firstOrNull() }.getOrNull()
+
+    /** Gibt es auf der anderen Seite schon unser eigenes Arbeitsprofil? */
+    fun hasProfile(context: Context) = !manages(context) && neighbour(context) != null
+
+    /** Zum Arbeitsprofil wechseln und die offene Einladung mitnehmen. */
+    fun enter(context: Context) {
+        val store = Store(context)
+        if (store.code.isNotEmpty()) {
+            val link = Uri.Builder().scheme(SCHEME).authority("enroll").appendQueryParameter("s", store.server)
+                .appendQueryParameter("c", store.code).appendQueryParameter("p", store.pin).build()
+            val intent = Intent(CONTINUE, link).addCategory(Intent.CATEGORY_DEFAULT)
+            // Android bietet den Wechsel als eigenes Ziel an; das Paket heißt „android“.
+            val door = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                .firstOrNull { it.activityInfo.packageName == "android" }?.activityInfo
+            if (door != null && runCatching { context.startActivity(intent.setComponent(ComponentName(door.packageName, door.name))) }.isSuccess) return
+        }
+        val user = neighbour(context) ?: throw Problem("Das Arbeitsprofil ist gerade nicht zu erreichen. Ist es pausiert?")
+        context.getSystemService(CrossProfileApps::class.java).startMainActivity(ComponentName(context, MainActivity::class.java), user)
+    }
+
+    /** Warum lässt Android kein Arbeitsprofil zu? "" = es geht. Android selbst sagt nur ja oder nein. */
+    @Suppress("DEPRECATION")
+    fun obstacle(context: Context): String {
+        if (dpm(context).isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)) return ""
+        val users = context.getSystemService(UserManager::class.java)
+        return when {
+            !context.packageManager.hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS) -> "Dieses Gerät unterstützt keine Arbeitsprofile."
+            Build.VERSION.SDK_INT >= 30 && users.isManagedProfile ->
+                "Die App läuft in einem Arbeitsprofil, das eine andere App verwaltet. Bitte im privaten Bereich installieren und öffnen."
+            users.userProfiles.size > 1 -> "Auf dem Gerät gibt es schon ein Arbeitsprofil oder einen ähnlichen getrennten Bereich. Android erlaubt nur einen."
+            users.hasUserRestriction(UserManager.DISALLOW_ADD_MANAGED_PROFILE) ->
+                "Das Gerät verbietet neue Arbeitsprofile – es wird schon verwaltet, oder dies ist nicht der Hauptbenutzer."
+            else -> "Android lehnt ein neues Arbeitsprofil ab, nennt aber keinen Grund. Meist liegt noch ein angefangenes oder altes Arbeitsprofil auf dem Gerät."
+        }
+    }
+
+    // --- Stand an den Server ----------------------------------------------------------------------
+    /**
+     * Damit im Web steht, wie weit das Gerät ist. Wirft [Refused] mit 403, wenn die Einladung nicht mehr gilt;
+     * ältere Server kennen die Adresse nicht (404).
+     */
+    fun report(context: Context, step: String, text: String = "") {
+        val store = Store(context)
+        if (store.code.isEmpty() || store.enrolled) return
+        if (store.pin.isNotEmpty() && store.ca.isEmpty()) store.ca = Api(store).fetchCa(store.code, store.pin)
+        val info = JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("os_version", Build.VERSION.RELEASE)
+        val out = Api(store).json("/api/mdm/android/progress", JSONObject().put("code", store.code).put("step", step).put("text", text).put("info", info), 20_000)
+        store.org = out.optString("org").ifEmpty { store.org }
+    }
+
+    /** Wie [report], aber ohne Folgen, wenn es nicht klappt. Nicht auf dem Haupt-Thread aufrufen. */
+    fun mention(context: Context, step: String, text: String = "") {
+        runCatching { report(context, step, text) }.onFailure { Store(context).log("Stand melden: ${it.message}") }
+    }
+
+    /** Profil da, Anmeldung offen: Profil öffnen und mit der gemerkten Einladung weitermachen. */
+    fun resume(context: Context) {
+        val store = Store(context)
+        if (store.enrolled || !manages(context)) return
+        open(context)
+        if (store.code.isEmpty()) return
+        try {
+            Engine.enroll(context, store.server, store.code, store.pin)
+            store.code = ""
+            Engine.sync(context)
+        } catch (error: Exception) {
+            store.error = Engine.explain(error)
+            store.log("Anmelden: $error")
+            mention(context, "failed", store.error)
+        }
+    }
+}

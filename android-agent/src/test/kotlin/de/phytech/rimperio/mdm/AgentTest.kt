@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/AgentTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.15.00.00
+ * Version:      2026.12.25.23.00.00
  * Beschreibung: Prüfungen der Verwaltungs-App ohne Gerät: Soll-Zustand, Anmeldung über HTTPS, Befehle, Abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -238,6 +238,8 @@ class FakeServer {
     val answers = java.util.ArrayDeque<String>()
     val file = ByteArray(200_000) { it.toByte() }
     @Volatile var status = 200
+    /** Antwort auf Einladung und Anmeldung; darüber hinaus zählt [status]. */
+    @Volatile var inviteStatus = 200
     private val pem: String
     val pin: String
     val url: String
@@ -287,6 +289,11 @@ class FakeServer {
         val out = when {
             path.endsWith("/ca") -> pem.toByteArray()
             path == "/datei" -> file
+            inviteStatus != 200 && (path.endsWith("/android/enroll") || path.endsWith("/android/progress")) -> {
+                code = inviteStatus
+                """{"error":"Diese Einladung ist abgelaufen."}""".toByteArray()
+            }
+            path.endsWith("/android/progress") -> """{"org":"Muster"}""".toByteArray()
             path.endsWith("/android/enroll") -> """{"device_id":1,"token":"geheim","org":"Muster","ownership":"company"}""".toByteArray()
             status != 200 -> { code = status; """{"error":"Nein"}""".toByteArray() }
             else -> (if (calls.last().body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()

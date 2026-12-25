@@ -11,6 +11,8 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **Der Server rechnet, die App führt aus.** Der Server vereint alle Richtlinien zu einem Soll-Zustand mit Kennung. Die App
   stellt ihn her, nimmt Weggefallenes zurück und meldet je Teil Erfolg oder Grund.
 - **Zwei Betriebsarten:** `owner` (vollständig verwaltet) und `work` (Arbeitsprofil).
+- **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
+  geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
   App den *Nutzungsdatenzugriff* – den schaltet man am Gerät in der App ein. Zeiten und Pause gehen ohne.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
@@ -27,7 +29,8 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
 | `Info.kt` | Bestand und Sicherheitslage |
-| `Admin.kt`, `Screens.kt` | Einrichtung und Seiten auf dem Gerät |
+| `Setup.kt`, `Admin.kt` | Einrichtung: Einladung, Arbeitsprofil, Hindernisse, Stand an den Server |
+| `Screens.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
 
 ## Bauen
 

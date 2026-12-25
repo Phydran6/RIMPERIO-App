@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.25.23.00.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -39,11 +39,17 @@ object Engine {
         store.org = out.optString("org")
         store.error = ""
         store.log("Angemeldet bei ${store.server}")
-        if (!owner) {
-            dpm.setProfileName(Admin.component(context), store.org.ifEmpty { "Arbeit" })
-            dpm.setProfileEnabled(Admin.component(context))
-        }
+        if (!owner) Setup.open(context)           // jetzt mit dem richtigen Namen
         Schedule.start(context)
+    }
+
+    /** Fehler beim Anmelden in einem Satz, mit dem die Person etwas anfangen kann. */
+    fun explain(error: Throwable): String = when (error) {
+        is Problem, is Refused -> error.message.orEmpty()
+        is java.net.UnknownHostException -> "Der Server ist nicht zu finden. Hat das Gerät Internet?"
+        is javax.net.ssl.SSLException -> "Die Verbindung ist nicht sicher: Android kennt das Zertifikat des Servers nicht. (${error.message})"
+        is IOException -> "Der Server ist nicht zu erreichen. (${error.message})"
+        else -> "Unerwarteter Fehler: $error"
     }
 
     /** Melden, bis nichts mehr zu tun ist. Gibt false zurück, wenn der Server nicht zu erreichen war. */

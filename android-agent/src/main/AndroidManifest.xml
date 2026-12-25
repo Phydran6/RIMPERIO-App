@@ -80,6 +80,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rimperio-mdm" android:host="enroll" />
             </intent-filter>
+            <!-- Offene Einladung aus dem privaten Bereich, siehe Setup.enter -->
+            <intent-filter>
+                <action android:name="de.phytech.rimperio.mdm.CONTINUE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="rimperio-mdm" android:host="enroll" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".ProvisioningModeActivity"
