@@ -377,7 +377,7 @@ class _MorePageState extends State<MorePage> {
             subtitle: const Text('Zeigt eine Test-Meldung und prüft die Abfrage beim Server'),
             onTap: () async {
               final msg = await Notifications.test();
-              if (mounted) showInfo(context, msg);
+              if (context.mounted) showInfo(context, msg);
             },
           ),
         const SectionHeader('App'),

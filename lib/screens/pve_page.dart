@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Proxmox in der App — ab Server 0.26.0 („pve-manage“) mit
 //               Übersicht, Gästen, Knoten, Tasks und Hosts komplett
@@ -19,6 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'console_page.dart';
@@ -101,7 +102,7 @@ class _PatchingState extends State<_Patching> {
   void initState() {
     super.initState();
     // Solange ein Lauf aktiv ist, alle 5 s nachsehen.
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _timer = pollWhileVisible(const Duration(seconds: 5), () {
       if (_running) _key.currentState?.reload();
     });
   }
@@ -454,7 +455,7 @@ class _PatchRunPageState extends State<_PatchRunPage> {
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _timer = pollWhileVisible(const Duration(seconds: 4), () {
       if (_run == null || _run!['status'] == 'running') _load();
     });
   }
@@ -710,7 +711,7 @@ class _JobPageState extends State<_JobPage> {
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _timer = pollWhileVisible(const Duration(seconds: 3), () {
       if (_job == null || _job!['status'] == 'running') _load();
     });
   }

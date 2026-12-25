@@ -86,8 +86,8 @@ void main() {
       expect(isLegacyVersion('2026.11.25'), isTrue);
       expect(isLegacyVersion('0.0.1'), isFalse);
       const app = InstalledApp(version: '2026.11.25', code: 150);
-      expect(isNewer(AppRelease(tag: 'v0.0.1', version: '0.0.1', code: 151, pageUrl: ''), app), isTrue);
-      expect(isNewer(AppRelease(tag: 'v0.0.1', version: '0.0.1', code: null, pageUrl: ''), app), isTrue);
+      expect(isNewer(const AppRelease(tag: 'v0.0.1', version: '0.0.1', code: 151, pageUrl: ''), app), isTrue);
+      expect(isNewer(const AppRelease(tag: 'v0.0.1', version: '0.0.1', code: null, pageUrl: ''), app), isTrue);
     });
 
     test('Versionscode aus dem Release-Text', () {

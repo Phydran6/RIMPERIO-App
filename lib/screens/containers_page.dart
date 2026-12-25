@@ -2,7 +2,7 @@
 // Datei:        lib/screens/containers_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.23.55.00
+// Version:      2026.12.25.12.22.22
 //
 // Beschreibung: Zusatzdienste des RIMPERIO-Servers selbst aktualisieren –
 //               Open WebUI, n8n, Portainer, Caddy, PostgreSQL & Co. Je Dienst
@@ -24,6 +24,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -118,7 +119,7 @@ class _ContainersPageState extends State<ContainersPage> {
     setState(() => _jobs = now);
     final running = now.values.any((j) => j['status'] == 'running');
     if (running && _timer == null) {
-      _timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+      _timer = pollWhileVisible(const Duration(seconds: 3), () => _poll());
     } else if (!running) {
       _timer?.cancel();
       _timer = null;
