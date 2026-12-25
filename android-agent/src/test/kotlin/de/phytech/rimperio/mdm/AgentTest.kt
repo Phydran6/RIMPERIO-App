@@ -10,6 +10,7 @@ package de.phytech.rimperio.mdm
 import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.os.UserManager
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -25,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import java.io.File
 import java.net.InetAddress
 import java.net.Socket
@@ -40,9 +42,11 @@ import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 33])
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class AgentTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
+    private val users = context.getSystemService(UserManager::class.java)
     private val store = Store(context)
     private var server: FakeServer? = null
 
@@ -62,9 +66,8 @@ class AgentTest {
         assertEquals("", report.getString("off:camera"))
         assertTrue(dpm.getCameraDisabled(Admin.component(context)))
         Policy(context, store).apply(policy("""{"restrictions":["no_safe_boot"]}"""))
-        val active = dpm.getUserRestrictions(Admin.component(context))
-        assertFalse(active.getBoolean("no_config_wifi"))
-        assertTrue(active.getBoolean("no_safe_boot"))
+        assertFalse(users.hasUserRestriction("no_config_wifi"))
+        assertTrue(users.hasUserRestriction("no_safe_boot"))
         assertFalse(dpm.getCameraDisabled(Admin.component(context)))
     }
 
@@ -79,7 +82,7 @@ class AgentTest {
         Policy(context, store).apply(policy("""{"restrictions":["no_factory_reset"]}"""))
         store.lost = JSONObject().put("on", true)
         Policy(context, store).apply(policy("{}"))
-        assertTrue(dpm.getUserRestrictions(Admin.component(context)).getBoolean("no_factory_reset"))
+        assertTrue(users.hasUserRestriction("no_factory_reset"))
     }
 
     @Test fun kioskFeatures() {
@@ -257,7 +260,7 @@ class FakeServer {
             while (!server.isClosed) {
                 val socket = try { server.accept() } catch (_: java.io.IOException) { break }
                 // Bricht die App den Handschlag ab (falsches Zertifikat), endet nur diese Verbindung.
-                thread(isDaemon = true) { try { socket.use { answer(it) } } catch (_: java.io.IOException) { } }
+                thread(isDaemon = true) { try { socket.use { answer(it) } } catch (error: Exception) { error.printStackTrace() } }
             }
         }
         url = "https://127.0.0.1:${server.localPort}"

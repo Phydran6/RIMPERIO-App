@@ -113,7 +113,9 @@ class Policy(private val context: Context, private val store: Store = Store(cont
         for (name in wanted) part("restriction:$name") {
             dpm.addUserRestriction(admin, name)
             // Unbekannte Namen übergeht Android wortlos – darum nachsehen.
-            if (!dpm.getUserRestrictions(admin).getBoolean(name)) throw Problem("kennt dieses Gerät nicht")
+            val active = dpm.getUserRestrictions(admin).getBoolean(name) ||
+                context.getSystemService(android.os.UserManager::class.java).hasUserRestriction(name)
+            if (!active) throw Problem("kennt dieses Gerät nicht")
         }
         applied.put("restrictions", JSONArray(wanted))
     }
