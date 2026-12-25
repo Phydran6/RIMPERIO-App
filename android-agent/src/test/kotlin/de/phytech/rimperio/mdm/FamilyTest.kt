@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/FamilyTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.19.00.00
+ * Version:      2026.12.25.13.28.58
  * Beschreibung: Kindersicherung: Rechnung gegen die gemeinsamen Fälle, Sperren und Freigeben.
  */
 package de.phytech.rimperio.mdm
@@ -52,7 +52,6 @@ class FamilyTest {
         val window = if (open) "[[${now - 3600}, ${now + 7200}]]" else "[]"
         val plan = """{"days": [{"day": "heute", "start": ${now - 40000}, "end": ${now + 40000}, "open": $window, "limit": $limit}], "pause": 0, "free": 0, "learning": 0}"""
         val family = JSONObject(more).put("name", "Mia").put("plan", JSONObject(plan))
-        for (key in listOf("pause", "free", "learning")) if (family.has(key)) family.getJSONObject("plan").put(key, family.getLong(key))
         store.policy = JSONObject().put("token", "t").put("family", family)
         Family.step(context)
     }
@@ -81,7 +80,7 @@ class FamilyTest {
 
     @Test fun learningAndPause() {
         val rules = """"always": [], "learning": ["de.anton.app"]"""
-        family(more = "{$rules, \"learning_until\": 0}")
+        family(more = "{$rules}")
         val policy = store.policy
         policy.getJSONObject("family").getJSONObject("plan").put("learning", now + 600)
         store.policy = policy
