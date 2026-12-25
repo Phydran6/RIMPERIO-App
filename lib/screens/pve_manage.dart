@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_manage.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.17.12.00.00
+// Version:      2026.12.25.13.55.07
 //
 // Beschreibung: Proxmox komplett verwalten (ab Server 0.26.0, Fähigkeit
 //               „pve-manage“): Übersicht aller Hosts mit Knoten, Gästen und
@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../core/api.dart';
+import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'console_page.dart';
@@ -222,7 +223,7 @@ class _TaskDialogState extends State<_TaskDialog> {
   void initState() {
     super.initState();
     _poll();
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+    _timer = pollWhileVisible(const Duration(seconds: 2), () => _poll());
   }
 
   @override
@@ -310,7 +311,7 @@ class _SnapshotJobDialogState extends State<_SnapshotJobDialog> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
+    _timer = pollWhileVisible(const Duration(seconds: 2), () => _poll());
   }
 
   @override
@@ -403,7 +404,7 @@ class _PveTaskPageState extends State<PveTaskPage> {
   void initState() {
     super.initState();
     _load();
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _timer = pollWhileVisible(const Duration(seconds: 3), () {
       if (_task == null || _task!['running'] == true) _load();
     });
   }
