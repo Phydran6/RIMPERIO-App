@@ -2,7 +2,7 @@
 // Datei:        lib/screens/systems_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.22.54.42
+// Version:      2026.12.26.15.53.25
 //
 // Beschreibung: Systemliste je Rechner (ab Server 0.9.0) — was der Agent auf
 //               einem Rechner erkannt hat (Dienste, Container, Proxmox-Gäste),
@@ -13,6 +13,8 @@
 //               Das Schild in der Liste sagt, was seine Farbe meint: „alle
 //               laufen“, „Problem“, „noch nicht geprüft“ oder den offenen
 //               Schritt; der Punkt links ist mit online/offline beschriftet.
+//               Ab Server 0.73.0 ist nur Wichtiges vorausgewählt (Regel, KI oder
+//               von Hand, mit Begründung je Dienst).
 //               Quelle: /api/patching/systems, /api/patching/agents/{uid}/systems.
 // ---------------------------------------------------------------------------
 import 'dart:async';
@@ -88,7 +90,7 @@ class _SystemsPageState extends State<SystemsPage> {
                 child: Text(
                     'Der Agent erkennt, was auf einem Rechner läuft. Die Liste wird einmal bestätigt – erst dann '
                     'bekommt der Rechner Updates. Nach jedem Update und bevor die Sicherung gelöscht wird, muss '
-                    'jedes bestätigte System laufen.',
+                    'jedes wichtige System laufen.',
                     style: TextStyle(color: cs.onSurfaceVariant)),
               ),
               if (open > 0)
@@ -166,7 +168,7 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
   Map<String, dynamic>? _d;
   Object? _error;
   Set<String> _checked = {};
-  String? _selectionFor; // detected_at, zu dem die Auswahl gehört
+  String? _selectionFor; // detected_at und rated_at, zu denen die Auswahl gehört
   bool _busy = false;
   Timer? _timer;
 
@@ -187,6 +189,9 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
 
   List<Map<String, dynamic>> _list(String key) => ((_d?[key] as List?) ?? const []).cast<Map<String, dynamic>>();
 
+  /// Stuft der Server die Einträge ein (ab 0.73.0)?
+  bool get _rated => _list('detected').any((e) => e.containsKey('important'));
+
   Future<void> _load() async {
     try {
       final d = await context.session.api!.getJson(_base);
@@ -195,10 +200,13 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
         _d = d;
         _error = null;
         // Auswahl nur neu setzen, wenn eine neue Erkennung vorliegt.
-        if (_selectionFor != '${d['detected_at']}') {
-          _selectionFor = '${d['detected_at']}';
+        final stand = '${d['detected_at']}|${d['rated_at']}';
+        if (_selectionFor != stand) {
+          _selectionFor = stand;
           final src = d['status'] == 'confirmed' ? 'confirmed' : 'detected';
-          _checked = _list(src).map(_key).toSet();
+          _checked = _rated
+              ? _list('detected').where((e) => e['important'] == true).map(_key).toSet()
+              : _list(src).map(_key).toSet();
         }
       });
       // Während der Erkennung nachfragen, bis der Agent geliefert hat.
@@ -225,18 +233,21 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
 
   Future<void> _confirm() async {
     final detected = _list('detected');
-    final exclude =
-        detected.where((e) => !_checked.contains(_key(e))).map((e) => {'kind': e['kind'], 'name': e['name']}).toList();
+    List<Map<String, dynamic>> pick(bool on) => detected
+        .where((e) => _checked.contains(_key(e)) == on)
+        .map((e) => <String, dynamic>{'kind': e['kind'], 'name': e['name']})
+        .toList();
+    final exclude = pick(false);
     final n = detected.length - exclude.length;
     final ok = await confirmDialog(
         context,
         '$n System${n == 1 ? '' : 'e'} bestätigen?',
         '${exclude.isNotEmpty ? '${exclude.length} werden nicht geprüft. ' : ''}'
             'Danach sind Updates auf ${_d?['hostname'] ?? widget.host} erlaubt. Die Sicherung eines Patch-Laufs '
-            'wird nur gelöscht, wenn alle bestätigten Systeme laufen.',
+            'wird nur gelöscht, wenn alle wichtigen Systeme laufen.',
         action: 'Bestätigen');
     if (!ok || !mounted) return;
-    await _post('confirm', {'exclude': exclude}, 'Systemliste bestätigt – Updates sind jetzt erlaubt.');
+    await _post('confirm', {'exclude': exclude, if (_rated) 'include': pick(true)}, 'Systemliste bestätigt – Updates sind jetzt erlaubt.');
   }
 
   Future<void> _revoke() async {
@@ -294,6 +305,18 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
               : const Center(child: CircularProgressIndicator()))
           : RefreshIndicator(onRefresh: _load, child: _body(context, d, cs, admin)),
     );
+  }
+
+  /// Unter dem Namen: neu seit der Bestätigung, und warum (nicht) wichtig.
+  Widget? _note(Map<String, dynamic> e, bool confirmed) {
+    final fresh = _rated ? _list('new').any((n) => _key(n) == _key(e)) : confirmed && e['confirmed'] != true;
+    final source = switch (e['source']) {
+      'ai' => 'KI: ${e['reason'] ?? ''}',
+      'manual' || 'default' || 'rule' when e['kind'] == 'service' => '${e['reason'] ?? ''}',
+      _ => '',
+    };
+    final parts = [if (fresh) 'neu seit der Bestätigung', if (source.isNotEmpty) source];
+    return parts.isEmpty ? null : Text(parts.join(' · '));
   }
 
   Widget _body(BuildContext context, Map<String, dynamic> d, ColorScheme cs, bool admin) {
@@ -354,8 +377,8 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: Text(
-              'Häkchen = wird nach jedem Update und vor dem Löschen der Sicherung geprüft. '
-              'Was nicht immer laufen muss, herausnehmen.',
+              'Häkchen = wichtig: wird nach jedem Update und vor dem Löschen der Sicherung geprüft. '
+              '${_rated ? 'Deine Einstellung geht vor und gilt nach dem Bestätigen.' : 'Was nicht immer laufen muss, herausnehmen.'}',
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
         ),
       for (final kind in const ['guest', 'container', 'service']) ...[
@@ -370,7 +393,7 @@ class _SystemDetailPageState extends State<SystemDetailPage> {
                 : null,
             secondary: Icon(_kindIcon[kind], size: 20),
             title: Text('${e['label'] ?? e['name']}'),
-            subtitle: confirmed && e['confirmed'] != true ? const Text('neu seit der Bestätigung') : null,
+            subtitle: _note(e, confirmed),
           ),
       ],
     ]);

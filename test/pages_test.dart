@@ -2,7 +2,7 @@
 // Datei:        test/pages_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.22.22.56.05
+// Version:      2026.12.26.15.53.25
 //
 // Beschreibung: Die neuen Bereiche gegen einen simulierten Server: Logs
 //               ansehen (ohne Info/Hinweis, Filter ohne „ab“), Logs suchen
@@ -220,6 +220,22 @@ Object? _route(http.Request r) {
           {'kind': 'service', 'name': 'nginx.service', 'label': 'nginx.service', 'kind_label': 'Dienst'},
           {'kind': 'service', 'name': 'cron.service', 'label': 'cron.service', 'kind_label': 'Dienst'},
           {'kind': 'container', 'name': 'db', 'label': 'db', 'kind_label': 'Container'},
+        ],
+      };
+    case '/api/patching/agents/u3/systems':
+    case '/api/patching/agents/u3/systems/confirm':
+      return {
+        'agent_uid': 'u3', 'hostname': 'app01', 'status': 'confirmed', 'required': true, 'detecting': false,
+        'detected_at': '2026-12-26T10:00:00Z', 'rated_at': null, 'confirmed_at': '2026-12-26T10:00:00Z',
+        'confirmed_by': 'admin', 'last_check': null, 'error': null, 'new': [], 'gone': [], 'confirmed': [],
+        'detected': [
+          for (final (name, on, source, reason) in [
+            ('nginx.service', true, 'rule', 'zentraler Dienst'),
+            ('user@1000.service', false, 'rule', 'läuft nur zeitweise'),
+            ('foo.service', false, 'ai', 'Hilfsdienst'),
+          ])
+            {'kind': 'service', 'name': name, 'label': name, 'important': on, 'suggested': on, 'confirmed': on,
+             'source': source, 'reason': reason},
         ],
       };
     case '/api/backups/runs':
@@ -464,6 +480,33 @@ void main() {
     expect(posted['/api/patching/agents/u1/systems/confirm'], {
       'exclude': [
         {'kind': 'service', 'name': 'cron.service'}
+      ]
+    });
+  });
+
+  testWidgets('Systemliste: nur Wichtiges vorausgewählt, von Hand umstellbar', (t) async {
+    t.view.physicalSize = const Size(1080, 2800);
+    t.view.devicePixelRatio = 2.0;
+    addTearDown(t.view.reset);
+    posted.clear();
+    await t.pumpWidget(_wrap(_session(), const SystemDetailPage(agentUid: 'u3')));
+    await t.pumpAndSettle();
+    expect(find.text('Erneut bestätigen (1)'), findsOneWidget);
+    expect(find.text('KI: Hilfsdienst'), findsOneWidget);
+    expect(find.text('läuft nur zeitweise'), findsOneWidget);
+    await t.tap(find.text('foo.service'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Erneut bestätigen (2)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Bestätigen'));
+    await t.pumpAndSettle();
+    expect(posted['/api/patching/agents/u3/systems/confirm'], {
+      'exclude': [
+        {'kind': 'service', 'name': 'user@1000.service'}
+      ],
+      'include': [
+        {'kind': 'service', 'name': 'nginx.service'},
+        {'kind': 'service', 'name': 'foo.service'}
       ]
     });
   });
