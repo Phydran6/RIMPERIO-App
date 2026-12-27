@@ -18,7 +18,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Kindersicherung: Zeit je App. Wird von Hand unter „Nutzungsdatenzugriff“ erteilt. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
-    <!-- App-Sicherungen (Family): Dateien, die Apps ablegen. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
+    <!-- App-Sicherungen (Family): Dateien, die Apps ablegen, auf Wunsch Bilder. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
     <!-- Nur auf vollständig verwalteten Geräten vergeben: Seriennummer/IMEI und „Standort abfragen“. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -87,6 +87,7 @@
         <service android:name=".BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity android:name=".BackupActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
+        <activity android:name=".MediaActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

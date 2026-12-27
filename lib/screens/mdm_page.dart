@@ -548,7 +548,7 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
   };
   bool _home = false;
 
-  /// Ohne Arbeitsprofil erst ab Server 0.81.0. In der Familie ersetzt es das Arbeitsprofil:
+  /// Ohne Arbeitsprofil erst ab Server 0.82.0. In der Familie ersetzt es das Arbeitsprofil:
   /// Dort soll das eigene Handy so bleiben, wie es ist.
   Iterable<MapEntry<String, (String, String, String, String)>> get _offered {
     final plain = context.session.hasCapability('mdm-android-app');

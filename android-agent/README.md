@@ -22,6 +22,9 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   Rechte und abgelegte Dateien gehen einmal am Tag zum Server, nur was sich geändert hat. Beim Zurückholen wird erst alles geladen
   und geprüft, dann etwas geändert. Das Innenleben einer App gibt Android nicht heraus. Für Dateien braucht die App den
   *Dateizugriff* (ab Android 11), auch der wird von Hand eingeschaltet.
+- **Bilder und Videos** (nur Family, vom Administrator einzuschalten): laufen mit der App-Sicherung mit. Am Gerät Gelöschtes hebt der
+  Server eine Zeit lang auf. Zurück holt es die Verwaltung oder die Person selbst unter *Gelöschte Bilder zurückholen*.
+  Vorhandene Dateien werden dabei nie überschrieben.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 
@@ -34,6 +37,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Commands.kt` | Fernbefehle |
 | `Family.kt` | Kindersicherung: Zeiten, Minuten und Apps nach dem Plan des Servers, auch ohne Netz |
 | `Backup.kt` | App-Sicherungen: vergleichen, hochladen, zurückholen |
+| `Media.kt` | Bilder und Videos: abgleichen, hochladen, Gelöschtes zurücklegen |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
 | `Info.kt` | Bestand und Sicherheitslage |

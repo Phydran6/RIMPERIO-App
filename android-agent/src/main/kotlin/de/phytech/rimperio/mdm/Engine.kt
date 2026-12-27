@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.27.21.00.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -158,7 +158,7 @@ object Engine {
         if (uuid in store.done.strings()) return null
         val kind = command.getString("kind")
         val values = command.optJSONObject("values") ?: JSONObject()
-        if (kind == "app_backup" || kind == "app_restore") {         // dauert – das Ergebnis kommt nach
+        if (kind == "app_backup" || kind == "app_restore" || kind == "file_restore") {         // dauert – das Ergebnis kommt nach
             store.log("Befehl: $kind")
             Backup.command(context.applicationContext, uuid, kind, values)
             return null
