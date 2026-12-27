@@ -2,12 +2,14 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Setup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Der Weg bis zur Anmeldung: Einladung merken, Arbeitsprofil sichtbar machen und wiederfinden, Hindernisse benennen, Stand melden.
  */
 package de.phytech.rimperio.mdm
 
 import android.app.admin.DevicePolicyManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.UserManager
+import org.json.JSONArray
 import org.json.JSONObject
 
 object Setup {
@@ -39,6 +42,7 @@ object Setup {
         store.code = code
         store.pin = pin
         store.ca = ""
+        store.channel = ""
         store.error = ""
         return true
     }
@@ -54,6 +58,11 @@ object Setup {
 
     // --- Arbeitsprofil -------------------------------------------------------------------------
     private fun dpm(context: Context) = context.getSystemService(DevicePolicyManager::class.java)
+
+    /** Bleibt gleich, solange das Gerät nicht zurückgesetzt wird – und gilt nur für diese App. */
+    @android.annotation.SuppressLint("HardwareIds")
+    fun stableId(context: Context): String =
+        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty().let { if (it.isEmpty()) "" else "app-$it" }
 
     fun manages(context: Context) = dpm(context).let { it.isDeviceOwnerApp(context.packageName) || it.isProfileOwnerApp(context.packageName) }
 
@@ -80,21 +89,40 @@ object Setup {
     /** Gibt es auf der anderen Seite schon unser eigenes Arbeitsprofil? */
     fun hasProfile(context: Context) = !manages(context) && neighbour(context) != null
 
-    /** Zum Arbeitsprofil wechseln und die offene Einladung mitnehmen. */
-    fun enter(context: Context) {
+    private fun link(store: Store): Uri = Uri.Builder().scheme(SCHEME).authority("enroll").appendQueryParameter("s", store.server)
+        .appendQueryParameter("c", store.code).appendQueryParameter("p", store.pin).build()
+
+    /** Zum Arbeitsprofil wechseln und die offene Einladung mitnehmen. false = die Einladung ließ sich nicht übergeben. */
+    fun enter(context: Context): Boolean {
         val store = Store(context)
         if (store.code.isNotEmpty()) {
-            val link = Uri.Builder().scheme(SCHEME).authority("enroll").appendQueryParameter("s", store.server)
-                .appendQueryParameter("c", store.code).appendQueryParameter("p", store.pin).build()
+            val link = link(store)
             val intent = Intent(CONTINUE, link).addCategory(Intent.CATEGORY_DEFAULT)
             // Android bietet den Wechsel als eigenes Ziel an; das Paket heißt „android“.
             val door = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
                 .firstOrNull { it.activityInfo.packageName == "android" }?.activityInfo
-            if (door != null && runCatching { context.startActivity(intent.setComponent(ComponentName(door.packageName, door.name))) }.isSuccess) return
+            if (door != null && runCatching { context.startActivity(intent.setComponent(ComponentName(door.packageName, door.name))) }.isSuccess) return true
+            store.log("Die Einladung lässt sich nicht ins Arbeitsprofil übergeben")
+            return false
         }
+        jump(context)
+        return true
+    }
+
+    /** Nur wechseln, ohne Einladung. */
+    fun jump(context: Context) {
         val user = neighbour(context) ?: throw Problem("Das Arbeitsprofil ist gerade nicht zu erreichen. Ist es pausiert?")
         context.getSystemService(CrossProfileApps::class.java).startMainActivity(ComponentName(context, MainActivity::class.java), user)
     }
+
+    /** Einladung für „Link einfügen“ im Arbeitsprofil – der Weg, wenn Android sie nicht übergibt. */
+    fun copy(context: Context) =
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Einladung", link(Store(context)).toString()))
+
+    /** Liegt eine Einladung in der Zwischenablage? Sonst "". */
+    fun copied(context: Context): String = runCatching {
+        context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+    }.getOrNull().orEmpty().takeIf { it.startsWith("$SCHEME://enroll?") || PAGE.matches(it) }.orEmpty()
 
     /** Warum lässt Android kein Arbeitsprofil zu? "" = es geht. Android selbst sagt nur ja oder nein. */
     @Suppress("DEPRECATION")
@@ -122,8 +150,10 @@ object Setup {
         if (store.code.isEmpty() || store.enrolled) return
         if (store.pin.isNotEmpty() && store.ca.isEmpty()) store.ca = Api(store).fetchCa(store.code, store.pin)
         val info = JSONObject().put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL).put("os_version", Build.VERSION.RELEASE)
-        val out = Api(store).json("/api/mdm/android/progress", JSONObject().put("code", store.code).put("step", step).put("text", text).put("info", info), 20_000)
+        val out = Api(store).json("/api/mdm/android/progress", JSONObject().put("code", store.code).put("step", step).put("text", text).put("info", info)
+            .put("can", JSONArray().put("app")), 20_000)
         store.org = out.optString("org").ifEmpty { store.org }
+        store.channel = out.optString("channel").ifEmpty { "work" }         // ältere Server kennen nur Arbeitsprofile
     }
 
     /** Wie [report], aber ohne Folgen, wenn es nicht klappt. Nicht auf dem Haupt-Thread aufrufen. */
@@ -136,15 +166,24 @@ object Setup {
         val store = Store(context)
         if (store.enrolled || !manages(context)) return
         open(context)
-        if (store.code.isEmpty()) return
+        val code = store.code
+        if (code.isEmpty()) return
         try {
-            Engine.enroll(context, store.server, store.code, store.pin)
+            Engine.enroll(context, store.server, code, store.pin)
             store.code = ""
             Engine.sync(context)
         } catch (error: Exception) {
-            store.error = Engine.explain(error)
-            store.log("Anmelden: $error")
-            mention(context, "failed", store.error)
+            failed(context, error, code)
         }
+    }
+
+    /** Anmeldung gescheitert: Grund merken und melden. Eine Einladung, die der Server ablehnt, wird vergessen – sonst versucht es die App ewig mit ihr. */
+    fun failed(context: Context, error: Exception, code: String) {
+        val store = Store(context)
+        store.log("Anmelden: $error")
+        if (store.code != code) return                  // inzwischen kam eine neue Einladung
+        store.error = Engine.explain(error)
+        mention(context, "failed", store.error)
+        if ((error as? Refused)?.status == 403) store.code = ""
     }
 }

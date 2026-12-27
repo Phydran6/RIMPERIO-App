@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Info.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Gerätedaten für die Meldung an den Server.
  */
 package de.phytech.rimperio.mdm
@@ -103,12 +103,13 @@ class Info(private val context: Context) {
     private fun security(): JSONObject {
         val admin = Admin.component(context)
         val signs = rootSigns()
-        val sufficient = runCatching {
+        val present = context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        val sufficient = if (!Setup.manages(context)) present else runCatching {
             dpm.isActivePasswordSufficient && (owner || dpm.getParentProfileInstance(admin).isActivePasswordSufficient)
         }.getOrDefault(false)
         val consent = global("package_verifier_user_consent")
         return JSONObject()
-            .put("PasscodePresent", context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true)
+            .put("PasscodePresent", present)
             .put("PasscodeCompliant", sufficient)
             .put("encrypted", dpm.storageEncryptionStatus in setOf(DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE,
                 DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_DEFAULT_KEY, DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE_PER_USER))
