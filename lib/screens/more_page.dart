@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.21.29.15
+// Version:      2026.12.27.14.45.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -110,14 +110,17 @@ class _MorePageState extends State<MorePage> {
   }
 
   /// Betreiber: auf einen Mandanten umschalten (oder alle / nur Betreiber).
+  /// Gäste: nur zwischen ihren Mandanten.
   Future<void> _pickTenant() async {
     final s = context.session;
     final options = <MapEntry<String, String>>[
-      const MapEntry('', 'Alle Mandanten'),
-      const MapEntry('0', 'Nur Betreiber (ohne Mandant)'),
+      if (s.isProvider) ...const [
+        MapEntry('', 'Alle Mandanten'),
+        MapEntry('0', 'Nur Betreiber (ohne Mandant)'),
+      ],
       ...s.tenants.map((t) => MapEntry('${t['id']}', '${t['name']}')),
     ];
-    final current = s.tenantScope ?? '';
+    final current = s.isProvider ? s.tenantScope ?? '' : s.ownTenantId ?? '';
     final picked = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -218,8 +221,8 @@ class _MorePageState extends State<MorePage> {
             ),
           ),
         ),
-        // Mandanten: Betreiber schalten die Ansicht um, Kunden sehen ihren Namen.
-        if (s.tenancyEnabled && s.isProvider) ...[
+        // Mandanten: Betreiber und Gäste schalten die Ansicht um, Kunden sehen ihren Namen.
+        if (s.canSwitchTenant) ...[
           const SectionHeader('Mandant'),
           ListTile(
             leading: const Icon(Icons.apartment_rounded),
