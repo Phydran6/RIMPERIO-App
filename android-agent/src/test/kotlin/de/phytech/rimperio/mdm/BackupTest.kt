@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/BackupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
- * Beschreibung: Prüfungen der App-Sicherungen: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
+ * Version:      2026.12.27.18.30.00
+ * Beschreibung: Prüfungen der App- und Bildersicherung: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
  */
 package de.phytech.rimperio.mdm
 
@@ -66,6 +66,7 @@ class BackupTest {
     private var server: FakeServer? = null
     private val blobs = ConcurrentHashMap<String, ByteArray>()
     private val saved = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
+    private val shots = java.util.Collections.synchronizedList(mutableListOf<JSONObject>())
     private val shared = Environment.getExternalStorageDirectory()
     private val temp = File(context.cacheDir, "test").apply { mkdirs() }
 
@@ -246,6 +247,128 @@ class BackupTest {
         store.policy = JSONObject().put("token", "t2")
         Engine.apply(context, store)
         assertNull(jobs.getPendingJob(2))
+    }
+
+    /** Server für Bilder: merkt sich Pfade wie der echte, gelöscht wird nur markiert. */
+    private fun pictures(rules: String = """{"files":false,"self":true,"media":["DCIM"]}"""): FakeServer {
+        val fake = enrolled(rules)
+        val normal = fake.special
+        fun text(value: Any) = 200 to value.toString().toByteArray()
+        fake.special = { call ->
+            val path = call.path.substringAfter(Media.PATH, "-").substringBefore('?')
+            when {
+                path == "/state" -> text(JSONArray(shots.filter { !it.has("deleted_at") }.map { JSONArray(listOf(it.getString("path"), it.getLong("size"), it.getLong("modified"))) }))
+                path == "" -> {
+                    val old = shots.firstOrNull { it.getString("path") == call.body.getString("path") && it.getString("sha256") == call.body.getString("sha256") }
+                    if (old != null) old.remove("deleted_at") else shots += call.body.put("id", shots.size + 1)
+                    text(JSONObject().put("id", old?.getInt("id") ?: shots.size).put("missing", !blobs.containsKey(call.body.getString("sha256"))))
+                }
+                path == "/gone" -> { shots.filter { it.getString("path") in call.body.getJSONArray("paths").strings() }.forEach { it.put("deleted_at", "2026-12-24T02:00:00Z") }; text("{}") }
+                path == "/list" -> shots.filter { it.has("deleted_at") }.let { gone -> text(JSONObject().put("total", gone.size).put("rows", JSONArray(gone.map {
+                    JSONObject(it.toString()).put("name", it.getString("path").substringAfterLast('/')).put("folder", "DCIM/Camera").put("kind", "image").put("preview", true) }))) }
+                path.endsWith("/thumb") -> 200 to ByteArray(0)
+                path.startsWith("/files/") -> { blobs[path.substringAfterLast('/')] = call.raw; text("{}") }
+                Regex("/\\d+").matches(path) -> text(shots[path.drop(1).toInt() - 1])
+                Regex("/\\d+/file").matches(path) -> 200 to blobs.getValue(shots[path.split('/')[1].toInt() - 1].getString("sha256"))
+                else -> normal(call)
+            }
+        }
+        return fake
+    }
+
+    @Test fun deletedPictureComesBack() {
+        val fake = pictures()
+        val shot = file("DCIM/Camera/a.jpg", "urlaub").apply { setLastModified(1_700_000_000_000) }
+        file("DCIM/Camera/b.jpg", "hund")
+        file("DCIM/.thumbnails/x.jpg"); file("DCIM/Camera/.trashed-1-c.jpg"); file("Download/privat.pdf")
+        Backup(context).run()
+        assertEquals(setOf("DCIM/Camera/a.jpg", "DCIM/Camera/b.jpg"), shots.map { it.getString("path") }.toSet())
+        assertEquals(2, fake.calls.last { it.path.endsWith("/report") }.body.getInt("media"))
+        Backup(context).run()
+        assertEquals("Unverändert heißt: nichts schicken", 2, fake.calls.count { it.method == "PUT" })
+
+        shot.delete()
+        Backup(context).run()
+        val id = shots.single { it.has("deleted_at") }.getInt("id")
+        assertEquals("1 zurückgeholt", Media(context).restore(listOf(id)))
+        assertEquals("urlaub", shot.readText())
+        assertEquals(1_700_000_000_000, shot.lastModified())
+        assertFalse("Der Server weiß es sofort", shots.any { it.has("deleted_at") })
+        assertEquals("1 schon da", Media(context).restore(listOf(id)))
+        assertTrue(shot.parentFile!!.listFiles()!!.none { it.name.startsWith(".rimperio") })
+    }
+
+    @Test fun restoringOverwritesNothing() {
+        pictures()
+        val shot = file("DCIM/a.jpg", "alt")
+        Backup(context).run()
+        shot.writeText("neues Bild")
+        assertEquals("1 zurückgeholt", Media(context).restore(listOf(1)))
+        assertEquals("neues Bild", shot.readText())
+        assertEquals("alt", content("DCIM/a (RIMPERIO).jpg"))
+        blobs.keys.forEach { blobs[it] = "verdreht".toByteArray() }
+        shot.delete(); File(shared, "DCIM/a (RIMPERIO).jpg").delete()
+        try { Media(context).restore(listOf(1)); fail() } catch (error: Problem) { assertTrue(error.message!!.contains("beschädigt")) }
+        assertFalse(shot.exists())
+    }
+
+    private fun content(path: String) = File(shared, path).readText()
+
+    /** Ohne Dateizugriff sieht jeder Ordner leer aus – das darf auf dem Server nichts als gelöscht markieren. */
+    @Test fun missingAccessIsNotDeletion() {
+        val fake = pictures()
+        file("DCIM/a.jpg").let { Backup(context).run(); it.delete() }
+        fileAccess(false)
+        Backup(context).run()
+        assertTrue(shots.none { it.has("deleted_at") })
+        assertFalse(fake.calls.last { it.path.endsWith("/report") }.body.getBoolean("access"))
+        try { Media(context).restore(listOf(1)); fail() } catch (error: Problem) { assertTrue(error.message!!.contains("Dateizugriff")) }
+    }
+
+    @Test fun fullServerStopsAndSaysSo() {
+        val fake = pictures()
+        file("DCIM/a.jpg"); file("DCIM/b.jpg")
+        val normal = fake.special
+        fake.special = { if (it.path == Media.PATH) 507 to """{"error":"Der Platz für Bilder ist voll (1 GB)."}""".toByteArray() else normal(it) }
+        try { Backup(context).run(); fail() } catch (error: Problem) { assertTrue(error.message!!.contains("voll")) }
+        assertEquals("Nach dem ersten ist Schluss", 1, fake.calls.count { it.path == Media.PATH })
+        assertTrue(fake.calls.last { it.path.endsWith("/report") }.body.getString("error").contains("voll"))
+    }
+
+    @Test fun pictureStaysInSharedStorage() {
+        for (bad in listOf("../x", "DCIM/../../x", "/etc/x", "", "DCIM//x"))
+            try { Media.place(shared, bad); fail(bad) } catch (_: Problem) { }
+        assertEquals("a.jpg", Media.place(shared, "DCIM/a.jpg").name)
+    }
+
+    @Test fun serverBringsPictureBack() {
+        val fake = pictures()
+        val shot = file("DCIM/a.jpg", "urlaub")
+        Backup(context).run()
+        shot.delete()
+        fake.answers += """{"commands":[{"uuid":"m1","kind":"file_restore","values":{"ids":[1]}}]}"""
+        assertTrue(Engine.sync(context))
+        until { fake.checkins().any { body -> body.optJSONArray("results").objects().any { it.getString("uuid") == "m1" } } }
+        val result = fake.checkins().flatMap { it.optJSONArray("results").objects() }.first { it.getString("uuid") == "m1" }
+        assertEquals("1 zurückgeholt", result.getJSONObject("result").getString("text"))
+        assertEquals("urlaub", shot.readText())
+    }
+
+    @Test fun picturePages() {
+        pictures()
+        val shot = file("DCIM/Camera/a.jpg", "urlaub")
+        Backup(context).run()
+        shot.delete()
+        Backup(context).run()
+        val main: Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertTrue(main.has("Gelöschte Bilder zurückholen") && main.has("Ihre Bilder und Videos aus DCIM"))
+        val list: Activity = Robolectric.buildActivity(MediaActivity::class.java).setup().get()
+        until { list.has("Ausgewählte zurückholen") }
+        assertTrue(list.has("a.jpg"))
+        list.draw("9-bilder")
+        store.policy = JSONObject().put("token", "t").put("app_backup", JSONObject("""{"files":true,"self":true}"""))
+        val plain = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertTrue(!plain.has("Gelöschte Bilder zurückholen") && plain.has("Nicht: Fotos"))
     }
 
     private fun until(done: () -> Boolean) {
