@@ -2,7 +2,7 @@
 // Datei:        lib/core/session.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.14.33.17
+// Version:      2026.12.27.15.23.20
 //
 // Beschreibung: Zustand der App: kein Server → Einrichtung; kein gültiger
 //               Token → Anmeldung; Biometrie an → Sperrbildschirm; sonst die
@@ -75,7 +75,7 @@ class Session extends ChangeNotifier {
   /// Name des eigenen Mandanten (Kunden-Konto), sonst null.
   String? get ownTenantName => (_tenancy?['tenant'] as Map?)?['name'] as String?;
 
-  /// Umschalten: Betreiber immer, Gäste mit mehreren Mandanten (ab Server 0.77.0).
+  /// Umschalten: Betreiber immer, Gäste mit mehreren Mandanten (ab Server 0.80.0).
   bool get canSwitchTenant => tenancyEnabled && (isProvider || tenants.length > 1);
 
   /// Wohin dieses Konto umschalten kann: [{id, name, slug}].
