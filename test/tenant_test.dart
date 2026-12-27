@@ -2,9 +2,9 @@
 // Datei:        test/tenant_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.11.27.22.00.00
+// Version:      2026.12.27.14.45.00
 //
-// Beschreibung: Mandanten aus /api/app/bootstrap: Betreiber vs. Kunden-Konto,
+// Beschreibung: Mandanten aus /api/app/bootstrap: Betreiber, Kunden-Konto, Gast,
 //               Ansicht umschalten (Kopf X-Rimperio-Tenant).
 // ---------------------------------------------------------------------------
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +50,27 @@ void main() {
     expect(s.isProvider, isFalse);
     expect(s.ownTenantName, 'Müller GmbH');
     expect(s.tenants, isEmpty);
+    expect(s.canSwitchTenant, isFalse);
+  });
+
+  test('Gast mit mehreren Mandanten: umschalten, aber nie „alle“', () {
+    final s = Session()
+      ..api = Api(ServerAddress.parse('https://rmm.test'))
+      ..bootstrap = {
+        'tenancy': {
+          'enabled': true,
+          'is_provider': false,
+          'tenant': {'id': 3, 'name': 'Müller GmbH', 'slug': 'mueller-gmbh'},
+          'tenants': [
+            {'id': 3, 'name': 'Müller GmbH', 'slug': 'mueller-gmbh'},
+            {'id': 5, 'name': 'Zahnarzt Weiß', 'slug': 'zahnarzt-weiss'},
+          ],
+        },
+      };
+    expect(s.isProvider, isFalse);
+    expect(s.canSwitchTenant, isTrue);
+    expect(s.ownTenantId, '3');
+    expect(s.tenantScopeLabel, 'Müller GmbH');
   });
 
   test('Älterer Server ohne Mandanten: alles wie bisher', () {
