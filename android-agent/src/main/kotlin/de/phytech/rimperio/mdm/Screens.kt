@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.18.30.00
+ * Version:      2026.12.28.00.38.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -78,6 +78,7 @@ open class MainActivity : Activity() {
             store.code.isEmpty() -> welcome(page)
             else -> invitation(page)
         }
+        if (!store.enrolled) page.version()
     }
 
     // --- Vor der Anmeldung ---------------------------------------------------------------------
@@ -298,7 +299,7 @@ open class MainActivity : Activity() {
         shop(page)
         sees(page, whole)
         help(page)
-        page.text("RIMPERIO Verwaltung ${BuildInfo.version(this)}", size = 13f, top = 20).gravity = Gravity.CENTER
+        page.version()
         if (dpm.isProfileOwnerApp(packageName)) page.button("Verwaltung beenden", main = false, tone = R.color.bad) { confirmLeave() }
     }
 

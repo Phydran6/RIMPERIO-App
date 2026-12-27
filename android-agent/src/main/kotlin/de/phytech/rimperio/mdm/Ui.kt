@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.28.00.38.00
  * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
  */
 package de.phytech.rimperio.mdm
@@ -102,7 +102,7 @@ open class Box(protected val context: Context, val column: LinearLayout) {
     companion object { val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 }
 
-/** Eine Bildschirmseite: Kopf mit Zeichen und Titel, darunter Karten. In jeder Schriftgröße lesbar, auf Tablets nicht überbreit. */
+/** Eine Bildschirmseite: Kopf mit Logo und Titel, darunter Karten. In jeder Schriftgröße lesbar, auf Tablets nicht überbreit. */
 @Suppress("DEPRECATION")
 class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }) {
     init {
@@ -119,12 +119,9 @@ class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { or
 
     fun head(title: String, below: String = "") = add(LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        val size = Ui.dp(context, 52)
-        val inner = Ui.dp(context, 12)
+        val size = Ui.dp(context, 64)
         addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_agent_gold)
-            background = Ui.shape(context, color(R.color.brand), 15, color(R.color.line))
-            setPadding(inner, inner, inner, inner)
+            setImageResource(R.drawable.logo)
         }, LinearLayout.LayoutParams(size, size).apply { marginEnd = Ui.dp(context, 14) })
         val texts = Box(context, LinearLayout(context).apply { orientation = LinearLayout.VERTICAL })
         texts.text(title, R.color.ink, 22f).apply { typeface = MEDIUM; isAccessibilityHeading = true }
@@ -143,6 +140,9 @@ class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { or
         Box(context, inner).fill()
         return add(inner, 16)
     }
+
+    /** Fassung der App (Semantic Versioning, agent.properties) – am Fuß jeder Hauptseite, auch vor der Anmeldung. */
+    fun version() = text("RIMPERIO Verwaltung · Version ${BuildInfo.version(context)}", size = 13f, top = 20).apply { gravity = Gravity.CENTER }
 
     fun busy() = add(ProgressBar(context), 28)
 }

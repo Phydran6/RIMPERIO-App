@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.30.00
+ * Version:      2026.12.28.00.38.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -124,6 +124,8 @@ class SetupTest {
     @Test fun pageWithoutInvitation() {
         val page = page()
         assertTrue(page.has("Link einfügen"))
+        assertTrue(Regex("""\d+\.\d+\.\d+""").matches(BuildInfo.version(context)))
+        assertTrue("Version steht schon vor der Anmeldung da", page.has("Version ${BuildInfo.version(context)}"))
         page.draw("1-start")
     }
 
@@ -184,6 +186,7 @@ class SetupTest {
         page(Intent().putExtra("setup", true)).let { next ->
             until("angemeldet") { next.has("Verbunden") }
             assertTrue(next.has("Verwaltung beenden"))
+            assertEquals("Version genau einmal", 2, texts(next.window.decorView).split("Version ${BuildInfo.version(context)}").size)
             assertTrue(texts(next.window.decorView), next.has("Muster"))
             until("Apps") { !next.has("Wird geladen") }
             next.draw("5-angemeldet")

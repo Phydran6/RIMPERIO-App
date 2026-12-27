@@ -53,7 +53,18 @@ cd android-agent
 Signiert wird mit `../key.properties` (derselbe Schlüssel wie die App), sonst mit dem Debug-Schlüssel. **Ein Gerät nimmt nur
 Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät neu einrichten.
 
-Bei jeder Änderung `version` in `agent.properties` anheben; die CI prüft das.
+## Version
+
+[Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
+[`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR. Bei jeder Änderung
+anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab. Der Versionscode entsteht daraus
+(1.6.0 → 1006000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
+
+## Logo
+
+Symbol und Seitenkopf zeigen das RIMPERIO-Logo: `mipmap-xxxhdpi/ic_launcher_foreground.webp` (432 px, aus
+`../assets/icon/icon_foreground.png`) und `drawable-nodpi/logo.webp` (288 px, aus `../assets/icon/rimperio_logo.png`).
+Benachrichtigungen und einfarbige Symbole zeigen das Schild (`ic_agent.xml`), Android lässt dort nur eine Farbe zu.
 
 ## Freigabe durch Google
 
