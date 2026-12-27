@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
- * Beschreibung: App-Sicherungen (nur Family): App-Dateien, Rechte und abgelegte Dateien zum Server und zurück.
+ * Version:      2026.12.27.18.30.00
+ * Beschreibung: App-Sicherungen (nur Family): App-Dateien, Rechte und abgelegte Dateien zum Server und zurück. Bilder: Media.kt.
  */
 package de.phytech.rimperio.mdm
 
@@ -72,10 +72,21 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             trouble = Engine.explain(error)
             store.log("Sicherung: $error")
         }
+        val media = rules.optJSONArray("media").strings()
+        var pictures = 0
+        if (media.isNotEmpty() && trouble.isEmpty() && Media.readable()) try {
+            val found = Media(context, store).save(media)
+            pictures = found.saved
+            if (found.failed > 0) failed.put(failure("", "Bilder", "${found.failed} nicht gesichert: ${found.note}"))
+        } catch (error: Exception) {
+            trouble = "Bilder: ${Engine.explain(error)}"
+            store.log("Bilder: $error")
+        }
         val report = JSONObject().put("saved", saved).put("failed", failed).put("error", trouble)
-        if (files && Build.VERSION.SDK_INT >= 30) report.put("access", access())
+        if (media.isNotEmpty()) report.put("media", pictures)
+        if ((files || media.isNotEmpty()) && Build.VERSION.SDK_INT >= 30) report.put("access", access())
         store.putJson("backup_last", JSONObject(report.toString()).put("at", System.currentTimeMillis()))
-        store.log("Sicherung: $saved neu, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
+        store.log("Sicherung: $saved neu, $pictures Bilder, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
         runCatching { Api(store).post("$PATH/report", report) }.onFailure { store.log("Sicherung melden: ${it.message}") }
         if (trouble.isNotEmpty()) throw Problem(trouble)
         saved
@@ -234,7 +245,10 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                 val store = Store(context)
                 val outcome = try {
                     val backup = Backup(context, store)
-                    val text = if (kind == "app_backup") "${backup.run()} Apps neu gesichert" else {
+                    val text = if (kind == "app_backup") "${backup.run()} Apps neu gesichert" else if (kind == "file_restore") {
+                        Media(context, store).restore(values.optJSONArray("ids").let { ids -> (0 until (ids?.length() ?: 0)).map { ids!!.getInt(it) } })
+                            .also { runCatching { Notify.message(context, store.org.ifEmpty { "Verwaltung" }, "Bilder: $it.") } }
+                    } else {
                         val name = values.optString("name")
                         backup.restore(values.getInt("backup_id"), values.optBoolean("app"), values.optBoolean("permissions"), values.optBoolean("files"), values.optBoolean("replace"))
                             .also { runCatching { Notify.message(context, store.org.ifEmpty { "Verwaltung" }, "„$name“ ist wiederhergestellt.") } }

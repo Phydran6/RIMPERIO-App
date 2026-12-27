@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
- * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen und wiederherstellen, Verwaltung beenden.
+ * Version:      2026.12.27.18.30.00
+ * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
 
@@ -14,6 +14,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,8 +24,10 @@ import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONObject
@@ -325,7 +328,9 @@ open class MainActivity : Activity() {
         if ("network" in logs) point("✓", "Welche App sich mit welcher Adresse im Internet verbindet", R.color.good)
         val saving = store.policy.optJSONObject("app_backup")
         if (saving != null) point("✓", "Sicherungen: Ihre Apps, deren Rechte" + if (saving.optBoolean("files")) " und Dateien, die Apps ablegen – zum Beispiel die verschlüsselte Chat-Sicherung von WhatsApp" else "", R.color.good)
-        point("–", if (whole) "Nicht: Fotos, Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
+        val media = saving?.optJSONArray("media").strings()
+        if (media.isNotEmpty()) point("✓", "Ihre Bilder und Videos aus ${media.joinToString(", ")} – sie werden gesichert, die Verwaltung kann sie ansehen", R.color.good)
+        point("–", if (whole) "Nicht: ${if (media.isEmpty()) "Fotos, " else ""}Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }
 
@@ -358,21 +363,24 @@ open class MainActivity : Activity() {
     private fun backup(page: Page) {
         val rules = store.policy.optJSONObject("app_backup") ?: return
         val last = store.json("backup_last")
-        val files = rules.optBoolean("files") && Build.VERSION.SDK_INT >= 30
+        val media = rules.optJSONArray("media").strings().isNotEmpty()
+        val files = (rules.optBoolean("files") || media) && Build.VERSION.SDK_INT >= 30
         page.card(if (files && !Backup.access()) R.color.warn else R.color.line) {
-            heading("App-Sicherung")
+            heading(if (media) "Sicherung von Apps und Bildern" else "App-Sicherung")
             text("Einmal am Tag, im WLAN und am Ladekabel.")
             row("Zuletzt", if (last.has("at")) ago(last.getLong("at")) else "noch nie")
             last.optString("error").takeIf { it.isNotEmpty() }?.let { text(it, R.color.warn) }
-            last.optJSONArray("failed").objects().size.takeIf { it > 0 }?.let { text(if (it == 1) "Eine App ist nicht vollständig gesichert." else "$it Apps sind nicht vollständig gesichert.", R.color.warn) }
+            last.optJSONArray("failed").objects().firstOrNull { it.optString("package").isEmpty() }?.let { text("Bilder: ${it.optString("text")}", R.color.warn) }
+            last.optJSONArray("failed").objects().count { it.optString("package").isNotEmpty() }.takeIf { it > 0 }?.let { text(if (it == 1) "Eine App ist nicht vollständig gesichert." else "$it Apps sind nicht vollständig gesichert.", R.color.warn) }
             if (files && !Backup.access()) {
-                text("Bitte einmal den Dateizugriff einschalten. Dann werden auch Dateien der Apps gesichert, etwa die Chats von WhatsApp.", R.color.ink, top = 14)
+                text("Bitte einmal den Dateizugriff einschalten. Dann werden auch Dateien der Apps gesichert, etwa die Chats von WhatsApp${if (media) ", und Ihre Bilder" else ""}.", R.color.ink, top = 14)
                 button("Dateizugriff einschalten") {
                     runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
                         .onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
                 }
             }
             if (rules.optBoolean("self")) button("Apps wiederherstellen", main = !files || Backup.access()) { startActivity(Intent(this@MainActivity, BackupActivity::class.java)) }
+            if (rules.optBoolean("self") && media && files) button("Gelöschte Bilder zurückholen", main = false) { startActivity(Intent(this@MainActivity, MediaActivity::class.java)) }
             button("Jetzt sichern", main = false) {
                 if (!Backup.unmetered(this@MainActivity)) say("Kein WLAN", "Gesichert wird nur im WLAN, damit es kein Datenvolumen kostet.")
                 else {
@@ -589,4 +597,128 @@ class BackupActivity : Activity() {
             }
         }
     }
+}
+
+/** Gelöschte Bilder und Videos dieses Geräts, neueste zuerst. Zurück kommt, was die Person ankreuzt. */
+class MediaActivity : Activity() {
+    private val store by lazy { Store(this) }
+    private val chosen = linkedMapOf<Int, Long>()
+    @Volatile private var working = false
+    @Volatile private var shown = 0
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        load(0)
+    }
+
+    @Deprecated("Ohne Zusatzbibliothek der einzige Weg")
+    @Suppress("DEPRECATION", "GestureBackNavigation")
+    override fun onBackPressed() { if (!working) super.onBackPressed() }
+
+    private fun load(offset: Int) {
+        shown++
+        chosen.clear()
+        Page(this).apply { head(TITLE); busy() }
+        thread {
+            val found = runCatching { JSONObject(Api(store).get("${Media.PATH}/list?offset=$offset")) }
+            runOnUiThread { if (!isDestroyed) show(found.getOrNull(), offset, found.exceptionOrNull()?.let { Engine.explain(it) }.orEmpty()) }
+        }
+    }
+
+    private fun show(answer: JSONObject?, offset: Int, trouble: String) {
+        val page = Page(this)
+        page.head(TITLE, "Was auf diesem Gerät gelöscht wurde")
+        val rows = answer?.optJSONArray("rows").objects()
+        when {
+            answer == null -> page.card(R.color.bad) { text(trouble, R.color.ink); button("Noch einmal versuchen") { load(offset) } }
+            rows.isEmpty() -> page.card { text("Nichts zum Zurückholen. Gelöschtes erscheint hier nach der nächsten Sicherung – einmal am Tag im WLAN am Ladekabel.", R.color.ink) }
+            else -> {
+                val boxes = mutableListOf<CheckBox>()
+                val pictures = mutableListOf<Pair<Int, ImageView>>()
+                page.card {
+                    button("Alle auf dieser Seite auswählen", main = false) { val all = boxes.any { !it.isChecked }; boxes.forEach { it.isChecked = all } }
+                    for (row in rows) entry(this, row, boxes, pictures)
+                }
+                page.button("Ausgewählte zurückholen") { ask() }
+                val more = offset + rows.size
+                if (more < answer.optInt("total")) page.button("Ältere zeigen (${answer.optInt("total") - more})", main = false) { load(more) }
+                previews(pictures)
+            }
+        }
+        if (offset > 0) page.button("Zum Anfang", main = false) { load(0) }
+        page.text("Die Bilder kommen an ihren alten Platz. Liegt dort inzwischen ein anderes, bleibt es, und das alte bekommt den Zusatz „(RIMPERIO)“.", size = 13f, top = 20)
+        page.button("Zurück", main = false) { finish() }
+    }
+
+    private fun entry(box: Box, row: JSONObject, boxes: MutableList<CheckBox>, pictures: MutableList<Pair<Int, ImageView>>) {
+        val id = row.getInt("id")
+        box.add(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val side = Ui.dp(context, 64)
+            val check = CheckBox(context).apply {
+                contentDescription = row.getString("name")
+                setOnCheckedChangeListener { _, on -> if (on) chosen[id] = row.optLong("size") else chosen.remove(id) }
+            }
+            boxes += check
+            addView(check)
+            val image = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = Ui.shape(context, getColor(R.color.line), 8)
+                setOnClickListener { check.toggle() }
+            }
+            if (row.optBoolean("preview")) pictures += id to image
+            addView(image, LinearLayout.LayoutParams(side, side).apply { marginEnd = Ui.dp(context, 12) })
+            val texts = Box(context, LinearLayout(context).apply { orientation = LinearLayout.VERTICAL })
+            texts.text(row.getString("name"), R.color.ink, 15f).typeface = Box.MEDIUM
+            texts.text("${if (row.optString("kind") == "video") "Video · " else ""}${row.optString("folder")}", size = 13f, top = 2)
+            texts.text("${if (row.optBoolean("replaced")) "Frühere Fassung" else "Gelöscht"} ${moment(row)}", size = 13f, top = 2)
+            texts.column.setOnClickListener { check.toggle() }
+            addView(texts.column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }, 14)
+    }
+
+    private fun moment(row: JSONObject) = runCatching {
+        DateUtils.formatDateTime(this, java.time.Instant.parse(row.getString("deleted_at")).toEpochMilli(), DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL)
+    }.getOrDefault("")
+
+    private fun previews(pictures: List<Pair<Int, ImageView>>) {
+        val mine = shown
+        thread {
+            for ((id, view) in pictures) {
+                if (isDestroyed || mine != shown) return@thread
+                val raw = runCatching { Api(store).bytes("${Media.PATH}/$id/thumb") }.getOrNull() ?: continue
+                val image = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: continue
+                runOnUiThread { if (!isDestroyed && mine == shown) view.setImageBitmap(image) }
+            }
+        }
+    }
+
+    private fun ask() {
+        if (chosen.isEmpty()) { AlertDialog.Builder(this).setTitle("Nichts ausgewählt").setMessage("Bitte erst Bilder ankreuzen.").setPositiveButton("OK", null).show(); return }
+        val load = "${chosen.values.sum() / 1_000_000 + 1} MB werden geladen." + if (Backup.unmetered(this)) "" else "\n\nAchtung: kein WLAN. Das geht über das Datenvolumen."
+        AlertDialog.Builder(this).setTitle(if (chosen.size == 1) "Ein Bild zurückholen?" else "${chosen.size} Bilder zurückholen?").setMessage(load)
+            .setNegativeButton("Abbrechen", null).setPositiveButton("Zurückholen") { _, _ -> work(chosen.keys.toList()) }.show()
+    }
+
+    private fun work(ids: List<Int>) {
+        if (working) return
+        working = true
+        shown++
+        Page(this).apply { head("Bilder werden zurückgeholt"); text("Bitte das Gerät nicht ausschalten."); busy() }
+        thread {
+            var trouble = ""
+            val text = runCatching { Media(applicationContext).restore(ids) }.getOrElse { store.log("Bilder zurückholen: $it"); trouble = Engine.explain(it); trouble }
+            runCatching {
+                Api(store).post("${Backup.PATH}/report", JSONObject().put("restored", JSONObject().put("name", if (ids.size == 1) "1 Bild" else "${ids.size} Bilder").put("error", trouble)))
+            }
+            runOnUiThread {
+                working = false
+                if (isDestroyed) return@runOnUiThread
+                load(0)
+                AlertDialog.Builder(this).setTitle(if (trouble.isEmpty()) "Fertig" else "Das hat nicht geklappt").setMessage("$text.").setPositiveButton("OK", null).show()
+            }
+        }
+    }
+
+    private companion object { const val TITLE = "Gelöschte Bilder" }
 }
