@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.38.00
+ * Version:      2026.12.28.00.48.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -134,15 +134,16 @@ class SetupTest {
         val fake = fake()
         invite(fake)
         val page = page()
-        assertTrue(page.has("Android lässt kein neues Arbeitsprofil zu"))
+        until("Hindernis") { page.has("Android lässt kein neues Arbeitsprofil zu") }
         assertTrue(page.has("Das hilft"))
         until("Name der Firma") { page.has("Muster") }
         page.draw("2-hindernis")
+        until("gemeldet") { steps(fake).size == 2 }
         val told = fake.calls.last { it.path.endsWith("/progress") }.body
         assertEquals("blocked", told.getString("step"))
         assertTrue(told.getString("text").isNotEmpty())
         assertEquals("CODE", store.code)
-        assertEquals("Derselbe Stand geht nur einmal hinaus", 1, steps(fake).size)
+        assertEquals("Derselbe Stand geht nur einmal hinaus", listOf("app", "blocked"), steps(fake))
     }
 
     @Test fun expiredInvitationShowsBeforeAProfileExists() {
@@ -151,11 +152,12 @@ class SetupTest {
         val fake = fake()
         invite(fake)
         val page = page()
-        assertTrue(page.has("Arbeitsprofil einrichten"))
-        until("Name der Firma") { page.has("Muster") }
+        until("Einladung geprüft") { page.has("Arbeitsprofil einrichten") }
+        assertTrue(page.has("Muster"))
         page.draw("3-einladung")
         assertEquals(listOf("app"), steps(fake))
         fake.inviteStatus = 403
+        invite(fake)
         val again = page()
         until("abgelaufen") { again.has("abgelaufen") }
         assertFalse(again.has("Arbeitsprofil einrichten"))
@@ -164,13 +166,19 @@ class SetupTest {
 
     @Test fun invitationGoesOnInTheProfile() {
         invite(fake())
-        shadowOf(context.getSystemService(android.content.pm.CrossProfileApps::class.java)).addTargetUserProfile(android.os.UserHandle.getUserHandleForUid(1_000_000))
+        otherProfile()
         val page = page()
-        assertTrue(page.has("Weiter im Arbeitsprofil"))
+        until("Einladung geprüft") { page.has("Weiter im Arbeitsprofil") }
         assertFalse(page.has("Das hilft"))
         page.draw("6-weiter")
         val apps = context.getSystemService(android.content.pm.CrossProfileApps::class.java)
-        Setup.enter(context)
+        // Android übergibt hier nichts: Wortlos wechseln hieße, dass dort die Einladung vom letzten Mal steht.
+        assertFalse(Setup.enter(context))
+        Setup.copy(context)
+        store.code = "ALT"
+        assertTrue(Setup.remember(store, Uri.parse(Setup.copied(context))))
+        assertEquals("CODE", store.code)
+        Setup.jump(context)
         assertEquals(MainActivity::class.java.name, shadowOf(apps).peekNextStartedMainActivity()!!.componentName.className)
     }
 
@@ -191,6 +199,85 @@ class SetupTest {
             until("Apps") { !next.has("Wird geladen") }
             next.draw("5-angemeldet")
         }
+    }
+
+    /** Der Fehler aus 1.4.0: Das Arbeitsprofil versuchte es ewig mit einer gelöschten Einladung und bot keinen Ausweg. */
+    @Test fun refusedInvitationIsForgottenAndANewOneFits() {
+        workProfile()
+        val fake = fake().apply { inviteStatus = 403 }
+        invite(fake)
+        val page = page(Intent().putExtra("setup", true))
+        until("Ablehnung") { page.has("Diese Einladung ist abgelaufen.") }
+        assertEquals("", store.code)
+        assertTrue(page.has("Link einfügen"))
+        assertTrue(page.has("Arbeitsprofil entfernen"))
+        page.draw("7-abgelehnt")
+        fake.inviteStatus = 200
+        invite(fake)
+        Setup.resume(context)
+        assertTrue(store.enrolled)
+    }
+
+    @Test fun aLateFailureDoesNotHideTheNewInvitation() {
+        store.code = "NEU"
+        Setup.failed(context, Refused(403, "Diese Einladung gibt es nicht."), "ALT")
+        assertEquals("NEU", store.code)
+        assertEquals("", store.error)
+    }
+
+    @Test fun olderServersMeanAWorkProfile() {
+        val fake = fake().apply { channel = "" }
+        invite(fake)
+        Setup.report(context, "app")
+        assertEquals("work", store.channel)
+    }
+
+    // --- Ohne Arbeitsprofil -------------------------------------------------------------------------
+    private fun otherProfile() = shadowOf(context.getSystemService(android.content.pm.CrossProfileApps::class.java))
+        .addTargetUserProfile(android.os.UserHandle.getUserHandleForUid(1_000_000))
+
+    @Test fun withoutAWorkProfile() {
+        otherProfile()                                  // ein altes Arbeitsprofil steht nicht im Weg
+        val fake = fake().apply { channel = "app" }
+        invite(fake)
+        val page = page()
+        until("Einladung geprüft") { page.has("Es entsteht kein Arbeitsprofil") }
+        assertFalse(page.has("Arbeitsprofil einrichten"))
+        assertTrue(page.has("Altes Arbeitsprofil"))
+        assertEquals("app", fake.calls.last { it.path.endsWith("/progress") }.body.getJSONArray("can").getString(0))
+        page.draw("8-ohne-arbeitsprofil")
+
+        Engine.enroll(context, store.server, store.code, store.pin)
+        store.code = ""
+        assertEquals("app", fake.calls.last { it.path.endsWith("/enroll") }.body.getString("mode"))
+        assertTrue(store.enrolled)
+        assertEquals("Ohne Rechte setzt die App nichts", emptyList<String>(), WorkPolicy.done)
+
+        fake.answers += """{"commands":[{"uuid":"l","kind":"lock","values":{}},{"uuid":"w","kind":"wipe","values":{}},{"uuid":"o","kind":"locate","values":{}}],
+            "policy":{"token":"t1","restrictions":["no_config_wifi"],"org":{"name":"Muster"},"report":{"apps":"all","locate":true},
+            "agent":{"version":"9.0.0","version_code":9000000,"sha256":"00","size":1},
+            "apps":[{"id":1,"package":"com.firma.lager","name":"Lager","kind":"enterprise","intent":"required","version_code":3,"sha256":"00","url":"/datei"},
+            {"id":2,"package":"org.weg","name":"Weg","kind":"store","intent":"remove"}]}}"""
+        assertTrue(Engine.sync(context))
+        val results = fake.checkins().flatMap { it.optJSONArray("results").objects() }.associate { it.getString("uuid") to it.getString("error") }
+        assertTrue(results.toString(), results.getValue("l").contains("Bildschirm sperren"))
+        assertTrue(results.toString(), results.getValue("w").contains("vollständig verwaltet"))
+        assertTrue(results.toString(), results.getValue("o").contains("Standort"))
+        assertEquals("prompting", store.appStates.getJSONObject("com.firma.lager").getString("state"))
+        assertEquals("missing", store.appStates.getJSONObject("org.weg").getString("state"))
+        assertEquals(0, store.report.length())
+
+        val status = page()
+        for (text in listOf("Wartet auf Sie", "Lager", "Freigaben", "Bildschirm sperren", "Standort", "Verwaltung beenden", "Verwaltet, ohne Arbeitsprofil"))
+            assertTrue("$text fehlt:\n${texts(status.window.decorView)}", status.has(text))
+        until("Apps") { !status.has("Wird geladen") }
+        status.draw("9-ohne-arbeitsprofil-angemeldet")
+
+        shadowOf(dpm).setActiveAdmin(Locker.component(context))
+        assertEquals("", Commands(context, store).run("lock", JSONObject()).error)
+        Leaving.leave(context)
+        assertFalse(store.enrolled)
+        assertFalse(dpm.isAdminActive(Locker.component(context)))
     }
 
     @Test fun complianceStepFinishesOnlyWhenDone() {

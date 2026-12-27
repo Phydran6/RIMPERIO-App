@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.38.00
+ * Version:      2026.12.28.00.48.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -40,11 +40,13 @@ open class MainActivity : Activity() {
     /** Zuletzt gemeldeter Stand: Derselbe geht nicht bei jedem Öffnen noch einmal hinaus. */
     private var told = ""
     private var notice = ""
+    private var unreachable = false
 
     protected val managing get() = Setup.manages(this)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (managing && !store.enrolled) Setup.open(this)       // damit die Einladung aus dem privaten Bereich ankommt
         if (state == null) take(intent)
     }
 
@@ -54,9 +56,26 @@ open class MainActivity : Activity() {
         take(intent)
     }
 
+    override fun onStart() { super.onStart(); Front.start() }
+    override fun onStop() { Front.stop(); super.onStop() }
+
     override fun onResume() {
         super.onResume()
-        if (!working) show()
+        if (working) return
+        show()
+        catchUp()
+    }
+
+    @Deprecated("Ohne Zusatzbibliothek der einzige Weg")
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) { if (!working) show() }
+
+    /** Ohne Arbeitsprofil hält niemand die Verbindung offen: Wer die App öffnet, will den aktuellen Stand sehen. */
+    private fun catchUp() {
+        if (!store.enrolled || managing || System.currentTimeMillis() - store.lastContact < 2 * 60_000) return
+        thread {
+            runCatching { Engine.sync(applicationContext) }.onFailure { store.log("Abgleich beim Öffnen: $it") }
+            runOnUiThread { if (!isDestroyed && !working) show() }
+        }
     }
 
     protected open fun take(intent: Intent) {
@@ -95,14 +114,19 @@ open class MainActivity : Activity() {
                 text("Firmen-Apps tragen einen kleinen Koffer im Symbol.")
                 button("Arbeitsprofil öffnen") { enter() }
             }
-            return
+            if (store.error.isEmpty()) return
         }
         problem(page, "Das hat nicht geklappt")
         if (notice.isNotEmpty()) page.card(R.color.good) { text(notice, R.color.ink) }
         page.card {
             heading("So geht es los")
-            point("1", "Den Link aus der Einladung auf diesem Gerät öffnen.")
-            point("2", "Auf der Seite „Jetzt anmelden“ antippen.")
+            if (inProfile()) {
+                point("1", "Im privaten Bereich den Link aus der neuesten Einladung öffnen und „Jetzt anmelden“ antippen.")
+                point("2", "Oder den Link dort kopieren und hier einfügen.")
+            } else {
+                point("1", "Den Link aus der Einladung auf diesem Gerät öffnen.")
+                point("2", "Auf der Seite „Jetzt anmelden“ antippen.")
+            }
             button("Link einfügen", main = false) { askLink() }
         }
         page.card {
@@ -110,10 +134,11 @@ open class MainActivity : Activity() {
             text("Die gibt es bei der Person, die Ihre Geräte verwaltet. In RIMPERIO steht sie unter Mobilgeräte → Registrieren.")
         }
         if (managing) later(page)
+        discard(page)
     }
 
     private fun askLink() {
-        val field = EditText(this).apply { hint = "https://…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        val field = EditText(this).apply { hint = "https://…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; setText(Setup.copied(this@MainActivity)) }
         val side = Ui.dp(this, 22)
         AlertDialog.Builder(this).setTitle("Link aus der Einladung")
             .setView(FrameLayout(this).apply { setPadding(side, 0, side, 0); addView(field) })
@@ -137,7 +162,24 @@ open class MainActivity : Activity() {
                         else "Das Arbeitsprofil ist eingerichtet. Jetzt fehlt nur noch die Anmeldung beim Server.")
                     button(if (store.error.isEmpty()) "Jetzt anmelden" else "Noch einmal versuchen") { enroll() }
                 }
+                page.button("Anderen Link einfügen", main = false) { askLink() }
                 later(page)
+                discard(page)
+            }
+            // Erst der Server weiß, ob die Einladung ein Arbeitsprofil will.
+            store.channel.isEmpty() -> {
+                tell("app", if (Setup.hasProfile(this)) "Auf dem Gerät gibt es schon ein Arbeitsprofil." else "")
+                if (unreachable) page.card(R.color.bad) {
+                    heading("Der Server ist nicht zu erreichen")
+                    text("Bitte die Internetverbindung prüfen.")
+                    button("Noch einmal prüfen") { told = ""; unreachable = false; show() }
+                } else page.card { heading("Einladung wird geprüft"); busy() }
+            }
+            store.channel == "app" -> plain(page)
+            store.channel == "owner" -> page.card(R.color.warn) {
+                heading("Diese Einladung geht hier nicht")
+                text("Sie ist für ein vollständig verwaltetes Gerät. Das richtet man beim ersten Einschalten mit dem QR-Code ein.", R.color.ink)
+                button("Anderen Link einfügen", main = false) { askLink() }
             }
             Setup.hasProfile(this) -> {
                 page.card {
@@ -150,11 +192,34 @@ open class MainActivity : Activity() {
         }
     }
 
+    private fun inProfile() = dpm.isProfileOwnerApp(packageName)
+
+    /** Angefangenes Arbeitsprofil wieder loswerden – sonst steht es dem nächsten Versuch im Weg. */
+    private fun discard(page: Page) {
+        if (inProfile()) page.button("Arbeitsprofil entfernen", main = false, tone = R.color.bad) { confirmLeave() }
+    }
+
+    /** Ohne Arbeitsprofil: Die App bleibt, wo sie ist, und meldet das Gerät von hier aus an. */
+    private fun plain(page: Page) {
+        page.card {
+            heading("So geht es weiter")
+            point("1", "Das Gerät meldet sich beim Server an. Es entsteht kein Arbeitsprofil, Ihre Apps und Daten bleiben, wie sie sind.")
+            point("2", "Danach zeigt die App, welche Freigaben sie braucht. Sie entscheiden bei jeder einzeln.")
+            button(if (store.error.isEmpty()) "Jetzt anmelden" else "Noch einmal versuchen") { enroll() }
+        }
+        if (Setup.hasProfile(this)) page.card(R.color.warn) {
+            heading("Altes Arbeitsprofil")
+            text("Auf dem Gerät liegt noch ein Arbeitsprofil von früher. Es wird nicht gebraucht. Dort lässt es sich mit „Arbeitsprofil entfernen“ löschen.", R.color.ink)
+            button("Arbeitsprofil öffnen", main = false) { switchTo() }
+        }
+        sees(page)
+    }
+
     /** Noch kein eigenes Arbeitsprofil: einrichten – oder sagen, was im Weg ist. */
     private fun fresh(page: Page) {
         val obstacle = Setup.obstacle(this)
         // Ein frischer Fehler soll im Web stehen bleiben.
-        if (obstacle.isNotEmpty()) tell("blocked", obstacle) else if (store.error.isEmpty()) tell("app", "")
+        if (obstacle.isNotEmpty()) tell("blocked", obstacle)
         if (obstacle.isNotEmpty()) {
             page.card(R.color.warn) {
                 text("Android lässt kein neues Arbeitsprofil zu", R.color.warn, 17f).typeface = Box.MEDIUM
@@ -177,7 +242,7 @@ open class MainActivity : Activity() {
             point("3", "Firmen-Apps erscheinen mit einem kleinen Koffer im Symbol.")
             button("Arbeitsprofil einrichten") { provision() }
         }
-        sees(page, false)
+        sees(page)
     }
 
     /** Stand an den Server. Dabei zeigt sich auch, ob die Einladung noch gilt – bevor ein Profil entsteht. */
@@ -185,14 +250,18 @@ open class MainActivity : Activity() {
         if (told == step + text) return
         told = step + text
         val code = store.code
-        val org = store.org
+        val before = store.org + store.channel
         thread {
-            val refused = runCatching { Setup.report(applicationContext, step, text) }.exceptionOrNull()
-                ?.also { store.log("Stand melden: ${it.message}") }.let { it as? Refused }?.takeIf { it.status == 403 }
+            val error = runCatching { Setup.report(applicationContext, step, text) }.exceptionOrNull()?.also { store.log("Stand melden: ${it.message}") }
+            val refused = (error as? Refused)?.takeIf { it.status == 403 }
+            // Sehr alte Server kennen die Adresse nicht. Sie kennen auch nur Arbeitsprofile.
+            if ((error as? Refused)?.status == 404 && store.code == code) store.channel = "work"
             runOnUiThread {
                 if (isDestroyed || working || store.code != code) return@runOnUiThread
                 if (refused != null) { store.code = ""; store.error = refused.message.orEmpty() }
-                if (refused != null || store.org != org) show()
+                val stuck = error != null && refused == null && store.channel.isEmpty()
+                if (stuck) unreachable = true
+                if (refused != null || stuck || store.org + store.channel != before) show()
             }
         }
     }
@@ -200,11 +269,20 @@ open class MainActivity : Activity() {
     protected open fun later(page: Page) = Unit
 
     private fun enter() {
-        runCatching { Setup.enter(this) }.onFailure {
-            store.log("Wechsel ins Arbeitsprofil: $it")
-            AlertDialog.Builder(this).setTitle("Das geht gerade nicht").setMessage("Bitte die App „RIMPERIO Verwaltung“ mit dem Koffer im Symbol öffnen. " +
-                "Ist das Arbeitsprofil pausiert, zuerst wieder einschalten.").setPositiveButton("OK", null).show()
-        }
+        val passed = runCatching { Setup.enter(this) }.onFailure { failedSwitch(it) }.getOrDefault(true)
+        if (passed) return
+        // Ohne Übergabe stünde dort noch die Einladung vom letzten Mal.
+        runCatching { Setup.copy(this) }
+        AlertDialog.Builder(this).setTitle("Ein Schritt von Hand").setMessage("Android gibt die Einladung nicht von selbst weiter. Sie ist kopiert: " +
+            "Im Arbeitsprofil bitte „Link einfügen“ antippen.").setPositiveButton("Weiter") { _, _ -> switchTo() }.setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun switchTo() { runCatching { Setup.jump(this) }.onFailure { failedSwitch(it) } }
+
+    private fun failedSwitch(error: Throwable) {
+        store.log("Wechsel ins Arbeitsprofil: $error")
+        AlertDialog.Builder(this).setTitle("Das geht gerade nicht").setMessage("Bitte die App „RIMPERIO Verwaltung“ mit dem Koffer im Symbol öffnen. " +
+            "Ist das Arbeitsprofil pausiert, zuerst wieder einschalten.").setPositiveButton("OK", null).show()
     }
 
     @Suppress("DEPRECATION")
@@ -248,15 +326,14 @@ open class MainActivity : Activity() {
         }
         thread {
             Setup.open(applicationContext)
-            Setup.mention(applicationContext, "profile")
+            if (Setup.manages(applicationContext)) Setup.mention(applicationContext, "profile")
+            val code = store.code
             val fine = try {
-                Engine.enroll(applicationContext, store.server, store.code, store.pin)
+                Engine.enroll(applicationContext, store.server, code, store.pin)
                 store.code = ""
                 true
             } catch (error: Exception) {
-                store.log("Anmelden: $error")
-                store.error = Engine.explain(error)
-                Setup.mention(applicationContext, "failed", store.error)
+                Setup.failed(applicationContext, error, code)
                 false
             }
             // Angemeldet ist angemeldet: Hakt es beim ersten Abgleich, holt der nächste es nach.
@@ -275,8 +352,9 @@ open class MainActivity : Activity() {
     // --- Angemeldet -----------------------------------------------------------------------------
     private fun status(page: Page) {
         val whole = dpm.isDeviceOwnerApp(packageName)
-        page.head(store.org.ifEmpty { "RIMPERIO Verwaltung" }, if (whole) "Vollständig verwaltetes Gerät" else "Arbeitsprofil auf Ihrem Gerät")
+        page.head(store.org.ifEmpty { "RIMPERIO Verwaltung" }, if (whole) "Vollständig verwaltetes Gerät" else if (managing) "Arbeitsprofil auf Ihrem Gerät" else "Verwaltet, ohne Arbeitsprofil")
         family(page)
+        if (!managing) { waiting(page); grants(page) }
         val contact = store.lastContact
         val report = store.report
         val problems = report.keyList().count { report.optString(it).isNotEmpty() }
@@ -291,16 +369,83 @@ open class MainActivity : Activity() {
             if (contact != 0L) row("Zuletzt", ago(contact))
             row("Server", Uri.parse(store.server).host.orEmpty())
             if (report.length() > 0) row("Vorgaben", "${report.length() - problems} von ${report.length()} aktiv", if (problems == 0) R.color.ink else R.color.warn)
-            else row("Vorgaben", "noch keine")
+            else if (managing) row("Vorgaben", "noch keine")
             if (problems > 0) text("Was fehlt, passt nicht zu diesem Gerät. Die Verwaltung sieht das.")
             button("Jetzt abgleichen", main = false) { background { Engine.sync(applicationContext) } }
         }
         backup(page)
         shop(page)
-        sees(page, whole)
+        sees(page)
         help(page)
         page.version()
-        if (dpm.isProfileOwnerApp(packageName)) page.button("Verwaltung beenden", main = false, tone = R.color.bad) { confirmLeave() }
+        if (!whole) page.button("Verwaltung beenden", main = false, tone = R.color.bad) { confirmLeave() }
+    }
+
+    /** Ohne Arbeitsprofil: Was die Verwaltung an Apps vorschlägt, bestätigt die Person hier. */
+    private fun waiting(page: Page) {
+        val states = store.appStates
+        val waiting = store.policy.optJSONArray("apps").objects().filter { states.optJSONObject(it.getString("package"))?.optString("state") == "prompting" }
+        val agent = store.policy.optJSONObject("agent")?.takeIf { it.optLong("version_code") > BuildInfo.code(this) }
+        if (waiting.isEmpty() && agent == null) return
+        page.card(R.color.warn) {
+            heading("Wartet auf Sie")
+            if (agent != null) task("RIMPERIO Verwaltung ${agent.optString("version")}", "Neue Fassung dieser App", "Aktualisieren") {
+                Apps(applicationContext, store).updateSelf(agent, byHand = true)
+            }
+            for (entry in waiting) {
+                val name = entry.getString("package")
+                val title = entry.optString("name").ifEmpty { name }
+                val remove = entry.getString("intent") == "remove"
+                val update = !remove && Apps.installed(this@MainActivity, name)
+                task(title, if (remove) "Soll entfernt werden, samt ihren Daten" else if (update) "Neue Fassung" else "Soll installiert werden",
+                    if (remove) "Entfernen" else if (update) "Aktualisieren" else "Installieren") {
+                    if (remove || entry.getString("kind") == "enterprise") Apps(applicationContext, store).byHand(entry)
+                    else runOnUiThread { runCatching { startActivity(Apps.store(name)) } }
+                }
+            }
+        }
+    }
+
+    private fun Box.task(title: String, below: String, action: String, work: () -> Unit) = add(LinearLayout(column.context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        val texts = Box(context, LinearLayout(context).apply { orientation = LinearLayout.VERTICAL })
+        texts.text(title, R.color.ink, 16f).typeface = Box.MEDIUM
+        texts.text(below, R.color.soft, 14f, 2)
+        addView(texts.column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(context, 12) })
+        addView(press(action, true) { confirmed(title, work) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }, 14)
+
+    /** Laden, Android fragen lassen, Ergebnis melden. */
+    private fun confirmed(title: String, work: () -> Unit) {
+        if (working) return
+        working = true
+        Page(this).apply { head(title); text("Android fragt gleich nach. Bitte dort bestätigen."); busy() }
+        thread {
+            val trouble = runCatching(work).exceptionOrNull()?.also { store.log("$title: $it") }?.let { Engine.explain(it) }.orEmpty()
+            runCatching { Engine.sync(applicationContext) }
+            runOnUiThread {
+                working = false
+                if (isDestroyed) return@runOnUiThread
+                show()
+                if (trouble.isNotEmpty()) say("Das hat nicht geklappt", trouble)
+            }
+        }
+    }
+
+    private fun grants(page: Page) {
+        val (given, missing) = Access.all(this).partition { it.given }
+        page.card(if (missing.isEmpty()) R.color.line else R.color.warn) {
+            heading("Freigaben")
+            if (missing.isNotEmpty()) text("Ohne diese Freigaben geht der jeweilige Punkt nicht. Sie lassen sich jederzeit wieder entziehen.")
+            for (grant in missing) {
+                text(grant.title, R.color.ink, 16f, 16).typeface = Box.MEDIUM
+                text(grant.why, size = 14f, top = 2)
+                button("Einschalten", main = false) {
+                    runCatching { grant.open(this@MainActivity) }.onFailure { say("Das geht hier nicht", "Bitte in den Einstellungen des Geräts bei „RIMPERIO Verwaltung“ einschalten.") }
+                }
+            }
+            for (grant in given) point("✓", grant.title, R.color.good)
+        }
     }
 
     private fun ago(at: Long) = if (System.currentTimeMillis() - at < DateUtils.MINUTE_IN_MILLIS) "gerade eben"
@@ -319,10 +464,14 @@ open class MainActivity : Activity() {
     }
 
     /** Dieselben Aussagen wie auf der Seite der Einladung (Server: mdm/enroll.py, privacy). */
-    private fun sees(page: Page, whole: Boolean) = page.card {
+    private fun sees(page: Page) = page.card {
+        val whole = dpm.isDeviceOwnerApp(packageName)
+        val plain = !managing && store.channel == "app"
         heading("Was die Verwaltung sieht")
         point("✓", "Modell, Android-Version, Speicher, Akku und ob ein Code gesetzt ist", R.color.good)
-        point("✓", if (whole) "Einstellungen, Apps und – je nach Vorgabe – der Standort" else "Einstellungen und Apps im Arbeitsprofil", R.color.good)
+        point("✓", if (whole) "Einstellungen, Apps und – je nach Vorgabe – der Standort"
+            else if (plain) "Je nach Vorgabe: welche Apps installiert sind, technische Daten und der Standort, wenn Sie ihn freigeben"
+            else "Einstellungen und Apps im Arbeitsprofil", R.color.good)
         if (whole) point("✓", "Technische Daten: Netz, SIM, Sensoren, Konten, Geräteeinstellungen, Rechte der Apps", R.color.good)
         val logs = Logs.sources(store)
         if ("security" in logs) point("✓", "Protokolle: zum Beispiel Entsperren und App-Starts", R.color.good)
@@ -331,7 +480,9 @@ open class MainActivity : Activity() {
         if (saving != null) point("✓", "Sicherungen: Ihre Apps, deren Rechte" + if (saving.optBoolean("files")) " und Dateien, die Apps ablegen – zum Beispiel die verschlüsselte Chat-Sicherung von WhatsApp" else "", R.color.good)
         val media = saving?.optJSONArray("media").strings()
         if (media.isNotEmpty()) point("✓", "Ihre Bilder und Videos aus ${media.joinToString(", ")} – sie werden gesichert, die Verwaltung kann sie ansehen", R.color.good)
-        point("–", if (whole) "Nicht: ${if (media.isEmpty()) "Fotos, " else ""}Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
+        val open = plain && !store.enrolled            // vor der Anmeldung sind die Vorgaben noch nicht da
+        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps und Bilder, wenn Sie den Dateizugriff einschalten", R.color.good)
+        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }
 
@@ -444,6 +595,8 @@ open class MainActivity : Activity() {
         background {
             Api(store).post("/api/mdm/android/shop/${app.getInt("id")}", JSONObject())
             Engine.sync(applicationContext)
+            if (app.optString("kind") == "enterprise" && !managing) store.policy.optJSONArray("apps").objects().firstOrNull { it.getString("package") == name }
+                ?.let { Apps(applicationContext, store).byHand(it); Engine.sync(applicationContext) }
             if (app.optString("kind") != "enterprise") runOnUiThread { runCatching { startActivity(Apps.store(name)) } }
         }
     }
@@ -461,11 +614,11 @@ open class MainActivity : Activity() {
 
     private fun confirmLeave() {
         AlertDialog.Builder(this).setTitle("Verwaltung beenden?")
-            .setMessage("Das Arbeitsprofil und alle Firmen-Apps darin werden gelöscht. Private Daten bleiben.")
+            .setMessage(if (inProfile()) "Das Arbeitsprofil und alle Firmen-Apps darin werden gelöscht. Private Daten bleiben." else "Das Gerät meldet sich beim Server ab. Ihre Apps und Daten bleiben.")
             .setNegativeButton("Abbrechen", null)
-            .setPositiveButton("Löschen") { _, _ ->
+            .setPositiveButton(if (inProfile()) "Löschen" else "Beenden") { _, _ ->
                 background {
-                    runCatching { Api(store).post("/api/mdm/android/gone", JSONObject()) }
+                    if (store.enrolled) runCatching { Api(store).post("/api/mdm/android/gone", JSONObject()) }
                     Leaving.leave(applicationContext)
                 }
             }.show()
@@ -499,6 +652,9 @@ class PolicyComplianceActivity : MainActivity() {
 class BackupActivity : Activity() {
     private val store by lazy { Store(this) }
     @Volatile private var working = false
+
+    override fun onStart() { super.onStart(); Front.start() }
+    override fun onStop() { Front.stop(); super.onStop() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)

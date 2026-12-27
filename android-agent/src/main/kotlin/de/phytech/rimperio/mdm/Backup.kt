@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.18.30.00
+ * Version:      2026.12.27.21.00.00
  * Beschreibung: App-Sicherungen (nur Family): App-Dateien, Rechte und abgelegte Dateien zum Server und zurück. Bilder: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -209,7 +209,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                 if (open) dpm.setPackagesSuspended(admin, arrayOf(name), false)
             }
         }
-        if (permissions.isNotEmpty()) {
+        if (permissions.isNotEmpty() && !Setup.manages(context)) done += "nach Rechten fragt die App selbst"
+        else if (permissions.isNotEmpty()) {
             // Was eine Richtlinie vorgibt, bleibt ihre Sache.
             val ruled = store.applied.optJSONObject("app_rules")?.optJSONArray("permissions").strings().toSet()
             val count = permissions.filter { "$name $it" !in ruled }.count { permission ->

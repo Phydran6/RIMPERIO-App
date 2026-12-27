@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Notify.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.15.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Benachrichtigungen: Nachrichten der Verwaltung, offene Apps, fehlender Gerätecode.
  */
 package de.phytech.rimperio.mdm
@@ -31,6 +31,8 @@ object Notify {
             .setAutoCancel(!ongoing).setOngoing(ongoing).build())
     }
 
+    fun clear(context: Context) = manager(context).cancelAll()
+
     fun message(context: Context, title: String, text: String) {
         val id = 1000 + ((System.currentTimeMillis() / 1000) % 100_000).toInt()
         show(context, id, title, text, Intent(context, MainActivity::class.java).putExtra("message", text).putExtra("title", title)
@@ -41,6 +43,8 @@ object Notify {
     fun apps(context: Context, open: List<Pair<String, String>>) {
         if (open.isEmpty()) return manager(context).cancel(APPS)
         val text = open.joinToString(", ") { it.first.ifEmpty { it.second } }
+        if (!Setup.manages(context)) return show(context, APPS, if (open.size == 1) "Eine App wartet auf Sie" else "${open.size} Apps warten auf Sie",
+            "Bitte installieren oder entfernen: $text", Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         show(context, APPS, if (open.size == 1) "Bitte App installieren" else "Bitte ${open.size} Apps installieren", text,
             if (open.size == 1) Apps.store(open[0].second) else Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }

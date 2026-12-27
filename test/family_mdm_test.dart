@@ -2,7 +2,7 @@
 // Datei:        test/family_mdm_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.22.30.00
+// Version:      2026.12.27.20.00.00
 //
 // Beschreibung: „Familie“ und „Mobilgeräte“ gegen einen simulierten Server:
 //               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung,
@@ -269,6 +269,30 @@ void main() {
     await t.pumpAndSettle();
     expect(_sent().last, {'platform': 'android', 'channel': 'work', 'ownership': 'personal', 'user_name': ''});
     expect(find.text('https://rmm.test/api/mdm/enroll/abc'), findsOneWidget);
+  });
+
+  testWidgets('Eigenes Handy in der Familie: ohne Arbeitsprofil', (t) async {
+    await _show(t, const MdmInvitePage(), caps: const ['family', 'mdm', 'mdm-areas', 'mdm-android-app']);
+    expect(find.text('Privates Android, Daten getrennt'), findsNothing);
+    await t.tap(find.text('Android, in Benutzung (ohne Arbeitsprofil)'));
+    await t.pumpAndSettle();
+    expect(find.text('Für wen?'), findsNothing);
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'company', 'user_name': ''});
+    expect(find.textContaining('Es entsteht kein Arbeitsprofil'), findsOneWidget);
+  });
+
+  testWidgets('Firma: mit und ohne Arbeitsprofil; älterer Server nur mit', (t) async {
+    await _show(t, const MdmInvitePage(), caps: const ['mdm', 'mdm-areas', 'mdm-android-app']);
+    expect(find.text('Privates Android, Daten getrennt'), findsOneWidget);
+    await t.tap(find.text('Android, in Benutzung (ohne Arbeitsprofil)'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'personal', 'user_name': ''});
+    await _show(t, const MdmInvitePage(key: ValueKey('alt')));
+    expect(find.text('Android, in Benutzung (ohne Arbeitsprofil)'), findsNothing);
   });
 
   testWidgets('Meldung führt zum Kind', (t) async {

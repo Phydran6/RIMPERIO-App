@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -34,6 +34,12 @@ class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra("key") ?: return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        // Android fragt die Person. Aus dem Hintergrund darf keine App ein Fenster öffnen; dann bleibt es bei der Rückmeldung.
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && Front.open) {
+            val ask = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+            if (ask != null && runCatching { context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+        }
         Apps.results[key] = if (status == PackageInstaller.STATUS_SUCCESS) "" else Apps.explain(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
         Apps.waiting.remove(key)?.countDown()
     }
@@ -43,6 +49,7 @@ class Apps(private val context: Context, private val store: Store) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val admin = Admin.component(context)
     private val installer = context.packageManager.packageInstaller
+    private val managed = Setup.manages(context)
 
     /** Aufträge abarbeiten; [changed] meldet Zwischenstände an den Server. */
     fun apply(wanted: List<JSONObject>, changed: () -> Unit) {
@@ -66,7 +73,7 @@ class Apps(private val context: Context, private val store: Store) {
         }
         // Nicht mehr zugewiesen: Vorgaben wegnehmen, die App selbst bleibt.
         val names = wanted.map { it.getString("package") }.toSet()
-        for (name in before.keyList()) if (name !in names) runCatching { dpm.setApplicationRestrictions(admin, name, null) }
+        if (managed) for (name in before.keyList()) if (name !in names) runCatching { dpm.setApplicationRestrictions(admin, name, null) }
         store.appStates = states
         val leaving = JSONArray(wanted.filter { it.optBoolean("remove_on_unenroll") }.map { it.getString("package") })
         store.putJson("leaving", JSONObject().put("apps", leaving))
@@ -76,6 +83,7 @@ class Apps(private val context: Context, private val store: Store) {
 
     private fun one(entry: JSONObject, name: String, state: JSONObject, begin: () -> Unit) {
         val current = info(context, name)
+        if (!managed) return asked(entry, name, current, state, begin)
         if (entry.getString("intent") == "remove") {
             if (current != null && !system(current)) {
                 begin()
@@ -92,13 +100,7 @@ class Apps(private val context: Context, private val store: Store) {
             if (current == null || current.longVersionCode < wanted) {
                 attempt(name, wanted)
                 begin()
-                val file = File(context.cacheDir, "app-${entry.getInt("id")}.apk")
-                try {
-                    Api(store).download(entry.getString("url"), file, entry.getString("sha256"))
-                    free(UserManager.DISALLOW_INSTALL_APPS) { install(name, file) }
-                } finally {
-                    file.delete()
-                }
+                fetch(entry, name)
             }
         } else if (current == null) {
             // Ohne Google-Vertrag darf niemand still aus dem Play Store installieren – die Person tippt einmal.
@@ -114,6 +116,52 @@ class Apps(private val context: Context, private val store: Store) {
         state.put("state", "installed").put("version", now.versionName.orEmpty()).put("version_code", now.longVersionCode.toString())
     }
 
+    /**
+     * Ohne Arbeitsprofil: Installieren und Entfernen bestätigt die Person ([byHand]). Nur Updates von Apps, die von hier
+     * stammen, lässt Android ab Fassung 12 still zu.
+     */
+    private fun asked(entry: JSONObject, name: String, current: PackageInfo?, state: JSONObject, begin: () -> Unit) {
+        if (entry.getString("intent") == "remove") {
+            if (current != null && system(current)) throw Problem("Vorinstallierte Apps lassen sich ohne vollständige Verwaltung nicht entfernen")
+            state.put("state", if (current == null) "missing" else "prompting")
+            return
+        }
+        val wanted = if (entry.getString("kind") == "enterprise") entry.getLong("version_code") else 0
+        if (current != null && current.longVersionCode < wanted && Build.VERSION.SDK_INT >= 31 && origin(name) == context.packageName) {
+            try {
+                attempt(name, wanted)
+                begin()
+                fetch(entry, name)
+            } catch (error: Problem) {
+                store.log("$name: ${error.message}")
+            }
+        }
+        val now = info(context, name)
+        if (now == null || now.longVersionCode < wanted) state.put("state", "prompting")
+        else state.put("state", "installed").put("version", now.versionName.orEmpty()).put("version_code", now.longVersionCode.toString())
+    }
+
+    /** Die Person hat auf „Installieren“ oder „Entfernen“ getippt. Kehrt zurück, wenn Android fertig ist. */
+    fun byHand(entry: JSONObject) {
+        val name = entry.getString("package")
+        if (entry.getString("intent") == "remove") uninstall(name) else fetch(entry, name)
+    }
+
+    private fun fetch(entry: JSONObject, name: String) {
+        val file = File(context.cacheDir, "app-${entry.getInt("id")}.apk")
+        try {
+            Api(store).download(entry.getString("url"), file, entry.getString("sha256"))
+            free(UserManager.DISALLOW_INSTALL_APPS) { install(name, file) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun origin(name: String): String? = context.packageManager.let { manager ->
+        runCatching { if (Build.VERSION.SDK_INT >= 30) manager.getInstallSourceInfo(name).installingPackageName else manager.getInstallerPackageName(name) }.getOrNull()
+    }
+
     /** Eine App, die sich nicht installieren lässt, nicht alle 15 Minuten neu laden. „Jetzt abgleichen“ versucht es sofort. */
     private fun attempt(name: String, version: Long) {
         val tries = store.json("tries")
@@ -125,6 +173,7 @@ class Apps(private val context: Context, private val store: Store) {
 
     /** Diese Einschränkungen gelten auch für die Verwaltung selbst – für den Moment aufheben. */
     private fun free(restriction: String, work: () -> Unit) {
+        if (!managed) return work()
         val active = dpm.getUserRestrictions(admin).getBoolean(restriction)
         if (active) dpm.clearUserRestriction(admin, restriction)
         try {
@@ -186,8 +235,12 @@ class Apps(private val context: Context, private val store: Store) {
     }
 
     /** Neue Fassung dieser App. Danach startet Android sie neu ([Restart]). */
-    fun updateSelf(agent: JSONObject?) {
+    fun updateSelf(agent: JSONObject?, byHand: Boolean = false) {
         if (agent == null || agent.optLong("version_code") <= BuildInfo.code(context)) return
+        if (!managed && !byHand) {
+            // Klappt es nicht still, steht in der App ein Knopf dafür. Nicht alle 15 Minuten neu laden.
+            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(context.packageName, agent.optLong("version_code")) }.isFailure) return
+        }
         val file = File(context.cacheDir, "agent.apk")
         try {
             Api(store).download("/api/mdm/android/agent.apk", file, agent.getString("sha256"))
@@ -195,6 +248,7 @@ class Apps(private val context: Context, private val store: Store) {
             free(UserManager.DISALLOW_INSTALL_APPS) { install(context.packageName, file) }
         } catch (error: Exception) {
             store.log("Update der Verwaltung: ${error.message}")
+            if (byHand) throw error
         } finally {
             file.delete()
         }
@@ -223,9 +277,7 @@ class Apps(private val context: Context, private val store: Store) {
     /** Woher eine App kommt, seit wann sie da ist und was sie darf. */
     @Suppress("DEPRECATION")
     private fun details(manager: PackageManager, entry: PackageInfo, app: ApplicationInfo): JSONObject {
-        val installer = runCatching {
-            if (Build.VERSION.SDK_INT >= 30) manager.getInstallSourceInfo(entry.packageName).installingPackageName else manager.getInstallerPackageName(entry.packageName)
-        }.getOrNull()
+        val installer = origin(entry.packageName)
         val granted = entry.requestedPermissions.orEmpty().filterIndexed { index, name ->
             (entry.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && dangerous.getOrPut(name) {
                 runCatching { manager.getPermissionInfo(name, 0).protection == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS }.getOrDefault(false)
@@ -263,7 +315,8 @@ class Apps(private val context: Context, private val store: Store) {
             PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Die App passt nicht zu diesem Gerät"
             PackageInstaller.STATUS_FAILURE_INVALID -> "Die App-Datei ist ungültig"
             PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android hat die Installation blockiert"
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät"
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät – bitte dort RIMPERIO Verwaltung öffnen"
+            PackageInstaller.STATUS_FAILURE_ABORTED -> "Am Gerät abgebrochen"
             else -> "Installation fehlgeschlagen"
         } + if (message.isNullOrBlank()) "" else " ($message)"
 

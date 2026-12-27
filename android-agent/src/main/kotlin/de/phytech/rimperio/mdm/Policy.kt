@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Policy.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Wendet den Soll-Zustand des Servers an und meldet je Teil, ob es geklappt hat.
  */
 package de.phytech.rimperio.mdm
@@ -43,6 +43,10 @@ class Policy(private val context: Context, private val store: Store = Store(cont
 
     /** Soll-Zustand anwenden. Jeder Teil für sich: Ein Fehler hält die anderen nicht auf. */
     fun apply(policy: JSONObject): JSONObject {
+        if (!Setup.manages(context)) {              // ohne Arbeitsprofil setzt die App keine Vorgaben
+            store.org = policy.optJSONObject("org")?.optString("name").orEmpty()
+            return report
+        }
         basics(policy)
         restrictions(policy.optJSONArray("restrictions").strings())
         switches(policy.optJSONArray("off").strings())

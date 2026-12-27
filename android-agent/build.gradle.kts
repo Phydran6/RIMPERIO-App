@@ -18,7 +18,7 @@ val agent = load("agent.properties")
 val signing = load("../key.properties")
 val semver = agent.getProperty("version").orEmpty()
 // Je Stelle höchstens 999, sonst liefen die Stellen im Versionscode ineinander.
-require(Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){2}""").matches(semver)) { "agent.properties: version muss MAJOR.MINOR.PATCH sein (z. B. 1.6.0), ist aber „$semver“" }
+require(Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){2}""").matches(semver)) { "agent.properties: version muss MAJOR.MINOR.PATCH sein (z. B. 1.7.0), ist aber „$semver“" }
 val parts = semver.split(".").map { it.toInt() }
 
 android {
