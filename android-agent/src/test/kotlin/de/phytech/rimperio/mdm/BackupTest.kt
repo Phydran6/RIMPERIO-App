@@ -74,6 +74,7 @@ class BackupTest {
         shadowOf(context.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(Admin.component(context))
         fileAccess(true)
         network(ConnectivityManager.TYPE_WIFI)
+        ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED)
     }
 
     private fun fileAccess(on: Boolean) { Files.open = on }
