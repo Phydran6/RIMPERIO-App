@@ -2,7 +2,7 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.00.00
+ * Version:      2026.12.28.00.38.00
  * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
@@ -16,7 +16,10 @@ fun load(name: String) = Properties().apply { file(name).takeIf { it.exists() }?
 
 val agent = load("agent.properties")
 val signing = load("../key.properties")
-val parts = agent.getProperty("version").split(".").map { it.toInt() }
+val semver = agent.getProperty("version").orEmpty()
+// Je Stelle höchstens 999, sonst liefen die Stellen im Versionscode ineinander.
+require(Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){2}""").matches(semver)) { "agent.properties: version muss MAJOR.MINOR.PATCH sein (z. B. 1.7.0), ist aber „$semver“" }
+val parts = semver.split(".").map { it.toInt() }
 
 android {
     namespace = "de.phytech.rimperio.mdm"
@@ -26,7 +29,7 @@ android {
         applicationId = "de.phytech.rimperio.mdm"
         minSdk = 28
         targetSdk = 36
-        versionName = agent.getProperty("version")
+        versionName = semver
         versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
     }
     signingConfigs {
