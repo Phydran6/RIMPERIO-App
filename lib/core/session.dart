@@ -2,7 +2,7 @@
 // Datei:        lib/core/session.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.06.12.00.00
+// Version:      2026.12.27.14.45.00
 //
 // Beschreibung: Zustand der App: kein Server → Einrichtung; kein gültiger
 //               Token → Anmeldung; Biometrie an → Sperrbildschirm; sonst die
@@ -69,10 +69,16 @@ class Session extends ChangeNotifier {
   /// Betreiber = Konto ohne Mandant: sieht alles, kann umschalten.
   bool get isProvider => _tenancy == null || _tenancy!['is_provider'] != false;
 
+  /// ID des eigenen Mandanten (Kunden-Konto, bei Gästen der aktuelle), sonst null.
+  String? get ownTenantId => (_tenancy?['tenant'] as Map?)?['id']?.toString();
+
   /// Name des eigenen Mandanten (Kunden-Konto), sonst null.
   String? get ownTenantName => (_tenancy?['tenant'] as Map?)?['name'] as String?;
 
-  /// Wohin ein Betreiber umschalten kann: [{id, name, slug}].
+  /// Umschalten: Betreiber immer, Gäste mit mehreren Mandanten (ab Server 0.76.0).
+  bool get canSwitchTenant => tenancyEnabled && (isProvider || tenants.length > 1);
+
+  /// Wohin dieses Konto umschalten kann: [{id, name, slug}].
   List<Map<String, dynamic>> get tenants =>
       ((_tenancy?['tenants'] as List?) ?? const []).cast<Map>().map((m) => m.cast<String, dynamic>()).toList();
 
@@ -80,6 +86,8 @@ class Session extends ChangeNotifier {
   String? get tenantScope => api?.tenantScope;
 
   String get tenantScopeLabel {
+    // Kunden und Gäste sind immer in genau einem Mandanten.
+    if (!isProvider) return ownTenantName ?? '';
     final sc = tenantScope;
     if (sc == null || sc.isEmpty) return 'Alle Mandanten';
     if (sc == '0') return 'Nur Betreiber';
@@ -460,10 +468,10 @@ class Session extends ChangeNotifier {
       // Offline o. Ä.: trotzdem rein, die Seiten zeigen den Fehler selbst.
       debugPrint('Bootstrap fehlgeschlagen: $e');
     }
-    // Gewählter Mandant gibt es nicht mehr oder Konto ist kein Betreiber:
-    // zurück auf "alle".
+    // Gewählter Mandant gibt es nicht mehr oder das Konto kann nicht
+    // umschalten: zurück auf die Vorgabe des Servers.
     final sc = api?.tenantScope;
-    if (sc != null && sc != '0' && (!isProvider || !tenants.any((t) => '${t['id']}' == sc))) {
+    if (sc != null && !(sc == '0' && isProvider) && (!canSwitchTenant || !tenants.any((t) => '${t['id']}' == sc))) {
       await Storage.setTenantScope(null);
       api?.tenantScope = null;
     }
