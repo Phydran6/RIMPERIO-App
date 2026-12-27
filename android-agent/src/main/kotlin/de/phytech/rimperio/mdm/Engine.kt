@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -24,17 +24,19 @@ object Engine {
         val store = Store(context)
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
         val owner = dpm.isDeviceOwnerApp(context.packageName)
-        if (!owner && !dpm.isProfileOwnerApp(context.packageName)) throw Problem("Die App verwaltet dieses Gerät noch nicht")
+        val managed = Setup.manages(context)
+        if (!managed && store.channel != "app") throw Problem("Die App verwaltet dieses Gerät noch nicht")
         store.server = server.trimEnd('/')
         store.pin = pin
         store.token = ""
         store.ca = if (pin.isEmpty()) "" else Api(store).fetchCa(code, pin)
-        if (store.ident.isEmpty()) store.ident = UUID.randomUUID().toString()
+        // Ohne Arbeitsprofil dieselbe Kennung auch nach einer Neuinstallation: Sonst stünde das Gerät doppelt da.
+        if (store.ident.isEmpty()) store.ident = (if (managed) "" else Setup.stableId(context)).ifEmpty { UUID.randomUUID().toString() }
         if (owner) for (permission in Policy.OWN) runCatching {          // sonst fehlt die Seriennummer
             dpm.setPermissionGrantState(Admin.component(context), context.packageName, permission, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
         }
         val out = Api(store).json("/api/mdm/android/enroll", JSONObject().put("code", code)
-            .put("mode", if (owner) "owner" else "work").put("ident", store.ident).put("info", Info(context).collect()))
+            .put("mode", if (owner) "owner" else if (managed) "work" else "app").put("ident", store.ident).put("info", Info(context).collect()))
         store.token = out.getString("token")
         store.org = out.optString("org")
         store.error = ""
@@ -193,6 +195,13 @@ object Leaving {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
         store.log("Verwaltung wird beendet")
         Schedule.stop(context)
+        if (!Setup.manages(context)) {          // ohne Arbeitsprofil: Es ist nichts gesetzt, Apps bleiben
+            runCatching { dpm.removeActiveAdmin(Locker.component(context)) }
+            Notify.clear(context)
+            store.clear()
+            Logs.clear(context)
+            return
+        }
         if (dpm.isProfileOwnerApp(context.packageName)) {
             store.clear()
             Logs.clear(context)

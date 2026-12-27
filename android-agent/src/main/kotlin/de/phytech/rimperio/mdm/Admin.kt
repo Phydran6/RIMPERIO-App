@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -40,6 +40,13 @@ class Admin : DeviceAdminReceiver() {
 
     companion object {
         fun component(context: Context) = ComponentName(context.packageName, Admin::class.java.name)
+    }
+}
+
+/** Nur „Bildschirm sperren“ – für Geräte ohne Arbeitsprofil. Mehr Rechte verlangt die App dort nicht. */
+class Locker : DeviceAdminReceiver() {
+    companion object {
+        fun component(context: Context) = ComponentName(context.packageName, Locker::class.java.name)
     }
 }
 

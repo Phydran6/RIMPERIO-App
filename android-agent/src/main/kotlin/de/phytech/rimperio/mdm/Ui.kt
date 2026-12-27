@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
  */
 package de.phytech.rimperio.mdm
@@ -82,6 +82,8 @@ open class Box(protected val context: Context, val column: LinearLayout) {
 
     fun button(value: String, main: Boolean = true, tone: Int = R.color.accent, work: () -> Unit) = add(press(value, main, tone, work), 14)
 
+    fun busy() = add(ProgressBar(context), 28)
+
     fun press(value: String, main: Boolean, tone: Int = R.color.accent, work: () -> Unit) = Button(context).apply {
         text = value
         textSize = 16f
@@ -144,5 +146,4 @@ class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { or
         return add(inner, 16)
     }
 
-    fun busy() = add(ProgressBar(context), 28)
 }

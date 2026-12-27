@@ -10,7 +10,10 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 
 - **Der Server rechnet, die App führt aus.** Der Server vereint alle Richtlinien zu einem Soll-Zustand mit Kennung. Die App
   stellt ihn her, nimmt Weggefallenes zurück und meldet je Teil Erfolg oder Grund.
-- **Zwei Betriebsarten:** `owner` (vollständig verwaltet) und `work` (Arbeitsprofil).
+- **Drei Betriebsarten:** `owner` (vollständig verwaltet), `work` (Arbeitsprofil) und `app` (gewöhnliche App im privaten Bereich,
+  ohne Arbeitsprofil). Welche gilt, sagt der Server anhand der Einladung. Ohne Antwort legt die App kein Arbeitsprofil an.
+- **Betriebsart `app`:** keine Richtlinien. Installieren und Entfernen bestätigt die Person; Bildschirmsperre, Standort und
+  Dateizugriff schaltet sie unter *Freigaben* ein.
 - **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
   geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
@@ -37,6 +40,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Details.kt` | alle Gerätedaten, die Android herausgibt – ohne Zugangsdaten |
 | `Logs.kt` | eigenes Protokoll, Sicherheits- und Netzwerkprotokoll von Android; wartet auf dem Gerät, bis der Server bestätigt |
 | `Setup.kt`, `Admin.kt` | Einrichtung: Einladung, Arbeitsprofil, Hindernisse, Stand an den Server |
+| `Access.kt` | Freigaben ohne Arbeitsprofil; Rückfragen von Android nur, wenn die App vorn ist |
 | `Screens.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
 
 ## Bauen

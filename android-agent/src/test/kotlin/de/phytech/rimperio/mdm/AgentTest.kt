@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/AgentTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.23.00.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Prüfungen der Verwaltungs-App ohne Gerät: Soll-Zustand, Anmeldung über HTTPS, Befehle, Abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -240,6 +240,8 @@ class FakeServer {
     @Volatile var status = 200
     /** Antwort auf Einladung und Anmeldung; darüber hinaus zählt [status]. */
     @Volatile var inviteStatus = 200
+    /** Art der Einladung. "" = älterer Server, der sie nicht nennt. */
+    @Volatile var channel = "work"
     /** Eigene Antworten für einen Test: null = wie sonst. */
     @Volatile var special: (Call) -> Pair<Int, ByteArray>? = { null }
     private val pem: String
@@ -300,7 +302,7 @@ class FakeServer {
                 code = inviteStatus
                 """{"error":"Diese Einladung ist abgelaufen."}""".toByteArray()
             }
-            path.endsWith("/android/progress") -> """{"org":"Muster"}""".toByteArray()
+            path.endsWith("/android/progress") -> (if (channel.isEmpty()) """{"org":"Muster"}""" else """{"org":"Muster","channel":"$channel"}""").toByteArray()
             path.endsWith("/android/enroll") -> """{"device_id":1,"token":"geheim","org":"Muster","ownership":"company"}""".toByteArray()
             status != 200 -> { code = status; """{"error":"Nein"}""".toByteArray() }
             else -> (if (call.body.optBoolean("partial")) null else answers.poll())?.toByteArray() ?: """{"commands":[]}""".toByteArray()

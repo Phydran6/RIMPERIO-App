@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.22.30.00
+// Version:      2026.12.27.20.00.00
 //
 // Beschreibung: Mobilgeräte (MDM) — Liste mit Suche und Verstößen, Gerät mit
 //               Zustand, Regeln, Richtlinien, Apps, Verlauf und Fernbefehlen
@@ -544,7 +544,21 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
     'apple-own': ('Privates iPhone oder iPad', 'apple', 'device', 'personal'),
     'android': ('Android, neu oder zurückgesetzt', 'android', 'owner', 'company'),
     'android-own': ('Privates Android, Daten getrennt', 'android', 'work', 'personal'),
+    'android-app': ('Android, in Benutzung (ohne Arbeitsprofil)', 'android', 'app', 'personal'),
   };
+  bool _home = false;
+
+  /// Ohne Arbeitsprofil erst ab Server 0.81.0. In der Familie ersetzt es das Arbeitsprofil:
+  /// Dort soll das eigene Handy so bleiben, wie es ist.
+  Iterable<MapEntry<String, (String, String, String, String)>> get _offered {
+    final plain = context.session.hasCapability('mdm-android-app');
+    return _kinds.entries.where((k) => switch (k.key) {
+          'android-app' => plain,
+          'android-own' => !(plain && _home),
+          _ => true,
+        });
+  }
+
   String _kind = 'apple';
   _Rows _children = const [];
   int? _child;
@@ -570,7 +584,12 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
     if (!s.hasCapability('mdm-areas') || !s.hasCapability('family')) return;
     try {
       final got = await s.api!.getJson('/api/family');
-      if (mounted && got['mode'] == 'home') setState(() => _children = (got['children'] as List).cast<Map<String, dynamic>>());
+      if (!mounted || got['mode'] != 'home') return;
+      setState(() {
+        _home = true;
+        _children = (got['children'] as List).cast<Map<String, dynamic>>();
+        if (!_offered.any((k) => k.key == _kind)) _kind = 'android-app';
+      });
     } catch (_) {
       // Ohne Auswahl geht es auch: Das Gerät lässt sich später verbinden.
     }
@@ -580,7 +599,8 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
 
   Future<void> _create() async {
     setState(() => _busy = true);
-    final (_, platform, channel, ownership) = _kinds[_kind]!;
+    final (_, platform, channel, owner) = _kinds[_kind]!;
+    final ownership = channel == 'app' && _home ? 'company' : owner;
     try {
       final got = await context.session.api!.postJson('/api/mdm/enrollments',
           {'platform': platform, 'channel': channel, 'ownership': ownership, 'user_name': _name.text.trim(), if (_forChild && _child != null) 'child_id': _child});
@@ -602,7 +622,7 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
           RadioGroup<String>(
             groupValue: _kind,
             onChanged: (v) => setState(() => _kind = v!),
-            child: Column(children: [for (final k in _kinds.entries) RadioListTile(value: k.key, title: Text(k.value.$1))]),
+            child: Column(children: [for (final k in _offered) RadioListTile(value: k.key, title: Text(k.value.$1))]),
           ),
           const SizedBox(height: 8),
           if (_forChild) ...[
@@ -624,6 +644,9 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
           Text(
               provisioning != null
                   ? 'Am neuen oder zurückgesetzten Gerät sechsmal auf „Willkommen“ tippen und diesen Code lesen.'
+                  : _kinds[_kind]!.$3 == 'app'
+                  ? 'Diesen Code mit der Kamera des Handys lesen, die App RIMPERIO MDM installieren und dort auf „Jetzt anmelden“ tippen. '
+                        'Es entsteht kein Arbeitsprofil, das Handy bleibt, wie es ist.'
                   : 'Diesen Code mit der Kamera des Geräts lesen – oder den Link dort öffnen.',
               style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 16),

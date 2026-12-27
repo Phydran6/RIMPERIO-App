@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Ohne Arbeitsprofil: damit sich die App auch im Ruhezustand meldet. Fragt die Person. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Kindersicherung: Zeit je App. Wird von Hand unter „Nutzungsdatenzugriff“ erteilt. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <!-- App-Sicherungen (Family): Dateien, die Apps ablegen. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
@@ -51,6 +53,17 @@
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
                 <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+            </intent-filter>
+        </receiver>
+        <!-- Ohne Arbeitsprofil: kann nur den Bildschirm sperren, siehe Locker -->
+        <receiver
+            android:name=".Locker"
+            android:exported="true"
+            android:label="Bildschirm sperren"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_lock" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
         <receiver android:name=".Restart" android:exported="true" tools:ignore="ExportedReceiver">

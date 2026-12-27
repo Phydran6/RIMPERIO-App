@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Commands.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.27.20.00.00
  * Beschreibung: Befehle des Servers: sperren, Code, Verloren-Modus, Standort, Nachricht, Zurücksetzen.
  */
 package de.phytech.rimperio.mdm
@@ -32,6 +32,7 @@ class Commands(private val context: Context, private val store: Store) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val admin = Admin.component(context)
     private val owner = dpm.isDeviceOwnerApp(context.packageName)
+    private val managed = Setup.manages(context)
 
     fun run(kind: String, values: JSONObject): Outcome = try {
         store.log("Befehl: $kind")
@@ -47,7 +48,9 @@ class Commands(private val context: Context, private val store: Store) {
             "lock" -> {
                 val text = listOf(values.optString("message"), values.optString("phone")).filter { it.isNotEmpty() }.joinToString(" · ")
                 if (owner && text.isNotEmpty()) dpm.setDeviceOwnerLockScreenInfo(admin, text)
-                (if (owner) dpm else dpm.getParentProfileInstance(admin)).lockNow()
+                if (!managed && !dpm.isAdminActive(Locker.component(context)))
+                    throw Problem("Am Gerät fehlt die Freigabe „Bildschirm sperren“ – bitte in RIMPERIO Verwaltung einschalten")
+                (if (owner || !managed) dpm else dpm.getParentProfileInstance(admin)).lockNow()
             }
             "clear_passcode" -> passcode(values.optString("passcode"))
             "lost_on" -> {
@@ -57,7 +60,8 @@ class Commands(private val context: Context, private val store: Store) {
             "lost_off" -> Lost.leave(context)
             "lost_sound" -> sound()
             "locate" -> {
-                requireOwner()
+                if (managed) requireOwner() else if (!Access.location(context))
+                    throw Problem("Am Gerät fehlt die Freigabe „Standort“ – bitte in RIMPERIO Verwaltung einschalten")
                 return Outcome(locate())
             }
             "message" -> Notify.message(context, store.org.ifEmpty { "Verwaltung" }, values.optString("message"))
@@ -109,13 +113,16 @@ class Commands(private val context: Context, private val store: Store) {
         player.isLooping = true
         player.prepare()
         player.start()
-        Handler(Looper.getMainLooper()).postDelayed({ runCatching { player.stop() }; player.release() }, 120_000)
+        val stop = { runCatching { player.stop() }; player.release() }
+        // Ohne Verwaltungsrechte friert Android die App ein, sobald der Auftrag endet – dann hörte der Ton nie auf.
+        if (managed) Handler(Looper.getMainLooper()).postDelayed(stop, 120_000)
+        else try { Thread.sleep(120_000) } finally { stop() }
     }
 
     @SuppressLint("MissingPermission")
     private fun locate(): JSONObject {
         val manager = context.getSystemService(LocationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 30 && !manager.isLocationEnabled) dpm.setLocationEnabled(admin, true)
+        if (owner && Build.VERSION.SDK_INT >= 30 && !manager.isLocationEnabled) dpm.setLocationEnabled(admin, true)
         val sources = manager.getProviders(true).filter { it != LocationManager.PASSIVE_PROVIDER }
         if (sources.isEmpty()) throw Problem("Der Standort ist ausgeschaltet")
         var best: Location? = null
