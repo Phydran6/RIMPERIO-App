@@ -2,11 +2,12 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.22.30.00
- * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall.
+ * Version:      2026.12.28.19.00.00
+ * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall. Dazu Kindersicherung und festgehaltene Einstellungen.
  */
 package de.phytech.rimperio.mdm
 
+import android.app.Service
 import android.app.admin.DeviceAdminService
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -17,10 +18,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 object Schedule {
@@ -31,7 +40,8 @@ object Schedule {
         val job = JobInfo.Builder(JOB, ComponentName(context, SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15 * 60_000L).build()
         context.getSystemService(JobScheduler::class.java).schedule(job)
-        Live.kick()
+        Loop.kick()
+        Stay.plan(context)
     }
 
     /** Einmal am Tag Apps sichern: im WLAN und am Ladekabel, also meist nachts. */
@@ -50,6 +60,7 @@ class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
             val done = runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
+            Stay.plan(applicationContext)
             jobFinished(params, !done)
         }
         return true
@@ -71,12 +82,20 @@ class BackupJob : JobService() {
     override fun onStopJob(params: JobParameters) = false
 }
 
-/** Diesen Dienst hält Android selbst am Leben, solange die App das Gerät oder Profil verwaltet. */
-class Live : DeviceAdminService() {
+/**
+ * Offene Verbindung zum Server, Kindersicherung und festgehaltene Einstellungen. Läuft in dem Dienst, den Android gerade am Leben
+ * lässt: [Live] auf verwalteten Geräten, sonst [Stay].
+ *
+ * [thrifty]: Die Verbindung hält nur, solange jemand das Handy benutzt, es lädt oder im WLAN ist. Sonst meldet es sich alle 15 Minuten.
+ */
+class Loop(private val service: Service, private val thrifty: Boolean) {
     @Volatile private var running = false
     private val signal = Semaphore(0)
     private val clock = Semaphore(0)
     @Volatile private var counting = false
+    private val checking = AtomicBoolean()
+    @Volatile private var holding = false
+    private val restored = mutableListOf<Long>()
 
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -85,7 +104,10 @@ class Live : DeviceAdminService() {
                     clock.release()
                     background("Sperrtext") { restoreLockText() }
                 }
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF -> clock.release()
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_POWER_CONNECTED -> {
+                    clock.release()
+                    signal.release()
+                }
                 // Neue App: Sperren und Rechte gelten auch für sie, und der Server soll davon erfahren.
                 Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED ->
                     if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) background("Neue App") {
@@ -102,60 +124,89 @@ class Live : DeviceAdminService() {
         override fun onAvailable(network: Network) = signal.release()
     }
 
-    override fun onCreate() {
-        super.onCreate()
+    /** Hat jemand eine Einstellung verstellt, die festgehalten werden soll? */
+    private val settings = object : ContentObserver(null) {
+        override fun onChange(self: Boolean) {
+            if (!holding || !checking.compareAndSet(false, true)) return
+            background("Festhalten") {
+                Thread.sleep(3_000)                     // bis die Person den Regler losgelassen hat
+                checking.set(false)
+                val store = Store(service)
+                if (store.enrolled) Engine.exclusive { hold(Controls(service, store), System.currentTimeMillis()) }
+            }
+        }
+    }
+
+    /** Hält eine andere App dauernd dagegen, reicht der Takt von 15 Minuten. Sonst liefe das Handy leer. */
+    internal fun hold(controls: Controls, now: Long) {
+        restored.removeAll { now - it !in 0..RECENT }
+        if (restored.size < OFTEN && controls.step(guard = true)) restored += now
+    }
+
+    fun start() {
         instance = this
         val packages = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package") }
-        registerReceiver(events, packages)
-        registerReceiver(events, IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) })
-        runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) }
+        service.registerReceiver(events, packages)
+        service.registerReceiver(events, IntentFilter(Intent.ACTION_USER_PRESENT).apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_POWER_CONNECTED)
+        })
+        runCatching { service.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) }
+        for (table in listOf(Settings.System.CONTENT_URI, Settings.Secure.CONTENT_URI, Settings.Global.CONTENT_URI))
+            runCatching { service.contentResolver.registerContentObserver(table, true, settings) }
         begin()
     }
 
-    override fun onDestroy() {
-        instance = null
+    fun stop() {
+        if (instance === this) instance = null
         running = false
         counting = false
         signal.release()
         clock.release()
-        runCatching { unregisterReceiver(events) }
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
-        super.onDestroy()
+        runCatching { service.unregisterReceiver(events) }
+        runCatching { service.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        runCatching { service.contentResolver.unregisterContentObserver(settings) }
     }
 
     private fun background(name: String, work: () -> Unit) {
-        thread { runCatching(work).onFailure { Store(this).log("$name: $it") } }
+        thread { runCatching(work).onFailure { Store(service).log("$name: $it") } }
     }
-
-    private fun wanted(store: Store) = store.enrolled && store.policy.optJSONObject("report")?.optBoolean("instant", true) != false
 
     /** Kindersicherung: alle paar Sekunden nachsehen, solange der Bildschirm an ist. Braucht kein Netz. */
     @Synchronized private fun count() {
-        if (counting || Family.plan(Store(this)) == null) return
+        if (counting || Family.plan(Store(service)) == null) return
         counting = true
         thread(name = "family") {
-            while (counting && Family.plan(Store(this)) != null) {
-                val news = runCatching { Family.step(this) }.onFailure { Store(this).log("Familie: $it") }.getOrDefault(false)
-                if (news) background("Familie melden") { Engine.sync(this) }
-                clock.tryAcquire(if (Family.active(this)) 15 else 900, TimeUnit.SECONDS)
+            while (counting && Family.plan(Store(service)) != null) {
+                val news = runCatching { Family.step(service) }.onFailure { Store(service).log("Familie: $it") }.getOrDefault(false)
+                if (news) background("Familie melden") { Engine.sync(service) }
+                clock.tryAcquire(if (Family.active(service)) 15 else 900, TimeUnit.SECONDS)
                 clock.drainPermits()
             }
             counting = false
         }
     }
 
+    private fun affordable() = !thrifty || service.getSystemService(PowerManager::class.java).isInteractive ||
+        service.getSystemService(BatteryManager::class.java).isCharging || !service.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
     @Synchronized private fun begin() {
         count()
-        if (running || !wanted(Store(this))) return
+        holding = Store(service).let { it.enrolled && Controls.holding(it) }
+        if (running || !instant(Store(service))) return
         running = true
         thread(name = "live") {
             var pause = 5L
-            while (running && wanted(Store(this))) {
+            while (running && instant(Store(service))) {
+                signal.drainPermits()                   // erst leeren, dann nachsehen: So geht kein Zeichen verloren
+                if (!affordable()) {
+                    signal.tryAcquire(15, TimeUnit.MINUTES)
+                    continue
+                }
                 val fine = try {
-                    if (System.currentTimeMillis() - Store(this).lastContact > 10 * 60_000) Engine.sync(this)
-                    else if (Engine.wait(this)) Engine.sync(this) else true
+                    if (System.currentTimeMillis() - Store(service).lastContact > 10 * 60_000) sync()
+                    else if (Engine.wait(service)) sync() else true
                 } catch (error: Refused) {
-                    if (error.status == 410) Engine.sync(this) else false
+                    if (error.status == 410) sync() else false
                 } catch (_: Exception) {
                     false
                 }
@@ -169,17 +220,81 @@ class Live : DeviceAdminService() {
         }
     }
 
+    /** Bei ausgeschaltetem Bildschirm schliefe das Handy sonst mitten in der Arbeit ein. */
+    private fun sync(): Boolean {
+        val awake = service.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rimperio:abgleich")
+        awake.acquire(3 * 60_000L)
+        try { return Engine.sync(service) } finally { if (awake.isHeld) awake.release() }
+    }
+
     /** „Sperren“ mit Text überschreibt den Hinweis der Richtlinie nur, bis jemand entsperrt. */
     private fun restoreLockText() {
-        val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        if (!dpm.isDeviceOwnerApp(packageName) || Store(this).lost.optBoolean("on")) return
-        dpm.setDeviceOwnerLockScreenInfo(Admin.component(this), Store(this).policy.optJSONObject("device")?.optString("lock_text")?.ifEmpty { null })
+        val dpm = service.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+        if (!Setup.owner(service) || Store(service).lost.optBoolean("on")) return
+        dpm.setDeviceOwnerLockScreenInfo(Admin.component(service), Store(service).policy.optJSONObject("device")?.optString("lock_text")?.ifEmpty { null })
     }
 
     companion object {
-        @Volatile private var instance: Live? = null
+        /** So oft innerhalb von [RECENT] ms stellt die App Verstelltes sofort zurück. */
+        private const val OFTEN = 10
+        private const val RECENT = 10 * 60_000L
+        @Volatile private var instance: Loop? = null
         fun kick() { instance?.begin() }
         /** Neuer Plan: sofort prüfen, nicht erst beim nächsten Schritt. */
-        fun plan() { instance?.let { it.count(); it.clock.release() } }
+        fun plan() { instance?.let { it.begin(); it.clock.release() } }
+        fun instant(store: Store) = store.enrolled && store.policy.optJSONObject("report")?.optBoolean("instant", true) != false
+    }
+}
+
+/** Diesen Dienst hält Android selbst am Leben, solange die App das Gerät oder Profil verwaltet. */
+class Live : DeviceAdminService() {
+    private val loop by lazy { Loop(this, thrifty = false) }
+
+    override fun onCreate() { super.onCreate(); loop.start() }
+    override fun onDestroy() { loop.stop(); super.onDestroy() }
+}
+
+/**
+ * Ohne Verwaltungsrechte: Dienst mit sichtbarer Benachrichtigung. Nur so legt Android die App nicht schlafen, und Änderungen kommen
+ * sofort an statt nach Minuten.
+ */
+class Stay : Service() {
+    private val loop by lazy { Loop(this, thrifty = true) }
+    private var up = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        // Neu gestartet hat ihn vielleicht das System, und im Hintergrund erlaubt Android das nicht immer. Dann übernimmt der 15-Minuten-Takt.
+        val shown = runCatching {
+            val note = Notify.connected(this)
+            if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.STAY, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(Notify.STAY, note)
+        }.isSuccess
+        if (!shown || !wanted(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!up) loop.start()
+        up = true
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        if (up) loop.stop()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun wanted(context: Context): Boolean = Unlock.running || Store(context).let { store ->
+            !Setup.manages(context) && store.enrolled && (store.policy.has("controls") && Loop.instant(store) || Family.plan(store) != null)
+        }
+
+        /** Einschalten oder beenden, je nach Vorgabe. */
+        fun plan(context: Context) {
+            val app = context.applicationContext
+            val service = Intent(app, Stay::class.java)
+            if (!wanted(app)) { app.stopService(service); return }
+            runCatching { app.startForegroundService(service) }
+        }
     }
 }

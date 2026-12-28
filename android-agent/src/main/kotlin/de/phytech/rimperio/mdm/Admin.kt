@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.11.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -18,6 +18,18 @@ import android.os.Bundle
 import kotlin.concurrent.thread
 
 class Admin : DeviceAdminReceiver() {
+    /** Volle Verwaltung, eingerichtet vom PC aus: Gelten soll sie erst, wenn die Person am Handy zustimmt. */
+    override fun onEnabled(context: Context, intent: Intent) {
+        val pending = goAsync()
+        thread {
+            try {
+                Thread.sleep(2_000)                 // Android ruft hier an, bevor es fertig ist
+                if (Setup.pending(context)) Notify.consent(context)
+                Front.refresh()
+            } finally { pending.finish() }
+        }
+    }
+
     /** Vor Android 12 meldet sich das System hier, wenn die Einrichtung fertig ist. */
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         val store = Store(context)

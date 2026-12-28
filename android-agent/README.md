@@ -15,8 +15,18 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **Ein Arbeitsprofil nur für Firmen.** Die App legt es nur an, wenn der Server ausdrücklich Enterprise *und* Arbeitsprofil nennt
   (Server ab 0.84.0). Bei Family, ohne Antwort oder mit einem älteren Server entsteht keins. Ein Arbeitsprofil von früher zieht mit
   *Jetzt umziehen* in den privaten Bereich um oder lässt sich von dort entfernen.
-- **Betriebsart `app`:** keine Richtlinien. Installieren und Entfernen bestätigt die Person; Bildschirmsperre, Standort und
-  Dateizugriff schaltet sie unter *Freigaben* ein.
+- **Betriebsart `app`:** keine Richtlinien. Installieren und Entfernen bestätigt die Person; alles Weitere (Systemeinstellungen,
+  „Bitte nicht stören“, Bildschirmsperre, Standort, Dateizugriff …) schaltet sie unter *Freigaben* ein.
+- **Einstellungen steuern** ([Bedienung](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#einstellungen-steuern-android)):
+  Der Server nennt Name und Wert, die App setzt ihn einmal – oder hält ihn fest, wenn die Vorgabe `hold` sagt. Neue Einstellungen
+  brauchen deshalb keine neue App. Werte, mit denen sich mitlesen oder der Schutz des Handys abschalten ließe, lehnt sie immer ab
+  (`Controls.FORBIDDEN`).
+- **Freischalten am Handy:** Für die meisten Einstellungen verlangt Android `WRITE_SECURE_SETTINGS`, und das gibt es nur über die
+  Debug-Schnittstelle. Ab Android 12 verbindet sich die App dafür mit „Debugging über WLAN“ des eigenen Handys – nur nachdem die
+  Person zugestimmt, es selbst eingeschaltet und den angezeigten Code eingetragen hat. Danach schaltet sie das Debugging wieder aus
+  und vergisst den Schlüssel. Die Verbindung verlässt das Handy nie.
+- **Volle Verwaltung ohne Zurücksetzen:** geht auf demselben Weg, wenn kein Konto und kein zweiter Benutzer im Weg ist. Hat sie
+  jemand am PC eingerichtet, gilt sie erst, wenn die Person in der App zustimmt.
 - **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
   geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
@@ -38,11 +48,15 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Engine.kt` | Anmelden, Abgleich, Abmelden |
 | `Policy.kt`, `Wifi.kt`, `Certs.kt`, `Apps.kt` | Soll-Zustand herstellen |
 | `Commands.kt` | Fernbefehle |
+| `Controls.kt` | Einstellungen aus der Ferne: umstellen, festhalten, melden, was gilt |
+| `Unlock.kt`, `UnlockScreen.kt` | Freischaltung am Handy: zustimmen, koppeln, Rechte erteilen, volle Verwaltung, aufräumen |
+| `Adb.kt` | Debug-Schnittstelle des eigenen Handys: koppeln (SPAKE2), verbinden (TLS), Befehl ausführen |
 | `Family.kt` | Kindersicherung: Zeiten, Minuten und Apps nach dem Plan des Servers, auch ohne Netz |
 | `Backup.kt` | App-Sicherungen: vergleichen, hochladen, zurückholen |
 | `Media.kt` | Bilder und Videos: abgleichen, hochladen, Gelöschtes zurücklegen |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
+| `Notify.kt` | Benachrichtigungen, auch die zum Eintragen des Kopplungscodes |
 | `Info.kt` | Bestand und Sicherheitslage |
 | `Details.kt` | alle Gerätedaten, die Android herausgibt – ohne Zugangsdaten |
 | `Logs.kt` | eigenes Protokoll, Sicherheits- und Netzwerkprotokoll von Android; wartet auf dem Gerät, bis der Server bestätigt |
@@ -65,7 +79,7 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 [Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
 [`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR. Bei jeder Änderung
 anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab. Der Versionscode entsteht daraus
-(1.8.0 → 1008000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
+(1.9.0 → 1009000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
 
 ## Logo
 

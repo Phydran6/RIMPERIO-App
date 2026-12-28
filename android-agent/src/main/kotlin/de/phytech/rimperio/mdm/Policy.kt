@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Policy.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Wendet den Soll-Zustand des Servers an und meldet je Teil, ob es geklappt hat.
  */
 package de.phytech.rimperio.mdm
@@ -37,7 +37,7 @@ class Problem(message: String) : Exception(message)
 class Policy(private val context: Context, private val store: Store = Store(context)) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val admin = Admin.component(context)
-    private val owner = dpm.isDeviceOwnerApp(context.packageName)
+    private val owner = Setup.owner(context)
     private val report = JSONObject()
     private val applied = store.applied
 

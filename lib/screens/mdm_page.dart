@@ -2,20 +2,22 @@
 // Datei:        lib/screens/mdm_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.12.00.00
+// Version:      2026.12.28.19.00.00
 //
 // Beschreibung: Mobilgeräte (MDM) — Liste mit Suche und Verstößen, Gerät mit
 //               Zustand, Regeln, Richtlinien, Apps, Verlauf und Fernbefehlen
 //               (sperren, Verloren-Modus, zurücksetzen …), Freigaben; Name und
 //               Person ändern. Family: Familiengeräte und Kindersicherung
 //               getrennt, dazu App-Sicherungen (ab Server 0.70.0). Quelle: /api/mdm
-//               (ab Server 0.65.0, Fähigkeit „mdm“). Einladen: mdm_invite_page.dart.
+//               (ab Server 0.65.0, Fähigkeit „mdm“). Einladen: mdm_invite_page.dart,
+//               Einstellungen eines Handys: mdm_controls_page.dart.
 //               Richtlinien und Einrichtung stehen in der Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'mdm_controls_page.dart';
 import 'mdm_invite_page.dart';
 
 /// Im Thema sind Knöpfe so breit wie die Seite – hier stehen sie neben anderen.
@@ -273,6 +275,17 @@ class MdmDevicePage extends StatelessWidget {
                     ]),
                   ),
                 ),
+              const SizedBox(height: 12),
+              StatGrid(children: [
+                if (d['platform'] == 'android' && const ['app', 'owner'].contains(d['channel']))
+                  _Door(Icons.tune_rounded, 'Einstellungen', 'Anzeige, Töne, Internet, Akku', () => MdmControlsPage.open(context, id, '${d['display_name']}')),
+                if (context.session.isAdmin && context.session.hasCapability('mdm-app-backup') && d['app_backup'] == true)
+                  _Door(Icons.settings_backup_restore_rounded, 'App-Sicherungen', 'Sichern, wiederherstellen',
+                      () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MdmBackupsPage(id: id, name: '${d['display_name']}')))),
+                _Door(Icons.apps_rounded, 'Apps', 'Was installiert ist', () => _push(context, 'Apps', '/api/mdm/devices/$id/apps', _apps)),
+                _Door(Icons.history_rounded, 'Verlauf', 'Was passiert ist', () => _push(context, 'Verlauf', '/api/mdm/devices/$id/history', _history)),
+              ]),
+              const SizedBox(height: 8),
               if ('${d['push_error'] ?? ''}'.isNotEmpty)
                 ListTile(leading: const Icon(Icons.warning_amber_rounded), title: const Text('Lässt sich nicht wecken'), subtitle: Text('${d['push_error']}')),
               for (final r in failed)
@@ -297,24 +310,6 @@ class MdmDevicePage extends StatelessWidget {
                     title: Text('${p['name']}'),
                     subtitle: ((p['errors'] as List?) ?? const []).isEmpty ? null : Text((p['errors'] as List).join('\n')),
                     trailing: Text(_state('${p['status']}'))),
-              const SectionHeader('Mehr'),
-              if (context.session.isAdmin && context.session.hasCapability('mdm-app-backup') && d['app_backup'] == true)
-                ListTile(
-                    leading: const Icon(Icons.settings_backup_restore_rounded),
-                    title: const Text('App-Sicherungen'),
-                    subtitle: const Text('Apps sichern und wiederherstellen'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MdmBackupsPage(id: id, name: '${d['display_name']}')))),
-              ListTile(
-                  leading: const Icon(Icons.apps_rounded),
-                  title: const Text('Apps'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _push(context, 'Apps', '/api/mdm/devices/$id/apps', _apps)),
-              ListTile(
-                  leading: const Icon(Icons.history_rounded),
-                  title: const Text('Verlauf'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _push(context, 'Verlauf', '/api/mdm/devices/$id/history', _history)),
             ]),
           );
         },
@@ -404,6 +399,32 @@ String _state(String v) => switch (v) {
       'canceled' => 'abgebrochen',
       _ => v,
     };
+
+/// Große Kachel zu einer Unterseite des Geräts.
+class _Door extends StatelessWidget {
+  final IconData icon;
+  final String title, text;
+  final VoidCallback onTap;
+  const _Door(this.icon, this.title, this.text, this.onTap);
+
+  @override
+  Widget build(BuildContext context) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(icon, color: context.cs.primary),
+              const SizedBox(height: 10),
+              Text(title, style: context.tt.titleSmall),
+              const SizedBox(height: 2),
+              Text(text, style: TextStyle(color: context.cs.onSurfaceVariant, fontSize: 12)),
+            ]),
+          ),
+        ),
+      );
+}
 
 /// Name des Geräts (nur Android – ein iPhone heißt, wie es am Gerät steht), Person, E-Mail, Notiz.
 class _EditDialog extends StatefulWidget {

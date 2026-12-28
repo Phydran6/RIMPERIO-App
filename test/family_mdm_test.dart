@@ -2,12 +2,14 @@
 // Datei:        test/family_mdm_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.12.00.00
+// Version:      2026.12.28.19.00.00
 //
 // Beschreibung: „Familie“ und „Mobilgeräte“ gegen einen simulierten Server:
 //               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung
 //               per E-Mail und Link, offene Einladungen, Umstellen aus einem
-//               Arbeitsprofil, Bereiche und App-Sicherungen (Family).
+//               Arbeitsprofil, Bereiche und App-Sicherungen (Family),
+//               Einstellungen eines Handys (sehen, ändern, festhalten,
+//               übertragen, freischalten).
 //               Prüft die Anfragen, die rausgehen, und dass nichts abstürzt.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
@@ -20,6 +22,7 @@ import 'package:rimperio_app/core/api.dart';
 import 'package:rimperio_app/core/server_address.dart';
 import 'package:rimperio_app/core/session.dart';
 import 'package:rimperio_app/screens/family_page.dart';
+import 'package:rimperio_app/screens/mdm_controls_page.dart';
 import 'package:rimperio_app/screens/mdm_invite_page.dart';
 import 'package:rimperio_app/screens/mdm_page.dart';
 import 'package:rimperio_app/screens/notification_open.dart';
@@ -100,7 +103,63 @@ final _device = {
 
 final _alt = {..._device, 'id': 9, 'platform': 'android', 'display_name': 'Bos Handy', 'name': 'Bos Handy', 'user_name': 'Bo', 'user_email': 'bo@example.com',
   'compliance': 'ok', 'compliance_detail': [], 'child': null, 'convert': 'RIMPERIO steckt auf diesem Handy noch in einem Arbeitsprofil.'};
-final _papa = {..._device, 'id': 8, 'platform': 'android', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': true};
+final _papa = {..._device, 'id': 8, 'platform': 'android', 'channel': 'app', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': true};
+
+final _oma = {..._papa, 'id': 10, 'display_name': 'Omas Handy', 'user_name': 'Oma', 'app_backup': false};
+
+/// Ein Punkt der Einstellungen, wie ihn der Server beschreibt.
+Map<String, dynamic> _control(String key, String title, String type, String value, String text,
+        {List<(String, String)> options = const [], String custom = '', String hint = '', String reason = '', String missing = ''}) => {
+      'key': key, 'title': title, 'hint': hint, 'type': type, 'value': value, 'text': text, 'custom': custom, 'possible': reason.isEmpty, 'reason': reason,
+      'missing': missing, 'missing_text': missing.isEmpty ? '' : 'Dafür braucht das Handy einmal die erweiterte Freigabe.', 'holdable': true,
+      'options': [for (final (v, l) in type == 'switch' ? const [('on', 'Ein'), ('off', 'Aus')] : options) {'value': v, 'label': l}],
+      'wanted': null, 'state': '', 'error': '',
+    };
+
+/// Stand am simulierten Handy; Änderungen bleiben „unterwegs“, bis [phoneAnswers] gesetzt ist.
+String controlLevel = 'basic';
+bool phoneAnswers = false;
+Map<String, dynamic> wishes = {};
+Map<String, dynamic> _controls(http.Request r) {
+  if (r.method == 'PUT') {
+    final sent = jsonDecode(r.body) as Map;
+    for (final e in ((sent['set'] as Map?) ?? const {}).entries) {
+      final v = '${(e.value as Map)['value']}';
+      wishes['${e.key}'] = {'value': v, 'text': v == 'on' ? 'Ein' : v == 'off' ? 'Aus' : v, 'hold': (e.value as Map)['hold'], 'at': '2026-12-28T10:00:00Z', 'by': 'admin'};
+    }
+    ((sent['clear'] as List?) ?? const []).forEach(wishes.remove);
+  }
+  Map<String, dynamic> item(Map<String, dynamic> c) {
+    final want = wishes[c['key']] as Map<String, dynamic>?;
+    if (want == null) return c;
+    final missing = c['missing'] != '', got = phoneAnswers && !missing;
+    return {...c, 'wanted': want, 'state': missing ? 'grant' : got ? 'ok' : 'waiting', 'error': missing ? 'erweiterte Freigabe' : '', if (got) ...{'value': want['value'], 'text': want['text']}};
+  }
+
+  final secure = controlLevel == 'basic' ? 'secure' : '';
+  final groups = [
+    {'key': 'display', 'title': 'Anzeige', 'items': [
+      _control('brightness', 'Helligkeit', 'percent', '40', '40 %', hint: 'Schaltet die automatische Helligkeit aus.'),
+      _control('rotation', 'Automatisch drehen', 'switch', 'off', 'Aus'),
+      _control('screen_timeout', 'Bildschirm aus nach', 'choice', '30000', '30 Sekunden', options: [('30000', '30 Sekunden'), ('60000', '1 Minute')]),
+      _control('night_light', 'Nachtlicht', 'switch', 'off', 'Aus', missing: secure),
+    ]},
+    {'key': 'network', 'title': 'Internet und Verbindungen', 'items': [
+      _control('private_dns', 'Filter fürs Internet', 'choice', 'off', 'Aus', custom: 'Server', missing: secure, options: [('off', 'Aus'), ('family.adguard-dns.com', 'AdGuard Familie')]),
+      _control('wifi', 'WLAN', 'switch', 'on', 'Ein', reason: controlLevel == 'owner' ? '' : 'Das geht nur bei voller Verwaltung.'),
+    ]},
+    if (controlLevel == 'owner') {'key': 'bans', 'title': 'Verbote', 'items': [_control('ban:allowCamera', 'Kamera', 'switch', 'on', 'Erlaubt')]},
+  ].map((g) => {...g, 'items': [for (final i in g['items'] as List) item(i as Map<String, dynamic>)]}).toList();
+  return {
+    'supported': true, 'reason': '', 'groups': groups, 'asked': r.url.queryParameters['ask'] == 'true' && phoneAnswers, 'seen_at': DateTime.now().toUtc().toIso8601String(),
+    'waiting': [for (final g in groups) ...(g['items'] as List)].where((i) => (i as Map)['state'] == 'waiting').length,
+    'access': {
+      'level': controlLevel, 'secure': controlLevel != 'basic', 'on_phone': true,
+      'grants': [{'key': 'dnd', 'title': 'Bitte nicht stören', 'text': 'Handy stumm stellen', 'given': false}, {'key': 'write', 'title': 'Systemeinstellungen ändern', 'text': 'Helligkeit', 'given': true}],
+      'commands': {'secure': 'adb shell pm grant x', 'owner': 'adb shell dpm set-device-owner x'},
+    },
+  };
+}
 
 Object? _route(http.Request r) => switch (r.url.path) {
       '/api/family' || '/api/family/action' => {'children': [_child(1, 'Mia'), _child(2, 'Ben')], 'mode': 'home', 'can_manage': true},
@@ -114,7 +173,18 @@ Object? _route(http.Request r) => switch (r.url.path) {
         },
       '/api/family/children/1/apps' => [{'id': 'minecraft.exe', 'name': 'Minecraft'}, {'id': 'com.video', 'name': 'Video'}],
       '/api/mdm/org' => {'settings': {'mode': 'home'}},
-      '/api/mdm/devices' => [_device, _papa],
+      '/api/mdm/devices' => [_device, _papa, _oma],
+      '/api/mdm/devices/8/controls' => _controls(r),
+      '/api/mdm/devices/8/controls/copy' => [
+          {'device_id': 10, 'name': 'Omas Handy', 'copied': 1, 'left': ['Nachtlicht'], 'error': ''},
+        ],
+      '/api/mdm/devices/8/controls/raw' => {
+          'at': '2026-12-28T10:00:00Z',
+          'rows': [
+            {'key': 'raw:system/pointer_speed', 'where': 'system', 'name': 'pointer_speed', 'value': '0', 'locked': false},
+            {'key': 'raw:secure/enabled_accessibility_services', 'where': 'secure', 'name': 'enabled_accessibility_services', 'value': '', 'locked': true},
+          ],
+        },
       '/api/mdm/devices/8' => _papa,
       '/api/mdm/devices/9' => _alt,
       '/api/mdm/devices/8/backups' => {
@@ -134,7 +204,7 @@ Object? _route(http.Request r) => switch (r.url.path) {
       _ => {'status': 'queued'},
     };
 
-const _current = ['family', 'mdm', 'mdm-areas', 'mdm-app-backup', 'mdm-android-app', 'mdm-invite'];
+const _current = ['family', 'mdm', 'mdm-areas', 'mdm-app-backup', 'mdm-android-app', 'mdm-invite', 'mdm-controls'];
 
 Session _session({List<String> caps = _current}) {
   final s = Session();
@@ -158,6 +228,9 @@ Future<void> _show(WidgetTester t, Widget page, {List<String>? caps}) async {
   addTearDown(() {
     options = {};
     invites = [];
+    wishes = {};
+    controlLevel = 'basic';
+    phoneAnswers = false;
   });
   if (options.isEmpty) options = _options();
   now = {'mode': 'open', 'reason': '', 'until': 4102444800, 'left': 18};
@@ -290,6 +363,139 @@ void main() {
     await t.tap(find.text('Wiederherstellen'));
     await t.pumpAndSettle();
     expect(_sent(), ['POST /api/mdm/backups/4/restore', {'app': true, 'permissions': true, 'files': true, 'replace': false}]);
+  });
+
+  testWidgets('Einstellungen: umstellen, festhalten, Vorgabe aufheben', (t) async {
+    await _show(t, const MdmDevicePage(id: 8));
+    await t.tap(find.text('Einstellungen'));
+    await t.pumpAndSettle();
+    expect(requests.last.url.queryParameters['ask'], 'true');             // das Handy sagt, was gerade gilt
+    expect(find.text('Erst die einfachen Einstellungen'), findsOneWidget);
+    expect(find.textContaining('Am Handy noch nicht erlaubt: Bitte nicht stören'), findsOneWidget);
+
+    Finder row(String title) => find.ancestor(of: find.text(title), matching: find.byType(ListTile));
+    Switch toggle(String title) => t.widget<Switch>(find.descendant(of: row(title), matching: find.byType(Switch)));
+    await t.tap(find.descendant(of: row('Automatisch drehen'), matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    expect(_sent(), ['PUT /api/mdm/devices/8/controls', {'set': {'rotation': {'value': 'on', 'hold': false}}}]);
+    expect(toggle('Automatisch drehen').value, isTrue);                    // zeigt schon das Gewünschte
+    expect(find.text('Eine Änderung unterwegs'), findsOneWidget);
+
+    phoneAnswers = true;
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(find.text('Eine Änderung unterwegs'), findsNothing);
+    expect(toggle('Automatisch drehen').value, isTrue);
+
+    // Ohne Freigabe: Der Wunsch bleibt stehen, bis jemand sie am Handy erteilt.
+    await t.tap(find.descendant(of: row('Nachtlicht'), matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    expect(find.text('Fehlt am Handy: erweiterte Freigabe'), findsOneWidget);
+
+    // Nur bei voller Verwaltung: Der Schalter ist gesperrt und sagt, warum.
+    expect(toggle('WLAN').onChanged, isNull);
+    expect(find.text('Das geht nur bei voller Verwaltung.'), findsOneWidget);
+
+    await t.tap(find.text('Bildschirm aus nach'));
+    await t.pumpAndSettle();
+    expect(find.text('Am Handy gilt'), findsOneWidget);
+    await t.tap(find.text('1 Minute'));
+    await t.tap(find.text('Festhalten'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Übernehmen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'set': {'screen_timeout': {'value': '60000', 'hold': true}}});
+    expect(find.text('Eine festgehalten'), findsOneWidget);
+    await t.tap(find.text('Bildschirm aus nach'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Vorgabe aufheben'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'clear': ['screen_timeout']});
+
+    // Regler: erst beim Loslassen, in Fünferschritten.
+    final before = requests.length;
+    final slider = t.getRect(find.byType(Slider));
+    final drag = await t.startGesture(slider.center);
+    await drag.moveBy(Offset(slider.width * .2, 0));
+    await t.pump();
+    expect(requests.length, before);
+    await drag.up();
+    await t.pumpAndSettle();
+    final sent = (((_sent().last! as Map)['set'] as Map)['brightness'] as Map)['value'] as int;
+    expect(sent % 5, 0);
+    expect(sent, greaterThan(50));
+  });
+
+  testWidgets('Einstellungen: eigener Internet-Filter, suchen, Hilfe zum Freischalten', (t) async {
+    await _show(t, const MdmControlsPage(id: 8, name: 'Papas Handy'));
+    await t.tap(find.text('So schalte ich alles frei'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('„Alle Einstellungen freischalten“ antippen'), findsOneWidget);
+    expect(find.text('adb shell pm grant x'), findsOneWidget);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    controlLevel = 'secure';
+    await t.enterText(find.byType(TextField), 'filter');
+    await t.pumpAndSettle();
+    expect(find.text('Helligkeit'), findsNothing);
+    await t.tap(find.text('Filter fürs Internet'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Eigene Angabe'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Übernehmen'));
+    await t.pumpAndSettle();
+    expect(find.text('Bitte ausfüllen'), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'Server'), 'dns.example.org');
+    await t.tap(find.text('Übernehmen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'set': {'private_dns': {'value': 'dns.example.org', 'hold': false}}});
+  });
+
+  testWidgets('Einstellungen: auf andere Handys übertragen, Verbote, weitere Werte', (t) async {
+    controlLevel = 'owner';
+    phoneAnswers = true;
+    await _show(t, const MdmControlsPage(id: 8, name: 'Papas Handy'));
+    expect(find.text('Vollständig verwaltet'), findsOneWidget);
+    await t.tap(find.descendant(of: find.ancestor(of: find.text('Kamera'), matching: find.byType(ListTile)), matching: find.byType(Switch)));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'set': {'ban:allowCamera': {'value': 'off', 'hold': false}}});
+    expect(find.byIcon(Icons.push_pin_rounded), findsNothing);              // Verbote gelten immer, das muss nicht dranstehen
+
+    await t.tap(find.byTooltip('Mehr'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auf andere Handys übertragen'));
+    await t.pumpAndSettle();
+    expect(find.text('Mias iPhone'), findsNothing);
+    await t.tap(find.text('Omas Handy'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Übertragen'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['POST /api/mdm/devices/8/controls/copy', {'device_ids': [10]}]);
+    expect(find.textContaining('Geht dort nicht: Nachtlicht'), findsOneWidget);
+    await t.tap(find.text('Schließen'));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byTooltip('Mehr'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Weitere Werte'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('enabled_accessibility_services'));               // gesperrt
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.tap(find.text('pointer_speed'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Wert'), '3');
+    await t.tap(find.text('Setzen'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'set': {'raw:system/pointer_speed': {'value': '3', 'hold': false}}});
+  });
+
+  testWidgets('Einstellungen: älterer Server sagt, was fehlt', (t) async {
+    await _show(t, const MdmDevicePage(id: 8), caps: const ['mdm', 'mdm-app-backup']);
+    await t.tap(find.text('Einstellungen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('RIMPERIO 0.85.0'), findsOneWidget);
+    expect(find.byType(MdmControlsPage), findsNothing);
   });
 
   testWidgets('Älterer Server: keine Bereiche, keine Sicherungen', (t) async {

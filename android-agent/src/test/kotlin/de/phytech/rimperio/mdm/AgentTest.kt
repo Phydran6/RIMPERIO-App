@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/AgentTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.11.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Prüfungen der Verwaltungs-App ohne Gerät: Soll-Zustand, Anmeldung über HTTPS, Befehle, Abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -230,6 +230,16 @@ class AgentTest {
     }
 }
 
+/** Schlüssel und selbst ausgestelltes Zertifikat, Kennwort „geheim1“. */
+internal fun homelab(): KeyStore {
+    val home = File.createTempFile("schluessel", ".p12").apply { delete() }
+    val make = ProcessBuilder("keytool", "-genkeypair", "-alias", "a", "-keyalg", "EC", "-dname", "CN=Homelab", "-ext", "san=ip:127.0.0.1",
+        "-validity", "30", "-storetype", "PKCS12", "-storepass", "geheim1", "-keystore", home.path).redirectErrorStream(true).start()
+    val text = make.inputStream.bufferedReader().readText()
+    check(make.waitFor() == 0) { text }
+    return KeyStore.getInstance("PKCS12").apply { home.inputStream().use { load(it, "geheim1".toCharArray()) } }
+}
+
 /** RIMPERIO-Server im Kleinen – mit HTTPS und eigenem Zertifikat, wie im Homelab. */
 class FakeServer {
     class Call(val path: String, val auth: String?, val body: JSONObject, val method: String = "", val raw: ByteArray = ByteArray(0))
@@ -252,12 +262,7 @@ class FakeServer {
     private val server: SSLServerSocket
 
     init {
-        val home = File.createTempFile("schluessel", ".p12").apply { delete() }
-        val make = ProcessBuilder("keytool", "-genkeypair", "-alias", "a", "-keyalg", "EC", "-dname", "CN=Homelab", "-ext", "san=ip:127.0.0.1",
-            "-validity", "30", "-storetype", "PKCS12", "-storepass", "geheim1", "-keystore", home.path).redirectErrorStream(true).start()
-        val text = make.inputStream.bufferedReader().readText()
-        check(make.waitFor() == 0) { text }
-        val keys = KeyStore.getInstance("PKCS12").apply { home.inputStream().use { load(it, "geheim1".toCharArray()) } }
+        val keys = homelab()
         val raw = keys.getCertificate("a").encoded
         pin = Api.hex(java.security.MessageDigest.getInstance("SHA-256").digest(raw))
         pem = "-----BEGIN CERTIFICATE-----\n${Base64.getMimeEncoder().encodeToString(raw)}\n-----END CERTIFICATE-----\n"
