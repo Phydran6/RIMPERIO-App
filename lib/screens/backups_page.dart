@@ -2,11 +2,12 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
-//               Protokoll, Probe-Wiederherstellung („Prüfen“). Wartet ein
+//               Protokoll, Probe-Wiederherstellung („Prüfen“), Sicherung eines
+//               Handys zurück auf den Server holen. Wartet ein
 //               Lauf auf eine Bestätigung an der FRITZ!Box, steht der Hinweis
 //               (Taste drücken / Code wählen) direkt am Auftrag.
 //               Administratoren (nicht im Mandanten-Konto) bearbeiten einen
@@ -522,6 +523,43 @@ class _BackupRunsPageState extends State<BackupRunsPage> {
     }
   }
 
+  /// Sicherung eines Handys vom Ort zurück auf den Server. Am Handy ändert das noch nichts.
+  Future<void> _bringBack(Map<String, dynamic> r) async {
+    final api = context.session.api!, from = (r['detail'] as Map?)?['device_id'];
+    try {
+      final phones = ((await api.getRaw('/api/mdm/devices', {'status': 'enrolled', 'platform': 'android'})) as List)
+          .cast<Map<String, dynamic>>()
+          .where((d) => const ['owner', 'app'].contains(d['channel']))
+          .toList()
+        ..sort((a, b) => a['id'] == from ? -1 : b['id'] == from ? 1 : 0);
+      if (!mounted) return;
+      if (phones.isEmpty) {
+        showError(context, 'Kein passendes Handy angemeldet. Das geht nur mit Android-Handys der Familie.');
+        return;
+      }
+      final id = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(title: const Text('Für welches Handy?'), children: [
+          for (final d in phones)
+            ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                title: Text('${d['display_name']}'),
+                subtitle: Text(d['id'] == from ? 'Von hier stammt die Sicherung' : '${d['user_name'] ?? ''}'),
+                onTap: () => Navigator.pop(ctx, d['id'] as int)),
+          const Padding(
+              padding: EdgeInsets.fromLTRB(24, 12, 24, 4),
+              child: Text('Der Server holt die Sicherung vom Ort. Danach steht alles beim Handy unter „Sicherungen“ zur Auswahl. '
+                  'Am Handy selbst ändert sich dadurch noch nichts.')),
+        ]),
+      );
+      if (id == null) return;
+      await api.postJson('/api/backups/runs/${r['id']}/to-device', {'device_id': id});
+      if (mounted) showInfo(context, 'Wird geholt. Das kann bei vielen Bildern dauern.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final admin = context.session.isAdmin;
@@ -575,6 +613,15 @@ class _BackupRunsPageState extends State<BackupRunsPage> {
                                     onPressed: () => _verify(r),
                                     icon: const Icon(Icons.verified_outlined),
                                     label: const Text('Prüfen (Probe-Wiederherstellung)'),
+                                  ),
+                                ),
+                              if (canVerify && (r['detail'] as Map?)?['content'] == 'rimperio-mobile')
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _bringBack(r),
+                                    icon: const Icon(Icons.settings_backup_restore_rounded),
+                                    label: const Text('Auf den Server zurückholen'),
                                   ),
                                 ),
                             ]),

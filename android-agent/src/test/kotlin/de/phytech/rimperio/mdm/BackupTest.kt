@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/BackupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.18.30.00
- * Beschreibung: Prüfungen der App- und Bildersicherung: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
+ * Version:      2026.12.28.06.48.00
+ * Beschreibung: Prüfungen der Sicherung von Apps, Bildern und Dateien: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
  */
 package de.phytech.rimperio.mdm
 
@@ -136,7 +136,7 @@ class BackupTest {
         file("Android/media/$WA/WhatsApp/Databases/msgstore.db.crypt15", "chats")
         file("Android/media/$WA/WhatsApp/Databases/msgstore-2026-12-20.1.db.crypt15")
         file("Android/media/$WA/WhatsApp/Media/bild.jpg")
-        assertEquals(1, Backup(context).run())
+        assertEquals("1 App neu gesichert", Backup(context).run().toString())
         assertEquals(listOf(WA), saved.map { it.getString("package") })
         assertEquals(listOf("base.apk", "split_config.de.apk"), saved[0].getJSONArray("apks").objects().map { it.getString("name") })
         assertEquals(1, saved[0].getJSONObject("data").getInt("count"))
@@ -144,9 +144,9 @@ class BackupTest {
         assertTrue(fake.calls.filter { it.method == "PUT" }.all { it.auth == "Bearer geheim" })
         assertTrue(fake.calls.last { it.path.endsWith("/report") }.body.getBoolean("access"))
 
-        assertEquals("Unverändert heißt: nichts schicken", 0, Backup(context).run())
+        assertEquals("Unverändert heißt: nichts schicken", "Alles war schon gesichert", Backup(context).run().toString())
         file("Android/media/$WA/WhatsApp/Databases/msgstore.db.crypt15", "neue chats")
-        assertEquals(1, Backup(context).run())
+        assertEquals(1, Backup(context).run().apps)
         assertEquals("Die App selbst liegt schon dort", 4, blobs.size)
     }
 
@@ -163,7 +163,7 @@ class BackupTest {
         app(WA)
         file("Android/media/$WA/x")
         fileAccess(false)
-        assertEquals(1, Backup(context).run())
+        assertEquals(1, Backup(context).run().apps)
         assertFalse(saved[0].has("data"))
         assertFalse(fake.calls.last { it.path.endsWith("/report") }.body.getBoolean("access"))
     }
@@ -173,7 +173,7 @@ class BackupTest {
         app("a.eins"); app("b.zwei")
         val normal = fake.special
         fake.special = { if (it.body.optString("package") == "a.eins") 409 to """{"error":"Der Platz ist voll"}""".toByteArray() else normal(it) }
-        assertEquals(1, Backup(context).run())
+        assertEquals(1, Backup(context).run().apps)
         assertEquals("Der Platz ist voll", store.json("backup_last").getJSONArray("failed").getJSONObject(0).getString("text"))
     }
 
@@ -235,7 +235,7 @@ class BackupTest {
         until { fake.checkins().any { body -> body.optJSONArray("results").objects().any { it.getString("uuid") == "s1" } } }
         val result = fake.checkins().flatMap { it.optJSONArray("results").objects() }.first { it.getString("uuid") == "s1" }
         assertEquals("", result.getString("error"))
-        assertEquals("1 Apps neu gesichert", result.getJSONObject("result").getString("text"))
+        assertEquals("1 App neu gesichert", result.getJSONObject("result").getString("text"))
         assertTrue("s1" in store.done.strings())
     }
 
@@ -250,9 +250,10 @@ class BackupTest {
         assertNull(jobs.getPendingJob(2))
     }
 
-    /** Server für Bilder: merkt sich Pfade wie der echte, gelöscht wird nur markiert. */
+    /** Server für Bilder: merkt sich Pfade wie der echte, gelöscht wird nur markiert. Die Person hat hier schon zugestimmt. */
     private fun pictures(rules: String = """{"files":false,"self":true,"media":["DCIM"]}"""): FakeServer {
         val fake = enrolled(rules)
+        Saves(context).agree(Saves.MEDIA, true)
         val normal = fake.special
         fun text(value: Any) = 200 to value.toString().toByteArray()
         fake.special = { call ->
@@ -362,14 +363,56 @@ class BackupTest {
         shot.delete()
         Backup(context).run()
         val main: Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertTrue(main.has("Gelöschte Bilder zurückholen") && main.has("Ihre Bilder und Videos aus DCIM"))
+        assertTrue(main.has("Gelöschte Dateien zurückholen") && main.has("Ihre Bilder und Videos aus DCIM"))
         val list: Activity = Robolectric.buildActivity(MediaActivity::class.java).setup().get()
         until { list.has("Ausgewählte zurückholen") }
         assertTrue(list.has("a.jpg"))
         list.draw("9-bilder")
         store.policy = JSONObject().put("token", "t").put("app_backup", JSONObject("""{"files":true,"self":true}"""))
         val plain = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertTrue(!plain.has("Gelöschte Bilder zurückholen") && plain.has("Nicht: Fotos"))
+        assertTrue(!plain.has("Gelöschte Dateien zurückholen") && plain.has("Nicht: Fotos"))
+    }
+
+    /** Ohne Zustimmung geht kein Bild hinaus – auch nicht, wenn der Dateizugriff schon eingeschaltet ist. */
+    @Test fun picturesNeedConsent() {
+        val fake = enrolled("""{"files":true,"self":true,"media":["DCIM"]}""")
+        file("DCIM/a.jpg")
+        Backup(context).run()
+        assertTrue(fake.calls.none { it.path.startsWith(Media.PATH) })
+        assertFalse(fake.calls.last { it.path.endsWith("/report") }.body.has("media"))
+        assertEquals("grant", Saves(context).report().getString("media"))
+        // Wer vor 1.10 schon Bilder gesichert hat, muss nicht noch einmal gefragt werden.
+        store.putJson("backup_last", JSONObject("""{"media":3,"access":true}"""))
+        assertEquals("ok", Saves(context).report().getString("media"))
+        Saves(context).agree(Saves.MEDIA, false)
+        assertEquals("off", Saves(context).report().getString("media"))
+    }
+
+    /** Der ganze Speicher: ohne Verstecktes, ohne was Android den Apps vorbehält, ohne was schon mit der App gesichert ist. */
+    @Test fun allFilesButNothingTwice() {
+        pictures("""{"files":true,"self":true,"media":[""]}""")
+        Saves(context).agree(Saves.FILES, true)
+        app(WA)
+        listOf("DCIM/a.jpg", "Download/rechnung.pdf", "notiz.txt", "Android/media/$WA/WhatsApp/Media/bild.jpg", "Android/media/$WA/WhatsApp/Databases/msgstore.db.crypt15",
+            "Android/media/de.fremd/x.txt", "Android/data/de.app/geheim.txt", "Android/obb/spiel.obb", ".versteckt/x", "Download/.halb.pdf").forEach { file(it) }
+        val done = Backup(context).run()
+        assertEquals(setOf("DCIM/a.jpg", "Download/rechnung.pdf", "notiz.txt", "Android/media/$WA/WhatsApp/Media/bild.jpg", "Android/media/de.fremd/x.txt"),
+            shots.map { it.getString("path") }.toSet())
+        assertEquals("1 App, 5 Dateien neu gesichert", done.toString())
+        assertTrue(Robolectric.buildActivity(MainActivity::class.java).setup().get().has("Alle Dateien im gemeinsamen Speicher"))
+    }
+
+    /** Nicht alle Dateien, aber die Bilder. */
+    @Test fun onlyPicturesOfAllFiles() {
+        pictures("""{"files":false,"self":true,"media":[""]}""")
+        Saves(context).agree(Saves.FILES, false)
+        file("DCIM/a.jpg"); file("Download/privat.pdf")
+        Backup(context).run()
+        assertEquals(listOf("DCIM/a.jpg"), shots.map { it.getString("path") })
+        assertEquals("part", Saves(context).report().getString("media"))
+        Saves(context).agree(Saves.MEDIA, false)
+        assertEquals("off", Saves(context).report().getString("media"))
+        assertTrue(Saves(context).media().isEmpty())
     }
 
     private fun until(done: () -> Boolean) {

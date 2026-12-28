@@ -2,14 +2,14 @@
 // Datei:        test/family_mdm_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.19.00.00
+// Version:      2026.12.28.19.01.00
 //
 // Beschreibung: „Familie“ und „Mobilgeräte“ gegen einen simulierten Server:
 //               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung
 //               per E-Mail und Link, offene Einladungen, Umstellen aus einem
-//               Arbeitsprofil, Bereiche und App-Sicherungen (Family),
-//               Einstellungen eines Handys (sehen, ändern, festhalten,
-//               übertragen, freischalten).
+//               Arbeitsprofil, Bereiche und der Weg zu den Sicherungen
+//               (Family, Näheres in mdm_backup_test.dart), Einstellungen eines
+//               Handys (sehen, ändern, festhalten, übertragen, freischalten).
 //               Prüft die Anfragen, die rausgehen, und dass nichts abstürzt.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
@@ -103,7 +103,7 @@ final _device = {
 
 final _alt = {..._device, 'id': 9, 'platform': 'android', 'display_name': 'Bos Handy', 'name': 'Bos Handy', 'user_name': 'Bo', 'user_email': 'bo@example.com',
   'compliance': 'ok', 'compliance_detail': [], 'child': null, 'convert': 'RIMPERIO steckt auf diesem Handy noch in einem Arbeitsprofil.'};
-final _papa = {..._device, 'id': 8, 'platform': 'android', 'channel': 'app', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': true};
+final _papa = {..._device, 'id': 8, 'platform': 'android', 'channel': 'app', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': false, 'home': true};
 
 final _oma = {..._papa, 'id': 10, 'display_name': 'Omas Handy', 'user_name': 'Oma', 'app_backup': false};
 
@@ -187,12 +187,12 @@ Object? _route(http.Request r) => switch (r.url.path) {
         },
       '/api/mdm/devices/8' => _papa,
       '/api/mdm/devices/9' => _alt,
-      '/api/mdm/devices/8/backups' => {
-          'rows': [
-            {'id': 4, 'package': 'com.whatsapp', 'name': 'WhatsApp', 'version': '2.26', 'size': 90000000, 'permissions': 3, 'files': 2, 'complete': true, 'note': '', 'created_at': '2026-12-24T02:00:00Z'},
-            {'id': 5, 'package': 'org.karten', 'name': 'Karten', 'version': '1', 'size': 10, 'permissions': 0, 'files': 0, 'complete': false, 'note': '', 'created_at': '2026-12-24T02:00:00Z'},
+      '/api/mdm/backups' => {
+          'mode': 'home', 'kinds': [],
+          'devices': [
+            {'device_id': 8, 'name': 'Papas Handy', 'user_name': 'Papa', 'apps': 0, 'backups': 0, 'used': 0, 'last': {}, 'problem': '', 'active': false, 'ready': true, 'supported': true,
+              'enrolled': true, 'media': {'active': false, 'all': false, 'state': '', 'problem': '', 'present': 0, 'deleted': 0, 'used': 0}, 'data': [], 'transfer': null},
           ],
-          'last': {'at': '2026-12-24T02:00:00Z', 'error': ''}, 'used': 90000010, 'problem': 'Dateizugriff fehlt', 'active': true, 'ready': true, 'enrolled': true,
         },
       '/api/mdm/devices/7' => _device,
       '/api/mdm/devices/7/apps' => [{'name': 'Karten', 'version': '1', 'managed': true, 'system': false, 'error': '', 'update_available': true}],
@@ -204,7 +204,7 @@ Object? _route(http.Request r) => switch (r.url.path) {
       _ => {'status': 'queued'},
     };
 
-const _current = ['family', 'mdm', 'mdm-areas', 'mdm-app-backup', 'mdm-android-app', 'mdm-invite', 'mdm-controls'];
+const _current = ['family', 'mdm', 'mdm-areas', 'mdm-app-backup', 'mdm-android-app', 'mdm-invite', 'mdm-controls', 'mdm-data-backup'];
 
 Session _session({List<String> caps = _current}) {
   final s = Session();
@@ -339,7 +339,7 @@ void main() {
     expect(find.text('Karten'), findsOneWidget);
   });
 
-  testWidgets('Family: Bereiche getrennt, App zurückspielen', (t) async {
+  testWidgets('Family: Bereiche getrennt, der Weg zu den Sicherungen', (t) async {
     await _show(t, const MdmPage());
     expect(find.textContaining('Kindersicherung: Mia'), findsOneWidget);
     await t.tap(find.text('Familiengeräte'));
@@ -347,22 +347,17 @@ void main() {
     expect(find.text('Mias iPhone'), findsNothing);
     await t.tap(find.text('Papas Handy'));
     await t.pumpAndSettle();
-    await t.tap(find.text('App-Sicherungen'));
+    await t.tap(find.text('Sicherungen'));               // steht auch da, solange noch nichts eingeschaltet ist
     await t.pumpAndSettle();
-    expect(find.text('Dateizugriff fehlt'), findsOneWidget);
-    await t.tap(find.text('Jetzt sichern'));
+    expect(find.text('Sicherungen sind ausgeschaltet'), findsOneWidget);
+    await t.pageBack();
     await t.pumpAndSettle();
-    expect(_sent().first, 'POST /api/mdm/devices/8/backups/run');
-    await t.tap(find.text('Karten 1'));                 // unvollständig: nicht wählbar
+    await t.pageBack();
     await t.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
-    await t.tap(find.text('WhatsApp 2.26'));
+    await t.tap(find.text('Sicherungen'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Dateien zurücklegen'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Wiederherstellen'));
-    await t.pumpAndSettle();
-    expect(_sent(), ['POST /api/mdm/backups/4/restore', {'app': true, 'permissions': true, 'files': true, 'replace': false}]);
+    expect(find.text('Papas Handy'), findsOneWidget);
+    expect(find.text('Alles sichern'), findsOneWidget);
   });
 
   testWidgets('Einstellungen: umstellen, festhalten, Vorgabe aufheben', (t) async {

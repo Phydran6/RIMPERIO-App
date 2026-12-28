@@ -18,8 +18,16 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Kindersicherung: Zeit je App. Wird von Hand unter „Nutzungsdatenzugriff“ erteilt. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
-    <!-- App-Sicherungen (Family): Dateien, die Apps ablegen, auf Wunsch Bilder. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
+    <!-- Sicherungen (Family): Dateien, die Apps ablegen, Hintergrundbild, auf Wunsch Bilder und Dateien. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
+    <!-- Sicherungen (Family), siehe Records.kt: Gefragt wird erst, wenn die Verwaltung es einschaltet und die Person hier zustimmt. Auch bei
+         voller Verwaltung erteilt sich die App nichts davon selbst. SMS stehen mit Absicht nicht hier: Play Protect blockt Apps, die sie verlangen. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <!-- Einstellungen aus der Ferne (Controls.kt). Beide schaltet die Person selbst ein. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -107,6 +115,8 @@
 
         <activity android:name=".BackupActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
         <activity android:name=".UnlockActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".SavesActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".TransferActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".MediaActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>

@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
- * Beschreibung: App-Sicherungen (nur Family): App-Dateien, Rechte und abgelegte Dateien zum Server und zurück. Bilder: Media.kt.
+ * Version:      2026.12.28.19.01.00
+ * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
 
@@ -40,11 +40,24 @@ class Backup(private val context: Context, private val store: Store = Store(cont
 
     class Listed(val path: String, val file: File)
 
+    /** Was ein Lauf neu zum Server gebracht hat. */
+    class Run(val apps: Int, val files: Int, val data: List<String>) {
+        override fun toString() = (listOfNotNull(if (apps == 0) null else if (apps == 1) "1 App" else "$apps Apps",
+            if (files == 0) null else if (files == 1) "1 Datei" else "$files Dateien") + data)
+            .let { if (it.isEmpty()) "Alles war schon gesichert" else it.joinToString(", ") + " neu gesichert" }
+    }
+
     // --- Sichern ---------------------------------------------------------------------------
-    /** Alles sichern, was sich geändert hat. Rückgabe: Zahl der neu gesicherten Apps. */
-    fun run(): Int = SAVING.withLock {
-        val rules = rules ?: throw Problem("App-Sicherungen sind für dieses Gerät ausgeschaltet")
+    /** Alles sichern, was sich geändert hat. [all] = false: nur Kontakte und Ähnliches, das dauert Sekunden. */
+    fun run(all: Boolean = true): Run = SAVING.withLock {
+        val rules = rules ?: throw Problem("Sicherungen sind für dieses Gerät ausgeschaltet")
         if (!unmetered(context)) throw Problem("Das Gerät ist gerade nicht im WLAN. Es sichert von selbst, sobald es dort am Ladekabel hängt")
+        val (fresh, data) = records()
+        if (!all) {
+            store.putJson("backup_last", store.json("backup_last").put("data", data))
+            Api(store).post("$PATH/report", JSONObject().put("partial", true).put("data", data))
+            return Run(0, 0, fresh)
+        }
         val files = rules.optBoolean("files")
         val failed = JSONArray()
         var saved = 0
@@ -72,24 +85,46 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             trouble = Engine.explain(error)
             store.log("Sicherung: $error")
         }
-        val media = rules.optJSONArray("media").strings()
+        val media = Saves(context, store).media()
+        val title = if (media == listOf("")) "Dateien" else "Bilder"
         var pictures = 0
-        if (media.isNotEmpty() && trouble.isEmpty() && Media.readable()) try {
+        if (media.isNotEmpty() && trouble.isEmpty()) try {
             val found = Media(context, store).save(media)
             pictures = found.saved
-            if (found.failed > 0) failed.put(failure("", "Bilder", "${found.failed} nicht gesichert: ${found.note}"))
+            if (found.failed > 0) failed.put(failure("", title, "${found.failed} nicht gesichert: ${found.note}"))
         } catch (error: Exception) {
-            trouble = "Bilder: ${Engine.explain(error)}"
-            store.log("Bilder: $error")
+            trouble = "$title: ${Engine.explain(error)}"
+            store.log("$title: $error")
         }
-        val report = JSONObject().put("saved", saved).put("failed", failed).put("error", trouble)
+        val report = JSONObject().put("saved", saved).put("failed", failed).put("error", trouble).put("data", data)
         if (media.isNotEmpty()) report.put("media", pictures)
-        if ((files || media.isNotEmpty()) && Build.VERSION.SDK_INT >= 30) report.put("access", access())
+        if ((files || rules.optJSONArray("media").strings().isNotEmpty()) && Build.VERSION.SDK_INT >= 30) report.put("access", access())
         store.putJson("backup_last", JSONObject(report.toString()).put("at", System.currentTimeMillis()))
-        store.log("Sicherung: $saved neu, $pictures Bilder, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
+        store.log("Sicherung: $saved Apps und $pictures $title neu, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
         runCatching { Api(store).post("$PATH/report", report) }.onFailure { store.log("Sicherung melden: ${it.message}") }
         if (trouble.isNotEmpty()) throw Problem(trouble)
-        saved
+        Run(saved, pictures, fresh)
+    }
+
+    /** Kontakte und Ähnliches zuerst: Es ist klein und nicht zu ersetzen. Scheitert etwas davon, läuft der Rest trotzdem. */
+    private fun records(): Pair<List<String>, JSONObject> {
+        val saves = Saves(context, store)
+        val fresh = mutableListOf<String>()
+        val out = JSONObject()
+        for (record in rules?.optJSONArray("data").strings().mapNotNull { Record.of(it) }) {
+            if (record.obstacle().isEmpty() && saves.state(record.key) != Saves.OK) continue
+            val row = JSONObject()
+            try {
+                val found = Records(context, store).save(record)
+                if (found.fresh) fresh += record.label
+                row.put("count", found.count).put("error", "")
+            } catch (error: Exception) {
+                store.log("${record.label}: $error")
+                row.put("error", Engine.explain(error))
+            }
+            out.put(record.key, row)
+        }
+        return fresh to out
     }
 
     private fun failure(name: String, title: String, text: String) = JSONObject().put("package", name).put("name", title).put("text", text.take(300))
@@ -155,9 +190,10 @@ class Backup(private val context: Context, private val store: Store = Store(cont
     // --- Zurückholen -----------------------------------------------------------------------
     /**
      * Erst alles laden und prüfen, dann erst etwas ändern. [replace]: eine neuere Fassung vorher entfernen –
-     * Android geht sonst nicht zurück, und ihre Daten sind danach weg. Rückgabe: was gemacht wurde.
+     * Android geht sonst nicht zurück, und ihre Daten sind danach weg. [keep]: Dateien, die schon da sind, bleiben.
+     * Rückgabe: was gemacht wurde.
      */
-    fun restore(id: Int, app: Boolean, permissions: Boolean, files: Boolean, replace: Boolean): String = ONE.withLock {
+    fun restore(id: Int, app: Boolean, permissions: Boolean, files: Boolean, replace: Boolean, keep: Boolean = false): String = ONE.withLock {
         val found = JSONObject(Api(store).get("$PATH/$id"))
         val name = found.getString("package")
         if (name == context.packageName) throw Problem("Die Verwaltungs-App stellt sich nicht selbst wieder her")
@@ -185,13 +221,15 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                 if (manager.getPackageArchiveInfo(base.path, 0)?.packageName != name) throw Problem("Die gesicherte App-Datei ist unbrauchbar")
             }
             val zip = data?.let { File(folder, "dateien.zip").also { file -> Api(store).download("$PATH/$id/files/${it.getString("sha256")}", file, it.getString("sha256")) } }
-            return Engine.exclusive { put(name, parts, newer, if (permissions) found.optJSONArray("permissions").strings() else emptyList(), zip, data?.optJSONArray("roots").strings()) }
+            val work = { put(name, parts, newer, if (permissions) found.optJSONArray("permissions").strings() else emptyList(), zip, data?.optJSONArray("roots").strings(), keep) }
+            // Ohne volle Verwaltung wartet Android auf die Person, bis zu fünf Minuten. So lange darf der Abgleich nicht stehen.
+            return if (Setup.manages(context)) Engine.exclusive(work) else work()
         } finally {
             folder.deleteRecursively()
         }
     }
 
-    private fun put(name: String, parts: List<Pair<String, File>>, newer: Boolean, permissions: List<String>, zip: File?, roots: List<String>): String {
+    private fun put(name: String, parts: List<Pair<String, File>>, newer: Boolean, permissions: List<String>, zip: File?, roots: List<String>, keep: Boolean): String {
         val done = mutableListOf<String>()
         val apps = Apps(context, store)
         if (parts.isNotEmpty()) {
@@ -204,7 +242,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             val open = runCatching { !dpm.isPackageSuspended(admin, name) }.getOrDefault(false)
             if (open) dpm.setPackagesSuspended(admin, arrayOf(name), true)
             try {
-                done += "${unpack(zip, Environment.getExternalStorageDirectory(), roots)} Dateien zurückgelegt"
+                done += "${unpack(zip, Environment.getExternalStorageDirectory(), roots, keep)} Dateien zurückgelegt"
             } finally {
                 if (open) dpm.setPackagesSuspended(admin, arrayOf(name), false)
             }
@@ -228,6 +266,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
 
     companion object {
         const val PATH = "/api/mdm/android/backup"
+        /** Befehle, die nebenher laufen ([command]). */
+        val LONG = setOf("app_backup", "app_restore", "file_restore", "data_restore")
         private const val LIMIT = 2_000_000_000L
         private const val SPARE = 200_000_000L
         private val SAVING = ReentrantLock()
@@ -246,15 +286,16 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                 val store = Store(context)
                 val outcome = try {
                     val backup = Backup(context, store)
-                    val text = if (kind == "app_backup") "${backup.run()} Apps neu gesichert" else if (kind == "file_restore") {
-                        Media(context, store).restore(values.optJSONArray("ids").let { ids -> (0 until (ids?.length() ?: 0)).map { ids!!.getInt(it) } })
-                            .also { runCatching { Notify.message(context, store.org.ifEmpty { "Verwaltung" }, "Bilder: $it.") } }
-                    } else {
-                        val name = values.optString("name")
-                        backup.restore(values.getInt("backup_id"), values.optBoolean("app"), values.optBoolean("permissions"), values.optBoolean("files"), values.optBoolean("replace"))
-                            .also { runCatching { Notify.message(context, store.org.ifEmpty { "Verwaltung" }, "„$name“ ist wiederhergestellt.") } }
-                    }
-                    Outcome(JSONObject().put("text", text))
+                    val name = values.optString("name")
+                    fun tell(text: String) { runCatching { Notify.message(context, store.org.ifEmpty { "Verwaltung" }, text) } }
+                    Outcome(JSONObject().put("text", when (kind) {
+                        "app_backup" -> backup.run().toString()
+                        "file_restore" -> Media(context, store).restore(values.optJSONArray("ids").let { ids -> (0 until (ids?.length() ?: 0)).map { ids!!.getInt(it) } })
+                            .also { tell("Dateien: $it.") }
+                        "data_restore" -> Records(context, store).restore(values.getInt("backup_id")).also { tell("$name: $it.") }
+                        else -> backup.restore(values.getInt("backup_id"), values.optBoolean("app"), values.optBoolean("permissions"), values.optBoolean("files"), values.optBoolean("replace"))
+                            .also { tell("„$name“ ist wiederhergestellt.") }
+                    }))
                 } catch (error: Exception) {
                     store.log("$kind: $error")
                     Outcome(error = Engine.explain(error))
@@ -313,8 +354,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             return count
         }
 
-        /** Nur in die Ordner, aus denen die Sicherung stammt – ein Eintrag wie „../x“ kommt nicht durch. */
-        fun unpack(source: File, base: File, roots: List<String>): Int {
+        /** Nur in die Ordner, aus denen die Sicherung stammt – ein Eintrag wie „../x“ kommt nicht durch. Rückgabe: Zahl der Dateien. */
+        fun unpack(source: File, base: File, roots: List<String>, keep: Boolean = false): Int {
             val allowed = roots.map { File(base, it).canonicalFile }.filter { it != base.canonicalFile && it.startsWith(base.canonicalFile) }
             ZipFile(source).use { zip ->
                 val entries = zip.entries().asSequence().filter { !it.isDirectory }.toList()
@@ -323,7 +364,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                         if (allowed.none { target != it && target.startsWith(it) }) throw Problem("Die Sicherung enthält eine Datei außerhalb ihrer Ordner")
                     }
                 }
-                entries.zip(targets).forEach { (entry, target) ->
+                val wanted = entries.zip(targets).filter { (_, target) -> !keep || !target.exists() }
+                wanted.forEach { (entry, target) ->
                     target.parentFile?.mkdirs()
                     val temp = File(target.parentFile, ".${target.name}.rimperio")
                     try {
@@ -334,7 +376,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                     }
                     target.setLastModified(entry.time)
                 }
-                return entries.size
+                return wanted.size
             }
         }
     }

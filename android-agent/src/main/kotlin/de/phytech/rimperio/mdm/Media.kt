@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Media.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.18.30.00
- * Beschreibung: Bilder und Videos (nur Family, nur wenn eingeschaltet): zum Server sichern, Gelöschtes zurückholen.
+ * Version:      2026.12.28.06.48.00
+ * Beschreibung: Bilder, Videos und andere Dateien (nur Family, nur wenn eingeschaltet und erlaubt): zum Server sichern, Gelöschtes zurückholen.
  */
 package de.phytech.rimperio.mdm
 
@@ -31,7 +31,7 @@ class Media(private val context: Context, private val store: Store = Store(conte
         var failed = 0
         var note = ""
         var broken = 0
-        for ((path, file) in list(folders, base)) {
+        for ((path, file) in list(folders, base, covered())) {
             if (known[path] == file.length() to file.lastModified()) continue
             try {
                 send(path, file)
@@ -57,6 +57,13 @@ class Media(private val context: Context, private val store: Store = Store(conte
         return Result(saved, failed, note)
     }
 
+    /** Was Apps in ihrem eigenen Ordner ablegen, nimmt schon die App-Sicherung mit – bis auf große Teile wie die Bilder von WhatsApp. */
+    private fun covered(): (String) -> Boolean {
+        if (store.policy.optJSONObject("app_backup")?.optBoolean("files") != true) return { false }
+        val apps = context.packageManager.getInstalledPackages(0).filter { !Apps.system(it) }.map { it.packageName }.toSet()
+        return { path -> path.removePrefix("$APPS/").takeIf { it != path }?.substringBefore('/').let { it != null && it in apps && !Backup.skip(it, path) } }
+    }
+
     private fun send(path: String, file: File) {
         val body = JSONObject().put("path", path).put("size", file.length()).put("modified", file.lastModified()).put("sha256", Backup.sum(file))
         if (Api(store).json(PATH, body).getBoolean("missing")) Api(store).upload("$PATH/files/${body.getString("sha256")}", file)
@@ -65,15 +72,15 @@ class Media(private val context: Context, private val store: Store = Store(conte
     // --- Zurückholen -----------------------------------------------------------------------
     /** Legt jede Datei an ihren alten Platz. Nichts wird überschrieben. Eine, die scheitert, hält die anderen nicht auf. */
     fun restore(ids: List<Int>): String {
-        if (!readable()) throw Problem("Für Bilder fehlt der Dateizugriff. Am Gerät in RIMPERIO Verwaltung einschalten")
+        if (!readable()) throw Problem("Dafür fehlt der Dateizugriff. Am Gerät in RIMPERIO Verwaltung einschalten")
         var done = 0
         var there = 0
         val trouble = mutableListOf<String>()
         for (id in ids) {
             try {
-                if (fetch(id)) done++ else there++
+                if (fetch(JSONObject(Api(store).get("$PATH/$id")))) done++ else there++
             } catch (error: Exception) {
-                store.log("Bild $id: $error")
+                store.log("Datei $id: $error")
                 trouble += Engine.explain(error)
             }
         }
@@ -84,9 +91,9 @@ class Media(private val context: Context, private val store: Store = Store(conte
             if (trouble.isNotEmpty()) "${trouble.size} nicht möglich (${trouble[0]})" else null).joinToString(", ")
     }
 
-    /** false = liegt unverändert schon da. */
-    private fun fetch(id: Int): Boolean {
-        val item = JSONObject(Api(store).get("$PATH/$id"))
+    /** Eine Datei holen; [item] beschreibt sie. false = liegt unverändert schon da. */
+    fun fetch(item: JSONObject): Boolean {
+        val id = item.getInt("id")
         val sum = item.getString("sha256").lowercase()
         val size = item.getLong("size")
         val wanted = place(base, item.getString("path"))
@@ -113,17 +120,24 @@ class Media(private val context: Context, private val store: Store = Store(conte
 
     companion object {
         const val PATH = "/api/mdm/android/media"
+        private const val APPS = "Android/media"
         private const val CHUNK = 2000
         private const val SPARE = 200_000_000L
 
         fun readable() = Backup.access() && Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED
 
-        /** Pfad ab dem gemeinsamen Speicher und Datei. Verstecktes (Papierkorb, Vorschaubilder) und Verknüpfungen bleiben draußen. */
-        fun list(folders: List<String>, base: File): List<Pair<String, File>> = folders.map { File(base, it) }.filter { it.isDirectory }.flatMap { top ->
-            top.walkTopDown().onEnter { it == top || !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) }
-                .filter { it.isFile && it.length() > 0 && !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) }
-                .map { it.relativeTo(base).path to it }
-        }.distinctBy { it.first }
+        /**
+         * Pfad ab dem gemeinsamen Speicher und Datei. Der Ordner "" ist der ganze Speicher. Verstecktes (Papierkorb, Vorschaubilder) und
+         * Verknüpfungen bleiben draußen, ebenso was in „Android“ den Apps selbst gehört – das gibt Android nicht her.
+         */
+        fun list(folders: List<String>, base: File, covered: (String) -> Boolean = { false }): List<Pair<String, File>> =
+            folders.map { File(base, it) }.filter { it.isDirectory }.flatMap { top ->
+                top.walkTopDown().onEnter { it == top || !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) && !closed(it.relativeTo(base).path) }
+                    .filter { it.isFile && it.length() > 0 && !it.name.startsWith(".") && !Files.isSymbolicLink(it.toPath()) }
+                    .map { it.relativeTo(base).path to it }.filter { !covered(it.first) }
+            }.distinctBy { it.first }
+
+        private fun closed(path: String) = path.startsWith("Android/") && path != APPS && !path.startsWith("$APPS/")
 
         /** Nur in den gemeinsamen Speicher – „../x“ kommt nicht durch. */
         fun place(base: File, path: String): File {

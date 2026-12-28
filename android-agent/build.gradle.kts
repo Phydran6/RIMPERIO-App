@@ -2,7 +2,7 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.38.00
+ * Version:      2026.12.28.06.48.00
  * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
@@ -68,6 +68,10 @@ android {
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 showStandardStreams = System.getenv("CI") != null
             }
+            // Robolectric lädt sein Android beim Testen selbst nach. Maven Central weist Bauserver dabei gern mit „429“ ab
+            // (daran scheiterte das Release 0.46.0) – Googles Abbild davon nicht.
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-abbild")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }
 }

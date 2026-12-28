@@ -2,12 +2,12 @@
 // Datei:        lib/screens/backup_job_edit_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Backup-Auftrag bearbeiten oder anlegen (Administratoren,
 //               nicht im Mandanten-Konto): Name, Quelle (RIMPERIO-Bereiche
-//               bzw. Ordner und Ausnahmen eines Rechners; NAS, FRITZ!Box und
-//               Proxmox bleiben wie angelegt), Ort, Verschlüsselung und
+//               bzw. Ordner und Ausnahmen eines Rechners; NAS, FRITZ!Box,
+//               Proxmox und Handys bleiben wie angelegt), Ort, Verschlüsselung und
 //               eigener Schlüssel, Zeitplan (täglich, wöchentlich, alle n
 //               Stunden, nur von Hand), Aufbewahrung, „überfällig ab“, aktiv,
 //               Notiz. Bearbeiten: PUT /api/backups/jobs/{id}.
@@ -139,6 +139,23 @@ class BackupJobEditPage extends StatefulWidget {
         'note': '',
       };
 
+  /// Vorlage für ein Handy oder Tablet (wie in der Weboberfläche: sonntags 03:00, die letzten zwei behalten –
+  /// jede Sicherung enthält alles).
+  static Map<String, dynamic> phoneTemplate(int deviceId, String name) => {
+        'kind': 'mdm_device',
+        'kind_label': 'Handy oder Tablet',
+        'source': {'device_id': deviceId, 'media': true},
+        'source_label': name,
+        'name': name,
+        'encrypt': true,
+        'schedule': {'type': 'weekly', 'days': [6], 'time': '03:00', 'tz': 'Europe/Berlin'},
+        'keep_last': 2,
+        'keep_days': 0,
+        'max_age_hours': 0,
+        'enabled': true,
+        'note': '',
+      };
+
   /// Ids der Orte eines Auftrags (ab Server 0.48.0 „target_ids“, sonst „target_id“).
   static List<int> targetIds(Map j) {
     final ids = [for (final t in (j['target_ids'] as List?) ?? const []) if (t is int) t];
@@ -172,6 +189,8 @@ class BackupJobEditPage extends StatefulWidget {
         return x['fritz_id'] == y['fritz_id'];
       case 'nas_config':
         return x['nas_id'] == y['nas_id'];
+      case 'mdm_device':
+        return x['device_id'] == y['device_id'];
       case 'files':
         return x['agent_uid'] == y['agent_uid'] &&
             ((x['paths'] as List?) ?? const []).join('|') == ((y['paths'] as List?) ?? const []).join('|');
@@ -254,8 +273,9 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
   List<Map<String, dynamic>> get _usable =>
       _targets.where((t) => t['enabled'] != false && t['kind'] != 'local').toList();
 
-  /// Sensible RIMPERIO-Bereiche gehen nur verschlüsselt (leer = Standardumfang).
+  /// Handys und sensible RIMPERIO-Bereiche gehen nur verschlüsselt (leer = Standardumfang).
   bool get _needsEncrypt {
+    if (_kind == 'mdm_device') return true;
     if (_kind != 'rimperio') return false;
     final list = _scopes.isEmpty
         ? _scopeCatalog.where((s) => s['default'] == true)
@@ -583,6 +603,14 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                   const SizedBox(height: 4),
                   Text('Die Quelle steht fest – für eine andere einen neuen Auftrag anlegen.', style: muted),
                 ],
+                if (_kind == 'mdm_device')
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Bilder und Dateien mitnehmen'),
+                    subtitle: const Text('Jede Sicherung enthält alle. Das können viele GB je Stand sein.'),
+                    value: _source['media'] != false,
+                    onChanged: (v) => setState(() => _source['media'] = v),
+                  ),
               ],
 
               // ---- Ort und Verschlüsselung -------------------------------
@@ -687,7 +715,9 @@ class _BackupJobEditPageState extends State<BackupJobEditPage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Verschlüsseln (empfohlen)'),
                   subtitle: _needsEncrypt
-                      ? const Text('Sensible Bereiche (Benutzer, Token, Zugangsdaten) nur verschlüsselt')
+                      ? Text(_kind == 'mdm_device'
+                          ? 'Was von einem Handy kommt, geht nur verschlüsselt an andere Orte.'
+                          : 'Sensible Bereiche (Benutzer, Token, Zugangsdaten) nur verschlüsselt')
                       : null,
                   value: _encrypt || _needsEncrypt,
                   onChanged: _needsEncrypt ? null : (v) => setState(() => _encrypt = v),

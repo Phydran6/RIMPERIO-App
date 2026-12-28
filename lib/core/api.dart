@@ -2,7 +2,7 @@
 // Datei:        lib/core/api.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Schlanker Client für die RIMPERIO-API. Anmeldung über
 //               /api/auth/*, alles Weitere über die App-Schnittstelle
@@ -12,6 +12,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -172,6 +173,14 @@ class Api {
     };
     final res = await _send(() => _http.get(server.resolve(path, q), headers: _headers));
     return _decode(res);
+  }
+
+  /// Eine Datei statt JSON, etwa eine Vorschau. Null = der Server hat keine (204).
+  Future<Uint8List?> getBytes(String path, {Duration? timeout}) async {
+    final res = await _send(() => _http.get(server.resolve(path), headers: {..._headers, 'Accept': '*/*'}), timeout: timeout);
+    if (res.statusCode == 200) return res.bodyBytes;
+    if (res.statusCode != 204) _decode(res); // wirft mit Klartext
+    return null;
   }
 
   /// [timeout]: länger als die üblichen 20 s – etwa für den Analyse-Chat,

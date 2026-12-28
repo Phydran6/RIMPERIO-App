@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.48.00
+ * Version:      2026.12.28.06.48.00
  * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
  */
 package de.phytech.rimperio.mdm
@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 
 object Ui {
@@ -83,6 +84,26 @@ open class Box(protected val context: Context, val column: LinearLayout) {
     fun button(value: String, main: Boolean = true, tone: Int = R.color.accent, work: () -> Unit) = add(press(value, main, tone, work), 14)
 
     fun busy() = add(ProgressBar(context), 28)
+
+    /** Name und Erklärung links, Schalter rechts. [work] bekommt, was die Person will; gezeichnet wird danach neu. */
+    @android.annotation.SuppressLint("UseSwitchCompatOrMaterialCode")
+    fun toggle(title: String, below: String, on: Boolean, enabled: Boolean = true, work: (Boolean) -> Unit) = add(LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        val texts = Box(context, LinearLayout(context).apply { orientation = LinearLayout.VERTICAL })
+        texts.text(title, R.color.ink, 17f).apply { typeface = MEDIUM; isAccessibilityHeading = true }
+        if (below.isNotEmpty()) texts.text(below, size = 14f, top = 2)
+        addView(texts.column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = Ui.dp(context, 12) })
+        addView(Switch(context).apply {
+            isChecked = on
+            isEnabled = enabled
+            contentDescription = title
+            minHeight = Ui.dp(context, 48)
+            val marks = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = ColorStateList(marks, intArrayOf(color(R.color.accent), color(R.color.soft)))
+            trackTintList = ColorStateList(marks, intArrayOf(color(R.color.accent), color(R.color.soft)))
+            setOnCheckedChangeListener { _, wanted -> work(wanted) }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }, 0)
 
     fun press(value: String, main: Boolean, tone: Int = R.color.accent, work: () -> Unit) = Button(context).apply {
         text = value

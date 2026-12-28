@@ -2,10 +2,11 @@
 // Datei:        lib/ui/widgets.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Gemeinsame Bausteine: Lade-/Fehler-/Leer-Zustand, Zeitangaben,
-//               Kacheln, Abzeichen, Hinweis bei unverschlüsselter Verbindung.
+//               Kacheln, Abzeichen, Hinweiskarten, Hinweis bei unverschlüsselter
+//               Verbindung.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -320,6 +321,33 @@ class Pill extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Hinweis als Karte: Symbol, Überschrift, Text und darunter die Knöpfe dazu.
+class NoteCard extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String text;
+  final List<Widget> actions;
+  const NoteCard(this.icon, this.color, this.title, this.text, {super.key, this.actions = const []});
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(top: 8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: color),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, style: context.tt.titleMedium)),
+            ]),
+            if (text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(text)),
+            if (actions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 4, children: actions)),
+          ]),
+        ),
+      );
 }
 
 class SeverityDot extends StatelessWidget {
