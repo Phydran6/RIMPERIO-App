@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Records.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
- * Beschreibung: Kontakte, Kalender, Anrufliste und Hintergrundbild sichern und zurückholen (nur Family): Zustimmung der Person, Weg zum Server, Anrufliste, Hintergrundbild.
+ * Version:      2026.12.28.20.19.00
+ * Beschreibung: Kontakte, Kalender, Anrufliste, SMS und Hintergrundbild sichern und zurückholen (nur Family): Zustimmung der Person, Weg zum Server, Anrufliste, Hintergrundbild.
  */
 package de.phytech.rimperio.mdm
 
@@ -14,20 +14,13 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.provider.CallLog
-import android.util.JsonReader
-import android.util.JsonToken
-import android.util.JsonWriter
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.GregorianCalendar
 import java.util.concurrent.locks.ReentrantLock
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -45,24 +38,17 @@ abstract class Record(val key: String, val label: String, val about: String, val
     abstract fun restore(context: Context, source: File): String
 
     /** Warum kann dieses Handy das nicht? "" = es kann. */
-    open fun obstacle(): String = ""
+    open fun obstacle(context: Context): String = ""
 
     /** Hat Android zugestimmt? */
     open fun permitted(context: Context) = permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    companion object {
-        val ALL: List<Record> by lazy { listOf(Contacts, Agenda, Calls, Wallpaper) }
-        fun of(key: String) = ALL.firstOrNull { it.key == key }
+    /** Und reicht das, um einen Stand zurückzuholen? */
+    open fun ready(context: Context) = permitted(context)
 
-        /** „3 neu, 2 ergänzt, 40 schon da“ */
-        fun said(fresh: Int, more: Int, there: Int, failed: Int, why: String): String {
-            if (fresh + more + there == 0 && failed > 0) throw Problem(why.ifEmpty { "Android hat nichts davon angenommen" })
-            return listOfNotNull(
-                if (fresh > 0 || more + there == 0) "$fresh neu" else null,
-                if (more > 0) "$more ergänzt" else null,
-                if (there > 0) "$there schon da" else null,
-                if (failed > 0) "$failed nicht möglich${if (why.isEmpty()) "" else " ($why)"}" else null).joinToString(", ")
-        }
+    companion object {
+        val ALL: List<Record> by lazy { listOf(Contacts, Agenda, Calls, Sms, Wallpaper) }
+        fun of(key: String) = ALL.firstOrNull { it.key == key }
     }
 }
 
@@ -79,7 +65,7 @@ class Saves(private val context: Context, private val store: Store = Store(conte
     val locked get() = store.policy.has("family")
 
     /** Das möchte die Verwaltung sichern, und das Handy kann es. */
-    fun wanted(): List<String> = rules?.optJSONArray("data").strings().filter { Record.of(it)?.obstacle()?.isEmpty() == true } +
+    fun wanted(): List<String> = rules?.optJSONArray("data").strings().filter { Record.of(it)?.obstacle(context)?.isEmpty() == true } +
         listOfNotNull(if (folders.isEmpty() || Build.VERSION.SDK_INT < 30) null else if (everything) FILES else MEDIA)
 
     /** null = noch nicht gefragt. */
@@ -142,7 +128,7 @@ class Records(private val context: Context, private val store: Store = Store(con
     class Result(val count: Int, val fresh: Boolean, val note: String)
 
     fun save(record: Record): Result = ONE.withLock {
-        record.obstacle().takeIf { it.isNotEmpty() }?.let { throw Problem(it) }
+        record.obstacle(context).takeIf { it.isNotEmpty() }?.let { throw Problem(it) }
         val file = File(context.cacheDir, "stand-${record.key}")
         try {
             val found = record.write(context, file)
@@ -162,8 +148,8 @@ class Records(private val context: Context, private val store: Store = Store(con
     fun restore(id: Int, asked: Boolean = false): String = ONE.withLock {
         val item = JSONObject(Api(store).get("$PATH/$id"))
         val record = Record.of(item.getString("kind")) ?: throw Problem("Diese Fassung der Verwaltungs-App kennt das noch nicht")
-        record.obstacle().takeIf { it.isNotEmpty() }?.let { throw Problem(it) }
-        if (!record.permitted(context) || !asked && Saves(context, store).state(record.key) == Saves.OFF)
+        record.obstacle(context).takeIf { it.isNotEmpty() }?.let { throw Problem(it) }
+        if (!record.ready(context) || !asked && Saves(context, store).state(record.key) == Saves.OFF)
             throw Problem("${record.label}: Am Handy fehlt die Erlaubnis. Dort in RIMPERIO Verwaltung unter „Sicherung“ einschalten")
         val file = File(context.cacheDir, "stand-$id")
         try {
@@ -186,66 +172,7 @@ class Records(private val context: Context, private val store: Store = Store(con
     }
 }
 
-// --- Lesen und Schreiben ----------------------------------------------------------------------
-internal fun ContentResolver.each(uri: Uri, columns: Array<String>, where: String? = null, sort: String? = null, work: (Cursor) -> Unit) {
-    (query(uri, columns, where, null, sort) ?: throw Problem("Android gibt diese Daten gerade nicht heraus")).use { while (it.moveToNext()) work(it) }
-}
-
-/** Gepacktes JSON. Geschrieben wird Stück für Stück: Tausende Kontakte mit Bild passen nicht in den Speicher der App. */
-internal fun pack(target: File, format: String, fill: (JsonWriter) -> Unit) =
-    JsonWriter(GZIPOutputStream(target.outputStream()).bufferedWriter()).use { out ->
-        out.beginObject().name("format").value(format).name("version").value(1)
-        fill(out)
-        out.endObject()
-        Unit
-    }
-
-/** Nur was etwas sagt: Leeres und „nein“ bleiben weg. */
-internal fun JsonWriter.field(name: String, value: Any?) {
-    when (value) {
-        null, "", false -> Unit
-        is String -> name(name).value(value)
-        is Number -> name(name).value(value)
-        is Boolean -> name(name).value(value)
-        is List<*> -> if (value.isNotEmpty()) { name(name); element(value) }
-        else -> throw IllegalArgumentException(name)
-    }
-}
-
-private fun JsonWriter.element(value: Any?) {
-    when (value) {
-        null -> nullValue()
-        is String -> value(value)
-        is Number -> value(value)
-        is List<*> -> { beginArray(); value.forEach { element(it) }; endArray() }
-        else -> throw IllegalArgumentException(value.toString())
-    }
-}
-
-/** Jedes Element der Liste [name] aus einem gesicherten Stand. */
-internal fun unpack(source: File, name: String, work: (JSONObject) -> Unit) = JsonReader(GZIPInputStream(source.inputStream()).bufferedReader()).use { input ->
-    input.beginObject()
-    while (input.hasNext()) {
-        if (input.nextName() != name) { input.skipValue(); continue }
-        input.beginArray()
-        while (input.hasNext()) (input.element() as? JSONObject)?.let(work)
-        input.endArray()
-    }
-}
-
-private fun JsonReader.element(): Any = when (peek()) {
-    JsonToken.BEGIN_OBJECT -> JSONObject().also { out -> beginObject(); while (hasNext()) out.put(nextName(), element()); endObject() }
-    JsonToken.BEGIN_ARRAY -> JSONArray().also { out -> beginArray(); while (hasNext()) out.put(element()); endArray() }
-    JsonToken.BOOLEAN -> nextBoolean()
-    JsonToken.NUMBER -> nextString().let { it.toLongOrNull() ?: it.toDouble() }
-    JsonToken.NULL -> { nextNull(); JSONObject.NULL }
-    else -> nextString()
-}
-
-/** Fehlt das Feld oder ist es leer: null. */
-internal fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).ifEmpty { null }
-internal fun JSONObject.number(name: String): Long? = if (isNull(name)) null else optString(name).toLongOrNull()
-
+// --- Viele auf einmal -------------------------------------------------------------------------
 /**
  * Viele Einträge am Stück schreiben – einzeln dauerte es bei Tausenden viele Minuten. Kontakte und Kalender nehmen einen Stapel ganz oder
  * gar nicht an (darum keine Schritte mit „yield“). Lehnen sie ihn ab, geht er Eintrag für Eintrag noch einmal hinein: So hält einer die
@@ -350,7 +277,7 @@ object Wallpaper : Record("wallpaper", "Hintergrundbild", "Die Bilder von Start-
     private const val HOME = "home"
     private const val LOCK = "lock"
 
-    override fun obstacle() = if (Build.VERSION.SDK_INT < 30) "Das Hintergrundbild gibt Android erst ab Fassung 11 heraus" else ""
+    override fun obstacle(context: Context) = if (Build.VERSION.SDK_INT < 30) "Das Hintergrundbild gibt Android erst ab Fassung 11 heraus" else ""
     override fun permitted(context: Context) = Backup.access()
 
     /** Bewegte Hintergründe sind Apps, kein Bild. */

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.01.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -76,10 +76,11 @@ open class MainActivity : Activity() {
     /** Ohne Arbeitsprofil hält niemand die Verbindung offen: Wer die App öffnet, will den aktuellen Stand sehen. */
     private fun catchUp() {
         if (!store.enrolled) return
+        Schedule.keep(applicationContext)
         // Gerade eine Freigabe erteilt? Darauf wartet vielleicht eine Einstellung oder die Sicherung.
         val granted = store.policy.has("controls") && Access.state(this).toString() != store.json("access_told").toString() ||
             Saves(this, store).report().toString() != store.json(Saves.TOLD).toString()
-        if (!granted && (managing || System.currentTimeMillis() - store.lastContact < 2 * 60_000)) return
+        if (!granted && (managing || System.currentTimeMillis() - store.lastContact < 10_000)) return
         thread {
             runCatching { Engine.sync(applicationContext) }.onFailure { store.log("Abgleich beim Öffnen: $it") }
             runOnUiThread { if (!isDestroyed && !working) show() }
@@ -100,7 +101,7 @@ open class MainActivity : Activity() {
     }
 
     protected fun show() {
-        val page = Page(this)
+        val page = Page(this, if (store.enrolled) "stand" else "")
         when {
             store.enrolled -> status(page)
             store.code.isEmpty() -> welcome(page)
@@ -148,6 +149,7 @@ open class MainActivity : Activity() {
         }
         if (managing) later(page)
         discard(page)
+        spare(page)
     }
 
     private fun askLink() {
@@ -405,6 +407,7 @@ open class MainActivity : Activity() {
         obsolete(page)
         consent(page)
         moving(page)
+        Addon.after(page, this, store, ::show)
         if (!managing) { leftover(page); waiting(page) }
         grants(page)
         steering(page)
@@ -427,6 +430,7 @@ open class MainActivity : Activity() {
             button("Jetzt abgleichen", main = false) { background { Engine.sync(applicationContext) } }
         }
         backup(page)
+        spare(page)
         shop(page)
         sees(page)
         help(page)
@@ -593,9 +597,16 @@ open class MainActivity : Activity() {
         val data = Record.ALL.filter { it.key in saves.wanted() && saves.state(it.key) == Saves.OK }
         if (data.isNotEmpty()) point("✓", "${data.joinToString(", ") { it.label }}: verschlüsselt gesichert, zu sehen ist nur die Anzahl", R.color.good)
         val open = plain && !store.enrolled            // vor der Anmeldung sind die Vorgaben noch nicht da
-        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps, Dateien, Kontakte, Termine und Anrufliste – soweit Sie das hier erlauben", R.color.good)
-        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}Nachrichten, ${if (Calls in data || open) "" else "Anrufe, "}Passwörter und was Sie in Apps tun"
+        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps, Dateien, Kontakte, Termine, Anrufliste und SMS – soweit Sie das hier erlauben", R.color.good)
+        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}${if (Sms in data || open) "Chats" else "Nachrichten"}, ${if (Calls in data || open) "" else "Anrufe, "}Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
+    }
+
+    private fun spare(page: Page) = Addon.card(page, this, store) {
+        background {
+            val trouble = runCatching { Apps(applicationContext, store).uninstall(Addon.NAME) }.exceptionOrNull() ?: return@background
+            runOnUiThread { if (!isDestroyed) say("Das hat nicht geklappt", Engine.explain(trouble)) }
+        }
     }
 
     /** Die Verwaltung hat einen gesicherten Stand für dieses Handy bereitgelegt. */
@@ -650,7 +661,7 @@ open class MainActivity : Activity() {
             last.optJSONArray("failed").objects().firstOrNull { it.optString("package").isEmpty() }?.let { text("${it.optString("name")}: ${it.optString("text")}", R.color.warn) }
             last.optJSONArray("failed").objects().count { it.optString("package").isNotEmpty() }.takeIf { it > 0 }?.let { text(if (it == 1) "Eine App ist nicht vollständig gesichert." else "$it Apps sind nicht vollständig gesichert.", R.color.warn) }
             val data = last.optJSONObject("data") ?: JSONObject()
-            for (key in data.keyList()) data.getJSONObject(key).optString("error").takeIf { it.isNotEmpty() }?.let { text("${Saves.label(key)}: $it", R.color.warn) }
+            for (key in wanted) data.optJSONObject(key)?.optString("error").orEmpty().takeIf { it.isNotEmpty() }?.let { text("${Saves.label(key)}: $it", R.color.warn) }
             point("✓", if (files && !blind) "Apps, ihre Rechte und Dateien" else "Apps und ihre Rechte", R.color.good)
             for ((state, mark) in listOf(Saves.OK to "✓", Saves.OFF to "–")) wanted.filter { saves.state(it) == state }.takeIf { it.isNotEmpty() }?.let { keys ->
                 point(mark, keys.joinToString(", ") { Saves.label(it) } + if (state == Saves.OFF) " – ausgeschaltet" else "", if (state == Saves.OK) R.color.good else R.color.soft)

@@ -45,6 +45,12 @@ object Schedule {
         Stay.plan(context)
     }
 
+    /** „Beenden erzwingen“ und manche Akku-Sparfunktion verwerfen alles Geplante. Beim nächsten Öffnen der App steht es wieder. */
+    fun keep(context: Context) {
+        if (context.getSystemService(JobScheduler::class.java).getPendingJob(JOB) == null) start(context)
+        backup(context, Store(context).policy.has("app_backup"))
+    }
+
     /** Einmal am Tag Apps sichern: im WLAN und am Ladekabel, also meist nachts. */
     fun backup(context: Context, on: Boolean) {
         val jobs = context.getSystemService(JobScheduler::class.java)

@@ -2,8 +2,8 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
- * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
+ * Version:      2026.12.28.20.19.00
+ * Beschreibung: Bau der Verwaltungs-App (Zusatz-App für SMS: sms/build.gradle.kts). Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
 
@@ -14,12 +14,20 @@ plugins {
 
 fun load(name: String) = Properties().apply { file(name).takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 
-val agent = load("agent.properties")
+val versions = load("agent.properties")
 val signing = load("../key.properties")
-val semver = agent.getProperty("version").orEmpty()
-// Je Stelle höchstens 999, sonst liefen die Stellen im Versionscode ineinander.
-require(Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){2}""").matches(semver)) { "agent.properties: version muss MAJOR.MINOR.PATCH sein (z. B. 1.7.0), ist aber „$semver“" }
-val parts = semver.split(".").map { it.toInt() }
+
+/** Fassung [name] aus agent.properties und der Versionscode dazu (1.10.0 → 1010000). */
+fun version(name: String): Pair<String, Int> {
+    val semver = versions.getProperty(name).orEmpty()
+    // Je Stelle höchstens 999, sonst liefen die Stellen im Versionscode ineinander.
+    require(Regex("""(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){2}""").matches(semver)) { "agent.properties: $name muss MAJOR.MINOR.PATCH sein (z. B. 1.7.0), ist aber „$semver“" }
+    return semver to semver.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
+}
+val main = version("version")
+// Für sms/build.gradle.kts: dieselbe Unterschrift – daran erkennen sich die beiden Apps.
+extra["sms"] = version("sms")
+extra["signing"] = signing
 
 android {
     namespace = "de.phytech.rimperio.mdm"
@@ -29,8 +37,8 @@ android {
         applicationId = "de.phytech.rimperio.mdm"
         minSdk = 28
         targetSdk = 36
-        versionName = semver
-        versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+        versionName = main.first
+        versionCode = main.second
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("upload") {
@@ -50,6 +58,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Oberfläche und Dateiformat teilt sich die App mit sms/.
+    sourceSets["main"].kotlin.srcDir("src/shared/kotlin")
+    sourceSets["main"].res.srcDir("src/shared/res")
     // Keine Liste der Bibliotheken in der APK (verschlüsselter Block von Google).
     dependenciesInfo {
         includeInApk = false

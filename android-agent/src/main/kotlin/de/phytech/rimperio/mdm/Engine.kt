@@ -120,6 +120,7 @@ object Engine {
                     commands.any { it.optString("kind") == "refresh" } && store.policy.optJSONObject("report")?.optBoolean("details") == true
                 if (fresh == null && commands.isEmpty() && !apps && !details) {
                     Logs.send(context, store)
+                    Addon.update(context, store)
                     Apps(context, store).updateSelf(store.policy.optJSONObject("agent"))
                     return true
                 }
@@ -267,7 +268,7 @@ object Leaving {
         store.policy = JSONObject()
         Family.step(context)
         runCatching { Policy(context, store).apply(JSONObject()) }.onFailure { store.log("Zurücknehmen: ${it.message}") }
-        for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
+        for (name in apps + Addon.NAME) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
             runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }
         store.clear()
         Logs.clear(context)

@@ -33,15 +33,16 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   App den *Nutzungsdatenzugriff* – den schaltet man am Gerät in der App ein. Zeiten und Pause gehen ohne.
 - **Sicherungen** (nur Family, [Bedienung](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#sicherungen-family)):
   einmal am Tag im WLAN am Ladekabel, nur was sich geändert hat – Apps mit Rechten und abgelegten Dateien, Bilder und auf Wunsch alle
-  Dateien, Kontakte, Kalender, Anrufliste, Hintergrundbild. Das Innenleben einer App gibt Android nicht heraus.
+  Dateien, Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild. Das Innenleben einer App gibt Android nicht heraus.
 - **Gesichert wird nur, was die Person erlaubt.** Einschalten kann es nur die Verwaltung, erlauben nur die Person (*Ansehen und
   entscheiden*), auch auf vollständig verwalteten Geräten. Rechte erteilt sich die App dafür nie selbst, Android fragt nach. Ausschalten und
   Löschen auf dem Server geht jederzeit, auf einem Kindergerät nur in der Verwaltung.
 - **Beim Zurückholen kommt nur dazu, was fehlt.** Erst wird alles geladen und geprüft, dann etwas geändert. Kontakte, Termine und Anrufe, die es
   schon gibt, bleiben; Dateien bekommen bei gleichem Namen einen Zusatz.
-- **Keine SMS.** Apps, die `READ_SMS` oder `RECEIVE_SMS` anmelden, sperrt Google Play Protect in vielen Ländern beim Installieren aus Browser,
-  Messenger oder Dateimanager ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)). Diese Rechte darf das
-  Manifest deshalb nie enthalten.
+- **SMS nur über die [Zusatz-App](#zusatz-app-rimperio-sms).** Apps, die `READ_SMS` oder `RECEIVE_SMS` anmelden, sperrt Google Play Protect in
+  manchen Ländern beim Installieren aus Browser, Messenger oder Dateimanager
+  ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)). Diese Rechte darf das Manifest der Verwaltungs-App
+  deshalb nie enthalten: Sonst ließe sich mit den SMS gleich die ganze Verwaltung nicht installieren.
 - **Das Handy bleibt kühl.** Die Sicherung läuft mit niedrigem Vorrang und macht Pause, solange der Akku 40 °C oder mehr hat oder Android
   drosselt. Die Richtlinie wird nur neu angewendet, wenn sich an ihr etwas geändert hat; was ein Gerät ablehnt, versucht die App stündlich.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
@@ -63,6 +64,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Media.kt` | Bilder und Dateien: abgleichen, hochladen, Gelöschtes zurücklegen |
 | `Records.kt` | Kontakte, Kalender, Anrufliste, Hintergrundbild: Zustimmung je Art, Weg zum Server und zurück |
 | `Contacts.kt`, `Agenda.kt` | Kontakte und Kalender lesen und wieder eintragen, ohne Doppelte |
+| `Addon.kt` | SMS über die Zusatz-App: installieren, fragen, abholen, zurückbringen, entfernen |
 | `Transfer.kt` | alles von einem anderen Handy holen, auch nach einer Unterbrechung weiter |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
@@ -72,13 +74,42 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Logs.kt` | eigenes Protokoll, Sicherheits- und Netzwerkprotokoll von Android; wartet auf dem Gerät, bis der Server bestätigt |
 | `Setup.kt`, `Admin.kt` | Einrichtung: Einladung, Arbeitsprofil, Hindernisse, Stand an den Server |
 | `Access.kt` | Freigaben ohne Arbeitsprofil; Rückfragen von Android nur, wenn die App vorn ist |
-| `Screens.kt`, `SavesScreen.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
+| `Screens.kt`, `SavesScreen.kt` | Seiten auf dem Gerät (die Tests zeichnen sie nach `build/seiten`) |
+| [`src/shared/`](src/shared) | was beide Apps nutzen: `Ui.kt` (Bausteine der Seiten), `Pack.kt` (Dateiformat der Stände), Farben, Symbole |
+| [`sms/`](sms) | Zusatz-App „RIMPERIO SMS“ |
+
+## Zusatz-App „RIMPERIO SMS“
+
+Eigenes Modul, eigene APK (`de.phytech.rimperio.sms`), nur für Familien. Sie liest SMS und reicht sie weiter, sonst nichts.
+
+- **Getrennt, damit eine Sperre nur die SMS trifft.** Aufs Handy kommt sie erst, wenn die Person dem Sichern der SMS zustimmt; dann lädt die
+  Verwaltungs-App sie vom eigenen Server.
+- **Kein Internet, kein Versand.** Im Manifest stehen nur `READ_SMS` und `RECEIVE_SMS`. Das zweite braucht sie für die eine Minute, in der sie
+  beim Zurückholen die SMS-App des Handys ist: Kommt dann eine SMS, landet sie im Eingang.
+- **Ein einziger Zugang** (`Door.kt`), und nur für die Verwaltungs-App mit derselben Unterschrift.
+- **Zurückholen** (`Restore.kt`, `Role.kt`): Eintragen darf Android zufolge nur die SMS-App des Handys. Die Teile, die es dafür braucht, sind sonst
+  ausgeschaltet. Die Person tippt auf *Zurückholen* und bestätigt den Wechsel.
+- **Und zurück** geht es ab Android 10 ohne Frage: Die App schaltet die Teile aus. Nach ein paar Sekunden nimmt Android ihr die Aufgabe ab, setzt
+  die SMS-App ab Werk ein und beendet die Zusatz-App. War vorher eine andere App dran, zeigt die Verwaltungs-App den Weg in die Einstellungen
+  (`Addon.after`). Android 9 fragt beim Zurückgeben noch einmal.
+- **SMS, die währenddessen kommen,** trägt die Zusatz-App ein, solange sie die SMS-App ist; darum bleibt ihr Empfang bis zuletzt an. Im
+  Augenblick des Wechsels selbst nimmt Android von keiner App etwas an. Im Dauertest auf dem Emulator (alle zwei Sekunden eine SMS) fehlten
+  danach 2 von 42, je eine beim Hin- und beim Rückwechsel. Verhindern lässt sich das nicht, darum weist die Seite vorher darauf hin.
+- Nicht dabei: Bilder in Nachrichten (MMS) und Chats über RCS.
+
+| Datei | Zweck |
+|-------|-------|
+| `Messages.kt` | SMS lesen und eintragen, ohne Doppelte |
+| `Restore.kt` | Ablauf des Zurückholens: Stand entgegennehmen, melden, wie weit es ist |
+| `Role.kt` | für diese Zeit die SMS-App sein und es wieder abgeben |
+| `Door.kt` | Zugang für die Verwaltungs-App |
+| `SmsActivity.kt` | die einzige Seite |
 
 ## Bauen
 
 ```bash
 cd android-agent
-./gradlew lintRelease testReleaseUnitTest assembleRelease
+./gradlew lintRelease testReleaseUnitTest assembleRelease   # beide Apps
 ```
 
 Signiert wird mit `../key.properties` (derselbe Schlüssel wie die App), sonst mit dem Debug-Schlüssel. **Ein Gerät nimmt nur
@@ -87,9 +118,10 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 ## Version
 
 [Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
-[`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR. Bei jeder Änderung
-anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab. Der Versionscode entsteht daraus
-(1.10.0 → 1010000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
+[`agent.properties`](agent.properties), für die Zusatz-App `sms=`. Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR.
+Bei jeder Änderung anheben, bei einer in `src/shared` beide – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab.
+Der Versionscode entsteht daraus (1.10.0 → 1010000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem
+Server beim Gerät.
 
 ## Logo
 
@@ -107,5 +139,6 @@ veröffentlicht: [Hinweise für Entwickler](https://developers.google.com/androi
 von einem registrierten Entwickler stammen. Sonst lassen sie sich nur noch mit einer Freischaltung am Handy oder per ADB installieren
 **und aktualisieren** – das träfe jedes Handy, das diese App von selbst aktualisiert. Zu tun, vorher und einmal:
 
-- Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` samt Signaturschlüssel eintragen, ebenso die RIMPERIO-App als APK.
+- Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` und `de.phytech.rimperio.sms` samt Signaturschlüssel eintragen, ebenso die
+  RIMPERIO-App als APK.
 - Ohne Play-Konsole: Konto in der Android Developer Console. Kostenlos und ohne Ausweis für höchstens 50 Geräte, sonst einmalig 25 $.

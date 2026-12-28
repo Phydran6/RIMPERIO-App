@@ -2,7 +2,7 @@
 // Datei:        lib/core/app_update.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.15.00.00
+// Version:      2026.12.28.20.19.00
 //
 // Beschreibung: App-Update aus dem GitHub-Release — wie beim Server:
 //                 * einmal täglich automatisch (beim Öffnen der App und in
@@ -126,7 +126,7 @@ class AppRelease {
     for (final a in (j['assets'] as List? ?? const [])) {
       if (a is Map<String, dynamic> &&
           '${a['name']}'.toLowerCase().endsWith('.apk') &&
-          !'${a['name']}'.startsWith('rimperio-mdm') && // Verwaltungs-App (MDM), nicht diese App
+          !'${a['name']}'.startsWith('rimperio-') && // Verwaltungs-App (rimperio-mdm) und ihre Zusatz-App (rimperio-sms), nicht diese App
           a['browser_download_url'] is String) {
         final digest = a['digest'] as String?;
         apks.add(ApkAsset(
@@ -295,7 +295,7 @@ String cleanNotes(String body) {
   final lines = <String>[];
   for (var l in const LineSplitter().convert(body)) {
     final t = l.trim();
-    if (t.startsWith('Version **') || RegExp(r'^- `RIMPERIO-.*\.(apk|aab)`').hasMatch(t)) continue;
+    if (t.startsWith('Version **') || RegExp(r'^- `RIMPERIO-.*\.(apk|aab)`', caseSensitive: false).hasMatch(t)) continue;
     l = l
         .replaceAll('**', '')
         .replaceAll('`', '')

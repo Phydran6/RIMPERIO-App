@@ -1,9 +1,9 @@
 /*
- * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
+ * Datei:        android-agent/src/shared/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
- * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
+ * Version:      2026.12.28.20.19.00
+ * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel. Auch für die Zusatz-App (sms/).
  */
 package de.phytech.rimperio.mdm
 
@@ -16,6 +16,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
@@ -127,7 +128,7 @@ open class Box(protected val context: Context, val column: LinearLayout) {
 
 /** Eine Bildschirmseite: Kopf mit Logo und Titel, darunter Karten. In jeder Schriftgröße lesbar, auf Tablets nicht überbreit. */
 @Suppress("DEPRECATION")
-class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }) {
+class Page(activity: Activity, name: String = "") : Box(activity, LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }) {
     init {
         val space = Ui.dp(activity, 20)
         val scroll = ScrollView(activity).apply { addView(column); isFillViewport = true; clipToPadding = false; setBackgroundColor(color(R.color.page)); setPadding(space, space, space, space) }
@@ -137,6 +138,16 @@ class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { or
                 insets.systemWindowInsetRight + spare, insets.systemWindowInsetBottom + space)
             insets
         }
+        // Dieselbe Seite noch einmal ([name]), etwa nach einem Abgleich: An der Stelle bleiben, an der die Person gerade liest.
+        val before = activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)
+        val place = if (name.isNotEmpty() && before?.tag == name) before.scrollY else 0
+        scroll.tag = name
+        if (place > 0) scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(view: View, left: Int, top: Int, right: Int, bottom: Int, wasLeft: Int, wasTop: Int, wasRight: Int, wasBottom: Int) {
+                view.removeOnLayoutChangeListener(this)
+                view.scrollTo(0, place)
+            }
+        })
         activity.setContentView(scroll)
     }
 
@@ -164,6 +175,9 @@ class Page(activity: Activity) : Box(activity, LinearLayout(activity).apply { or
         return add(inner, 16)
     }
 
-    /** Fassung der App (Semantic Versioning, agent.properties) – am Fuß jeder Hauptseite, auch vor der Anmeldung. */
-    fun version() = text("RIMPERIO Verwaltung · Version ${BuildInfo.version(context)}", size = 13f, top = 20).apply { gravity = Gravity.CENTER }
+    /** Name und Fassung der App (Semantic Versioning, agent.properties) – am Fuß jeder Hauptseite, auch vor der Anmeldung. */
+    fun version(): TextView {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        return text("${info.applicationInfo?.loadLabel(context.packageManager)} · Version ${info.versionName}", size = 13f, top = 20).apply { gravity = Gravity.CENTER }
+    }
 }

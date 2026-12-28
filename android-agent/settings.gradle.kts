@@ -2,8 +2,8 @@
  * Datei:        android-agent/settings.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.00.00
- * Beschreibung: Verwaltungs-App für Android (MDM) – eigenes, kleines Gradle-Projekt.
+ * Version:      2026.12.28.20.19.00
+ * Beschreibung: Verwaltungs-App für Android (MDM) – eigenes, kleines Gradle-Projekt. Darin sms/: die Zusatz-App „RIMPERIO SMS“.
  */
 pluginManagement {
     repositories {
@@ -20,3 +20,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "rimperio-mdm"
+include(":sms")
