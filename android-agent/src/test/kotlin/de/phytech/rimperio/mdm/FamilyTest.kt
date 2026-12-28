@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/FamilyTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.13.28.58
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Kindersicherung: Rechnung gegen die gemeinsamen Fälle, Sperren und Freigeben.
  */
 package de.phytech.rimperio.mdm
@@ -119,6 +119,19 @@ class FamilyTest {
         assertFalse(locked("com.game"))
         assertNull(Family.report(context, store))
         assertFalse(store.json("family_state").has("mode"))
+    }
+
+    /** Ohne volle Verwaltung lässt sich nichts sperren. Das steht einmal im Protokoll, nicht alle paar Sekunden. */
+    @Test fun sameProblemIsLoggedOnce() {
+        shadowOf(dpm).setDeviceOwner(ComponentName("andere.verwaltung", "Admin"))
+        fun said() = store.logText().lines().count { "nur auf vollständig verwalteten Geräten" in it }
+        family(open = false)
+        repeat(3) { Family.step(context) }
+        assertEquals(1, said())
+        store.policy = JSONObject().put("token", "t2")
+        Family.step(context)
+        family(open = false)
+        assertEquals("Neu zugeordnet: wieder einmal", 2, said())
     }
 
     @Test fun policyBlockStaysWhenFamilyOpens() {

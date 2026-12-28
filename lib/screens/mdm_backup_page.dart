@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_backup_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.06.48.00
+// Version:      2026.12.28.20.19.00
 //
 // Beschreibung: Sicherungen der Android-Handys einer Familie: was gesichert ist
 //               und was noch fehlt, jetzt sichern, „Alles sichern“ oder einzeln
@@ -36,6 +36,7 @@ const _icons = {
   'contacts': Icons.contacts_rounded,
   'calendar': Icons.calendar_month_rounded,
   'calls': Icons.call_rounded,
+  'sms': Icons.sms_rounded,
   'wallpaper': Icons.wallpaper_rounded,
   'settings': Icons.tune_rounded,
 };
@@ -646,7 +647,8 @@ Future<void> showBackupLimits(BuildContext context) => showDialog<void>(
           title: const Text('Was sich nicht sichern lässt'),
           content: const SingleChildScrollView(
             child: Text('Android gibt keiner App heraus, was andere Apps in ihrem Inneren speichern: Chats, Spielstände, Anmeldungen. '
-                'Auch SMS, WLAN-Kennwörter, Wecker und die Anordnung auf dem Startbildschirm bleiben außen vor.\n\n'
+                'Auch WLAN-Kennwörter, Wecker und die Anordnung auf dem Startbildschirm bleiben außen vor.\n\n'
+                'Von Nachrichten kommen nur SMS mit, keine Bilder darin (MMS) und keine Chats über RCS.\n\n'
                 'WhatsApp legt jede Nacht eine eigene Sicherung auf dem Handy ab. Die ist dabei, wenn „Dateien der Apps“ eingeschaltet ist, '
                 'und WhatsApp bietet sie nach dem Anmelden mit derselben Nummer an.\n\n'
                 'Konten wie das von Google melden Sie auf einem neuen Handy selbst wieder an.'),
@@ -785,6 +787,8 @@ class _MdmBackupSetupPageState extends State<MdmBackupSetupPage> {
           _switch('${k['label']}', '${k['text']}', _chosen(s).contains(k['key']),
               (v) => {'backup_data': [for (final other in saves.kinds) if (other['key'] == k['key'] ? v : _chosen(s).contains(other['key'])) other['key']]},
               enabled: on),
+        if (!context.session.hasCapability('mdm-sms-backup'))
+          const ListTile(enabled: false, title: Text('SMS'), subtitle: Text('Braucht den Server ab RIMPERIO 0.87.0 – bitte unter „RIMPERIO-Server“ aktualisieren.')),
       ]),
       const SectionHeader('Zurückholen'),
       _card([

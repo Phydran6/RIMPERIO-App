@@ -2,7 +2,7 @@
 // Datei:        test/mdm_backup_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.06.48.00
+// Version:      2026.12.28.20.19.00
 //
 // Beschreibung: Sicherungen der Handys gegen einen simulierten Server: „Alles
 //               sichern“ und einzelne Schalter, Zustand je Handy, jetzt
@@ -38,10 +38,11 @@ const kinds = [
   {'key': 'contacts', 'label': 'Kontakte', 'text': 'Namen, Nummern, Adressen'},
   {'key': 'calendar', 'label': 'Kalender', 'text': 'Termine und Erinnerungen'},
   {'key': 'calls', 'label': 'Anrufliste', 'text': 'Wer wann angerufen hat, keine Gespräche'},
+  {'key': 'sms', 'label': 'SMS', 'text': 'Textnachrichten, ohne Bilder'},
   {'key': 'wallpaper', 'label': 'Hintergrundbild', 'text': 'Start- und Sperrbildschirm'},
   {'key': 'settings', 'label': 'Einstellungen', 'text': 'Helligkeit, Töne, Internet'},
 ];
-const everything = ['contacts', 'calendar', 'calls', 'wallpaper', 'settings'];
+const everything = ['contacts', 'calendar', 'calls', 'sms', 'wallpaper', 'settings'];
 
 String ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
 
@@ -71,6 +72,7 @@ void _reset() {
     _brief('contacts', 'ok', text: '214 Kontakte'),
     _brief('calendar', 'grant'),
     _brief('calls', 'error', text: '90 Anrufe', error: 'Android gibt die Liste gerade nicht heraus.'),
+    _brief('sms', 'ok', text: '318 SMS'),
     _brief('wallpaper', 'empty', error: 'Auf dem Handy gibt es davon nichts.'),
     _brief('settings', 'ok', text: '41 Einstellungen'),
   ]);
@@ -117,13 +119,18 @@ Object? _route(http.Request r) {
         'kinds': [
           for (final k in kinds)
             {
-              'key': k['key'], 'label': k['label'], 'private': true, 'state': 'ok', 'error': '',
-              'versions': k['key'] == 'contacts' ? [_version(31, 'contacts', '214 Kontakte', 1, same: false), _version(30, 'contacts', '213 Kontakte', 4)] : [],
+              'key': k['key'], 'label': k['label'], 'private': true, 'attended': k['key'] == 'sms', 'state': 'ok', 'error': '',
+              'versions': [
+                if (k['key'] == 'contacts') ...[_version(31, 'contacts', '214 Kontakte', 1, same: false), _version(30, 'contacts', '213 Kontakte', 4)],
+                if (k['key'] == 'sms') _version(50, 'sms', '318 SMS', 1),
+              ],
             },
         ],
       };
     case 'POST /api/mdm/data/31/restore':
       return {'text': 'Das Handy holt den Stand jetzt.'};
+    case 'POST /api/mdm/data/50/restore':
+      return {'text': 'Am Handy erscheint gleich ein Hinweis. Dort antippen.'};
     case 'GET /api/mdm/devices/8/backups':
       return {
         ...papa, 'last': {...papa['last'] as Map, 'failed': [{'package': 'org.kaputt', 'name': 'Kaputt', 'text': 'Datei nicht lesbar'}]},
@@ -142,6 +149,7 @@ Object? _route(http.Request r) {
         'reason': '', 'same_person': same, 'manual': true, 'apps': {'count': 1, 'size': 50000000}, 'files': {'count': 1, 'size': 2400000}, 'running': order,
         'data': [
           {..._version(40, 'contacts', 'ein Kontakt', 1), 'possible': same},
+          if (!same) {..._version(42, 'sms', '318 SMS', 1), 'label': 'SMS', 'possible': false, 'reason': 'Braucht „RIMPERIO Verwaltung“ ab 1.11.0.'},
           {..._version(41, 'settings', '41 Einstellungen', 1), 'label': 'Einstellungen', 'possible': true},
         ],
       };
@@ -165,7 +173,8 @@ Object? _route(http.Request r) {
 
 final _dot = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
 
-Session _session({bool old = false}) {
+/// [old]: Server vor 0.86.0, [sms]: ab 0.87.0.
+Session _session({bool old = false, bool sms = true}) {
   final s = Session();
   s.server = ServerAddress.parse('https://rmm.test');
   s.api = Api(s.server!, token: 'x', client: MockClient((r) async {
@@ -178,17 +187,17 @@ Session _session({bool old = false}) {
     return http.Response.bytes(utf8.encode(jsonEncode(_route(r))), 200, headers: {'content-type': 'application/json'});
   }));
   s.bootstrap = {
-    'server': {'capabilities': ['mdm', 'mdm-app-backup', if (!old) ...['mdm-data-backup', 'backup-mobile', 'backup-multi-target']], 'version': 'test'},
+    'server': {'capabilities': ['mdm', 'mdm-app-backup', if (!old) ...['mdm-data-backup', if (sms) 'mdm-sms-backup', 'backup-mobile', 'backup-multi-target']], 'version': 'test'},
     'user': {'username': 'admin', 'is_admin': true, 'role': 'admin'},
   };
   return s;
 }
 
-Future<void> _show(WidgetTester t, Widget page, {bool old = false}) async {
+Future<void> _show(WidgetTester t, Widget page, {bool old = false, bool sms = true}) async {
   t.view.physicalSize = const Size(1080, 5000);
   t.view.devicePixelRatio = 2.5;
   addTearDown(t.view.reset);
-  await t.pumpWidget(SessionScope(session: _session(old: old), child: MaterialApp(theme: RimTheme.dark(), home: page)));
+  await t.pumpWidget(SessionScope(session: _session(old: old, sms: sms), child: MaterialApp(theme: RimTheme.dark(), home: page)));
   await t.pumpAndSettle();
 }
 
@@ -209,7 +218,7 @@ void main() {
   test('Was fehlt noch?', () {
     expect(backupGaps(settings, kinds), isEmpty);
     expect(backupGaps({'app_backup': true, 'backup_files': true, 'backup_media': true, 'backup_data': ['calls']}, kinds),
-        ['alle übrigen Dateien', 'Kontakte', 'Kalender', 'Hintergrundbild', 'Einstellungen']);
+        ['alle übrigen Dateien', 'Kontakte', 'Kalender', 'SMS', 'Hintergrundbild', 'Einstellungen']);
     final open = backupTrouble(papa);
     expect(open.consent, ['Kalender', 'Bilder und Dateien']);
     expect(open.other, ['Anrufliste: Android gibt die Liste gerade nicht heraus.']);
@@ -239,6 +248,7 @@ void main() {
     expect(find.text('Am Handy noch erlauben'), findsOneWidget);
     expect(find.textContaining('Kalender, Bilder und Dateien: Dazu fehlt das Ja der Person.'), findsOneWidget);
     expect(find.text('214 Kontakte · vor 3 h'), findsOneWidget);
+    expect(find.text('318 SMS · vor 3 h'), findsOneWidget);
     expect(find.text('Am Handy noch nicht erlaubt'), findsOneWidget);
     expect(find.text('Auf dem Handy gibt es davon nichts.'), findsOneWidget);
     expect(find.textContaining('Letzter Stand: 90 Anrufe · vor 3 h'), findsOneWidget);
@@ -271,6 +281,27 @@ void main() {
     await _tap(t, 'Alle Stände löschen');
     await _tap(t, 'Löschen');
     expect(requests.lastWhere((r) => r.method == 'DELETE').url.toString(), endsWith('/api/mdm/devices/8/data?kind=contacts'));
+  });
+
+  testWidgets('SMS: zurück geht es am Handy weiter', (t) async {
+    await _show(t, const MdmDataPage(id: 8, name: 'Papas Handy', kind: 'sms', title: 'SMS'));
+    await _tap(t, '318 SMS');
+    expect(find.textContaining('nur, wenn die Person am Handy zustimmt'), findsWidgets);
+    await _tap(t, 'Zurückholen');
+    expect(_sent(), ['POST /api/mdm/data/50/restore', {}]);
+    expect(find.text('Es geht am Handy weiter'), findsOneWidget);
+    expect(find.text('Am Handy erscheint gleich ein Hinweis. Dort antippen.'), findsOneWidget);
+    await _tap(t, 'Verstanden');
+    expect(find.text('Es geht am Handy weiter'), findsNothing);
+  });
+
+  testWidgets('SMS brauchen einen neueren Server', (t) async {
+    await _show(t, const MdmBackupSetupPage());
+    expect(find.widgetWithText(SwitchListTile, 'SMS'), findsOneWidget);
+    expect(find.textContaining('ab RIMPERIO 0.87.0'), findsNothing);
+    await _show(t, const SizedBox());
+    await _show(t, const MdmBackupSetupPage(), sms: false);
+    expect(find.textContaining('ab RIMPERIO 0.87.0'), findsOneWidget);
   });
 
   testWidgets('Einrichtung: ein Schalter, eine Zahl, Fehler', (t) async {
@@ -345,6 +376,7 @@ void main() {
     final contacts = t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Kontakte'));
     expect((contacts.value, contacts.onChanged), (false, null));
     expect(find.textContaining('Nur auf ein Handy derselben Person.'), findsOneWidget);
+    expect(find.text('Braucht „RIMPERIO Verwaltung“ ab 1.11.0.'), findsOneWidget);     // den Grund nennt der Server
     expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Einstellungen')).value, isTrue);
   });
 

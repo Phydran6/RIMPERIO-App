@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Datei: android-agent/sms/src/main/AndroidManifest.xml · Projekt: RIMPERIO-App · Autor: Phydran6
+     Beschreibung: Zusatz-App „RIMPERIO SMS“: liest SMS und gibt sie nur an „RIMPERIO Verwaltung“ weiter. Kein Internet, kein Versand. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Nur für die Minute, in der die App beim Zurückholen die SMS-App des Handys ist: Kommt dann eine SMS, trägt sie sie in den Eingang ein. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <queries>
+        <package android:name="de.phytech.rimperio.mdm" />
+        <!-- Name der SMS-App, die nach dem Zurückholen wieder dran ist -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:enableOnBackInvokedCallback="false"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="RIMPERIO SMS"
+        android:supportsRtl="true"
+        android:theme="@style/App"
+        tools:targetApi="36">
+
+        <!-- Einziger Zugang. Wer fragt, prüft Door.kt: nur „RIMPERIO Verwaltung“ mit derselben Unterschrift. -->
+        <provider
+            android:name="de.phytech.rimperio.sms.Door"
+            android:authorities="de.phytech.rimperio.sms"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <activity
+            android:name="de.phytech.rimperio.sms.SmsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Eintragen darf SMS nur die SMS-App des Handys, und die muss das Folgende mitbringen. Eingeschaltet ist es nur, solange zurückgeholt wird (Role.kt). -->
+        <activity-alias
+            android:name="de.phytech.rimperio.sms.Compose"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity="de.phytech.rimperio.sms.SmsActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </activity-alias>
+        <receiver
+            android:name="de.phytech.rimperio.sms.Incoming"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="de.phytech.rimperio.sms.Pushed"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="de.phytech.rimperio.sms.Quick"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

@@ -2,12 +2,12 @@
 // Datei:        lib/screens/mdm_restore_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.06.48.00
+// Version:      2026.12.28.20.19.00
 //
 // Beschreibung: Gesichertes eines Android-Handys zurückholen: Kontakte,
-//               Kalender, Anrufliste, Hintergrundbild und Einstellungen nach
-//               Stand, einzelne Apps, und alles zusammen auf ein anderes Handy
-//               (neu, zurückgesetzt oder das alte ist kaputt). Quelle:
+//               Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen
+//               nach Stand, einzelne Apps, und alles zusammen auf ein anderes
+//               Handy (neu, zurückgesetzt oder das alte ist kaputt). Quelle:
 //               /api/mdm/devices/{id}/{data,backups,transfer} (ab Server 0.86.0,
 //               Fähigkeit „mdm-data-backup“; Apps schon ab 0.70.0).
 // ---------------------------------------------------------------------------
@@ -39,8 +39,17 @@ String _on(String? iso) {
 
 String _files(int n) => n == 1 ? 'eine Datei' : '${fmtInt(n)} Dateien';
 
+/// Der Server hat alles bereitgestellt, das letzte Wort hat die Person am Handy.
+Future<void> _goOnAtThePhone(BuildContext context, String text) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+          title: const Text('Es geht am Handy weiter'),
+          content: SingleChildScrollView(child: Text(text)),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Verstanden'))],
+        ));
+
 // ---------------------------------------------------------------------------
-// Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen
+// Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild, Einstellungen
 // ---------------------------------------------------------------------------
 /// Alle Stände einer Art. Was darin steht, zeigt der Server niemandem – nur, wie viel es ist.
 class MdmDataPage extends StatelessWidget {
@@ -51,14 +60,21 @@ class MdmDataPage extends StatelessWidget {
   String get _how => switch (kind) {
         'wallpaper' => 'Das Hintergrundbild von damals ersetzt das jetzige.',
         'settings' => 'Das Handy wird so eingestellt wie damals. Was schon so ist, bleibt.',
+        'sms' => 'Dazu kommt nur, was am Handy fehlt. Eintragen lässt Android SMS nur, wenn die Person am Handy zustimmt. Dort geht es danach weiter.',
         _ => 'Dazu kommt nur, was am Handy fehlt. Was schon da ist, bleibt, wie es ist.',
       };
 
-  Future<void> _restore(BuildContext context, Map v, Future<void> Function() reload) async {
+  /// [attended]: Die Person am Handy muss mitmachen.
+  Future<void> _restore(BuildContext context, Map v, Future<void> Function() reload, {required bool attended}) async {
     if (!await confirmDialog(context, '$title zurückholen?', '${v['text']}, Stand vom ${_on(v['created_at'] as String?)}.\n\n$_how', action: 'Zurückholen') || !context.mounted) return;
     try {
       final out = await context.session.api!.postJson('/api/mdm/data/${v['id']}/restore', {});
-      if (context.mounted) showInfo(context, '${out['text']}');
+      if (!context.mounted) return;
+      if (attended) {
+        await _goOnAtThePhone(context, '${out['text']}');
+      } else {
+        showInfo(context, '${out['text']}');
+      }
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
@@ -112,14 +128,14 @@ class MdmDataPage extends StatelessWidget {
                           trailing: PopupMenuButton<String>(
                             tooltip: 'Mehr',
                             onSelected: (what) => what == 'restore'
-                                ? _restore(context, v, reload)
+                                ? _restore(context, v, reload, attended: k['attended'] == true)
                                 : _delete(context, 'Diesen Stand löschen?', '/api/mdm/data/${v['id']}', reload),
                             itemBuilder: (_) => const [
                               PopupMenuItem(value: 'restore', child: Text('Zurückholen')),
                               PopupMenuItem(value: 'delete', child: Text('Vom Server löschen')),
                             ],
                           ),
-                          onTap: () => _restore(context, v, reload),
+                          onTap: () => _restore(context, v, reload, attended: k['attended'] == true),
                         ),
                       ],
                     ]),
@@ -485,13 +501,7 @@ class _MdmTransferPageState extends State<MdmTransferPage> {
         'data': [for (final k in _picked) if (k != 'apps' && k != 'files') k],
       });
       if (!mounted) return;
-      await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-                title: const Text('Es geht am Handy weiter'),
-                content: SingleChildScrollView(child: Text((out['text'] as List).join('\n\n'))),
-                actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Verstanden'))],
-              ));
+      await _goOnAtThePhone(context, (out['text'] as List).join('\n\n'));
       await _ask();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -554,7 +564,8 @@ class _MdmTransferPageState extends State<MdmTransferPage> {
     final rows = [
       if (count > 0) row('apps', 'Apps', '${count == 1 ? 'Eine App' : '$count Apps'} · ${fmtBytes(apps['size'] as num?)}${offer['manual'] == true ? '\nAndroid fragt am neuen Handy bei jeder App einmal nach.' : ''}'),
       for (final d in data)
-        row('${d['kind']}', '${d['label']}', d['possible'] == true ? '${d['text']} · ${relativeTime(d['seen_at'] as String?)}' : 'Nur auf ein Handy derselben Person. Tragen Sie dort zuerst dieselbe Person ein.',
+        row('${d['kind']}', '${d['label']}',
+            d['possible'] == true ? '${d['text']} · ${relativeTime(d['seen_at'] as String?)}' : '${d['reason'] ?? 'Nur auf ein Handy derselben Person. Tragen Sie dort zuerst dieselbe Person ein.'}',
             possible: d['possible'] == true),
       if (many > 0) row('files', 'Bilder und Dateien', '${many == 1 ? 'Eine Datei' : '${fmtInt(many)} Dateien'} · ${fmtBytes(files['size'] as num?)}\nWas schon da ist, wird übersprungen.'),
     ];

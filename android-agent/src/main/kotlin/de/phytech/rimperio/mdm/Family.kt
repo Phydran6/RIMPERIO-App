@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Family.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Kindersicherung: Plan durchsetzen, Bildschirmzeit zählen, neue Apps zurückhalten – auch ohne Netz.
  */
 package de.phytech.rimperio.mdm
@@ -107,8 +107,9 @@ object Family {
         count(context, store, family)
         val now = verdict(store) ?: return false
         val error = runCatching { enforce(context, store, family, now, force) }.exceptionOrNull()
-        if (error != null) store.log("Familie: $error")
         val state = store.json("family_state")
+        // Der nächste Schritt kommt in Sekunden: Derselbe Fehler steht nur einmal im Protokoll.
+        if (error != null && state.optString("error") != error.message.orEmpty()) store.log("Familie: $error")
         val changed = state.optString("mode") != now.mode || state.optString("reason") != now.reason
         if (changed || state.optString("error") != error?.message.orEmpty())
             store.putJson("family_state", JSONObject().put("mode", now.mode).put("reason", now.reason).put("error", error?.message.orEmpty()))
