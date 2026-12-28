@@ -2,11 +2,12 @@
 // Datei:        test/family_mdm_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.20.00.00
+// Version:      2026.12.28.12.00.00
 //
 // Beschreibung: „Familie“ und „Mobilgeräte“ gegen einen simulierten Server:
-//               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung,
-//               Bereiche und App-Sicherungen (Family).
+//               Pause, mehr Zeit, Wunsch, Regeln, Befehle, Freigabe, Einladung
+//               per E-Mail und Link, offene Einladungen, Umstellen aus einem
+//               Arbeitsprofil, Bereiche und App-Sicherungen (Family).
 //               Prüft die Anfragen, die rausgehen, und dass nichts abstürzt.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
@@ -19,6 +20,7 @@ import 'package:rimperio_app/core/api.dart';
 import 'package:rimperio_app/core/server_address.dart';
 import 'package:rimperio_app/core/session.dart';
 import 'package:rimperio_app/screens/family_page.dart';
+import 'package:rimperio_app/screens/mdm_invite_page.dart';
 import 'package:rimperio_app/screens/mdm_page.dart';
 import 'package:rimperio_app/screens/notification_open.dart';
 import 'package:rimperio_app/ui/scope.dart';
@@ -26,6 +28,48 @@ import 'package:rimperio_app/ui/theme.dart';
 
 final requests = <http.Request>[];
 Map<String, dynamic> now = {};
+
+/// Was der Server zu „Gerät hinzufügen“ sagt, und die Einladungen, die es schon gibt.
+Map<String, dynamic> options = {};
+List<Map<String, dynamic>> invites = [];
+
+Map<String, dynamic> _kind(String key, String title, String channel, {bool child = false, bool best = false, bool email = false, String blocked = ''}) => {
+      'key': key, 'title': title, 'text': 'Text zu $title', 'platform': const ['app', 'owner', 'work'].contains(channel) ? 'android' : 'apple',
+      'channel': channel, 'ownership': channel == 'work' ? 'personal' : 'company', 'child': child, 'best': best, 'email': email, 'blocked': blocked,
+    };
+
+Map<String, dynamic> _options({String mode = 'home', bool chosen = true, bool mail = true}) => {
+      'mode': mode, 'chosen': chosen, 'mail': mail, 'name': 'Familie Muster', 'address': 'https://rmm.test',
+      'children': [if (mode == 'home') {'id': 1, 'name': 'Mia'}], 'groups': [],
+      'kinds': mode == 'home'
+          ? [
+              _kind('app', 'Android-Handy, das schon benutzt wird', 'app', best: true),
+              _kind('owner', 'Android, neu oder zurückgesetzt', 'owner', child: true),
+              _kind('own', 'iPhone oder iPad', 'device', child: true, blocked: 'Dafür fehlt noch das Push-Zertifikat'),
+            ]
+          : [
+              _kind('own', 'iPhone der Firma', 'device', best: true),
+              if (chosen) _kind('work', 'Privates Android, nur der Arbeitsbereich', 'work'),
+              _kind('private', 'Privates iPhone, nur der Arbeitsbereich', 'user', email: true),
+            ],
+    };
+
+Map<String, dynamic> _invite(int id, {String step = 'waiting', String label = 'Link noch nicht geöffnet', String blocked = '', bool renewable = true, String email = 'oma@example.com'}) => {
+      'id': id, 'label': '', 'platform': 'android', 'channel': 'app', 'channel_label': 'Android ohne Arbeitsprofil', 'user_name': 'Oma', 'user_email': email,
+      'max_uses': 1, 'uses': 0, 'expires_at': '2027-01-04T10:00:00Z', 'blocked': blocked, 'renewable': renewable,
+      'progress': {'step': step, 'label': label, 'level': step == 'done' ? 'ok' : 'none', 'text': '', 'device': '', 'at': '', 'mailed': '2026-12-25T10:00:00Z'},
+    };
+
+const _qr = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+/// Antwort auf eine neue oder erneuerte Einladung – wie der Server: Was verlangt war, steht drin.
+Map<String, dynamic> _issued(http.Request r) {
+  final sent = jsonDecode(r.body) as Map;
+  return {
+    ..._invite(9), ...sent, 'token': 'ABCD', 'url': 'https://rmm.test/api/mdm/enroll/abc', 'qr': _qr, 'mailed': sent['send_mail'] == true,
+    if (sent['send_mail'] == true && sent['user_email'] == 'voll@example.com') ...{'mailed': false, 'mail_error': 'Postfach voll'},
+  };
+}
 
 Map<String, dynamic> _child(int id, String name) => {
       'id': id, 'name': name, 'color': 'pink', 'now': now, 'used': 72, 'limit': id == 1 ? 90 : null, 'requests': 0, 'holiday_until': '',
@@ -54,6 +98,8 @@ final _device = {
   ],
 };
 
+final _alt = {..._device, 'id': 9, 'platform': 'android', 'display_name': 'Bos Handy', 'name': 'Bos Handy', 'user_name': 'Bo', 'user_email': 'bo@example.com',
+  'compliance': 'ok', 'compliance_detail': [], 'child': null, 'convert': 'RIMPERIO steckt auf diesem Handy noch in einem Arbeitsprofil.'};
 final _papa = {..._device, 'id': 8, 'platform': 'android', 'display_name': 'Papas Handy', 'user_name': 'Papa', 'compliance': 'ok', 'compliance_detail': [], 'child': null, 'app_backup': true};
 
 Object? _route(http.Request r) => switch (r.url.path) {
@@ -70,6 +116,7 @@ Object? _route(http.Request r) => switch (r.url.path) {
       '/api/mdm/org' => {'settings': {'mode': 'home'}},
       '/api/mdm/devices' => [_device, _papa],
       '/api/mdm/devices/8' => _papa,
+      '/api/mdm/devices/9' => _alt,
       '/api/mdm/devices/8/backups' => {
           'rows': [
             {'id': 4, 'package': 'com.whatsapp', 'name': 'WhatsApp', 'version': '2.26', 'size': 90000000, 'permissions': 3, 'files': 2, 'complete': true, 'note': '', 'created_at': '2026-12-24T02:00:00Z'},
@@ -81,14 +128,15 @@ Object? _route(http.Request r) => switch (r.url.path) {
       '/api/mdm/devices/7/apps' => [{'name': 'Karten', 'version': '1', 'managed': true, 'system': false, 'error': '', 'update_available': true}],
       '/api/mdm/devices/7/history' => {'commands': [{'label': 'Sperren', 'status': 'done', 'created_at': '2026-12-25T10:00:00'}], 'events': []},
       '/api/mdm/approvals' => [{'id': 3, 'label': 'Zurücksetzen', 'created_by': 'anna', 'own': false, 'device': _device}],
-      '/api/mdm/enrollments' => {
-          'url': 'https://rmm.test/api/mdm/enroll/abc',
-          'qr': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-        },
+      '/api/mdm/enrollments' => r.method == 'GET' ? invites : _issued(r),
+      '/api/mdm/enrollments/options' => options,
+      '/api/mdm/enrollments/3/resend' => _issued(r),
       _ => {'status': 'queued'},
     };
 
-Session _session({List<String> caps = const ['family', 'mdm', 'mdm-areas', 'mdm-app-backup']}) {
+const _current = ['family', 'mdm', 'mdm-areas', 'mdm-app-backup', 'mdm-android-app', 'mdm-invite'];
+
+Session _session({List<String> caps = _current}) {
   final s = Session();
   s.server = ServerAddress.parse('https://rmm.test');
   s.api = Api(s.server!, token: 'x', client: MockClient((r) async {
@@ -107,6 +155,11 @@ Future<void> _show(WidgetTester t, Widget page, {List<String>? caps}) async {
   t.view.devicePixelRatio = 2.5;
   addTearDown(t.view.reset);
   requests.clear();
+  addTearDown(() {
+    options = {};
+    invites = [];
+  });
+  if (options.isEmpty) options = _options();
   now = {'mode': 'open', 'reason': '', 'until': 4102444800, 'left': 18};
   await t.pumpWidget(SessionScope(session: caps == null ? _session() : _session(caps: caps), child: MaterialApp(theme: RimTheme.dark(), home: page)));
   await t.pumpAndSettle();
@@ -248,7 +301,64 @@ void main() {
     expect(find.text('App-Sicherungen'), findsNothing);
   });
 
-  testWidgets('Einladung für ein Kind', (t) async {
+  Finder field(String label) => find.widgetWithText(TextFormField, label);
+
+  testWidgets('Einladung per E-Mail: Handy in Benutzung ist vorgewählt, nirgends ein Arbeitsprofil', (t) async {
+    await _show(t, const MdmInvitePage());
+    expect(find.textContaining('Arbeitsbereich'), findsNothing);
+    expect(find.text('Dafür fehlt noch das Push-Zertifikat'), findsOneWidget);
+    await t.enterText(field('Name der Person'), 'Anna');
+    await t.enterText(field('E-Mail'), 'anna@');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung schicken'));
+    await t.pumpAndSettle();
+    expect(find.text('Die Adresse ist nicht vollständig'), findsOneWidget);
+    expect(requests.any((r) => r.method == 'POST'), isFalse);
+    await t.enterText(field('E-Mail'), 'anna@example.com');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung schicken'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['POST /api/mdm/enrollments',
+        {'platform': 'android', 'channel': 'app', 'ownership': 'company', 'user_name': 'Anna', 'user_email': 'anna@example.com', 'send_mail': true}]);
+    expect(find.text('Die Einladung ist per E-Mail an anna@example.com unterwegs.'), findsOneWidget);
+    expect(find.textContaining('Es entsteht kein Arbeitsprofil'), findsOneWidget);
+    expect(find.text('https://rmm.test/api/mdm/enroll/abc'), findsOneWidget);
+    for (final way in ['Kopieren', 'WhatsApp', 'SMS', 'Mail-App']) {
+      expect(find.text(way), findsOneWidget);
+    }
+    // Am Handy tut sich etwas: steht hier von selbst
+    invites = [_invite(9, step: 'installing', label: 'App geladen')];
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.text('App geladen'), findsOneWidget);
+    invites = [_invite(9, step: 'done', label: 'Angemeldet')];
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Das Handy ist verbunden'), findsOneWidget);
+    await t.tap(find.text('Weiteres Gerät'));
+    await t.pumpAndSettle();
+    expect(find.text('Einladung anlegen'), findsOneWidget);
+  });
+
+  testWidgets('E-Mail geht nicht raus, oder der Server kann keine', (t) async {
+    await _show(t, const MdmInvitePage());
+    await t.enterText(field('E-Mail'), 'voll@example.com');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung schicken'));
+    await t.pumpAndSettle();
+    expect(find.text('Postfach voll'), findsOneWidget);
+    expect(find.textContaining('unterwegs'), findsNothing);
+    options = _options(mail: false);
+    await _show(t, const MdmInvitePage(key: ValueKey('ohne')));
+    await t.enterText(field('E-Mail'), 'anna@example.com');
+    await t.pumpAndSettle();
+    expect(find.textContaining('kann noch keine E-Mails verschicken'), findsOneWidget);
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect((_sent().last as Map)['send_mail'], false);
+  });
+
+  testWidgets('Einladung für ein Kind, auch direkt von dessen Seite', (t) async {
     await _show(t, const MdmInvitePage());
     await t.tap(find.text('Android, neu oder zurückgesetzt'));
     await t.pumpAndSettle();
@@ -258,41 +368,109 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Einladung anlegen'));
     await t.pumpAndSettle();
-    expect(_sent().last, {'platform': 'android', 'channel': 'owner', 'ownership': 'company', 'user_name': '', 'child_id': 1});
+    expect(_sent().last, {'platform': 'android', 'channel': 'owner', 'ownership': 'company', 'user_name': '', 'user_email': '', 'send_mail': false, 'child_id': 1});
+    await _show(t, const FamilyChildPage(id: 1));
+    await t.tap(find.text('Handy oder Tablet hinzufügen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect((_sent().last as Map)['child_id'], 1);
+    expect((_sent().last as Map)['channel'], 'owner');
   });
 
-  testWidgets('Einladung mit QR-Code', (t) async {
+  testWidgets('Offene Einladungen: erneut schicken, neuer Link, zurückziehen', (t) async {
+    invites = [
+      _invite(3), _invite(4, blocked: 'Diese Einladung ist abgelaufen.', email: ''), _invite(5, step: 'done', label: 'Angemeldet', renewable: false, blocked: 'x'),
+      _invite(6, blocked: 'Diese Einladung wurde zurückgezogen.', renewable: false),
+    ];
+    await _show(t, const MdmPage());
+    await t.tap(find.text('2 offene Einladungen'));
+    await t.pumpAndSettle();
+    expect(find.byType(PopupMenuButton<String>), findsNWidgets(2));
+    expect(find.textContaining('abgelaufen'), findsOneWidget);
+    await t.tap(find.byType(PopupMenuButton<String>).last);
+    await t.pumpAndSettle();
+    expect(find.text('Erneut per E-Mail schicken'), findsNothing);              // keine Adresse
+    await t.tapAt(Offset.zero);
+    await t.pumpAndSettle();
+    await t.tap(find.byType(PopupMenuButton<String>).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Zurückziehen'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Zurückziehen').last);
+    await t.pumpAndSettle();
+    expect('${requests.lastWhere((r) => r.method != 'GET').method} ${requests.lastWhere((r) => r.method != 'GET').url.path}', 'DELETE /api/mdm/enrollments/3');
+    await t.tap(find.byType(PopupMenuButton<String>).first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Erneut per E-Mail schicken'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['POST /api/mdm/enrollments/3/resend', {'send_mail': true}]);
+    expect(find.textContaining('Der alte gilt nicht mehr'), findsOneWidget);
+  });
+
+  testWidgets('Noch nichts gewählt: erst Familie oder Enterprise', (t) async {
+    options = _options(mode: 'company', chosen: false);
     await _show(t, const MdmInvitePage());
-    await t.tap(find.text('Privates Android, Daten getrennt'));
+    expect(find.text('Familie oder Enterprise?'), findsOneWidget);
+    expect(find.text('Privates Android, nur der Arbeitsbereich'), findsNothing);
+    options = _options();
+    await t.tap(find.text('Familie'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['PUT /api/mdm/org', {'settings': {'mode': 'home'}}]);
+    expect(find.text('Familie oder Enterprise?'), findsNothing);
+    expect(find.text('Android-Handy, das schon benutzt wird'), findsOneWidget);
+  });
+
+  testWidgets('Enterprise: Arbeitsprofil nur, wenn der Server es anbietet', (t) async {
+    options = _options(mode: 'company');
+    await _show(t, const MdmInvitePage());
+    await t.tap(find.text('Privates iPhone, nur der Arbeitsbereich'));
     await t.pumpAndSettle();
     await t.tap(find.text('Einladung anlegen'));
     await t.pumpAndSettle();
-    expect(_sent().last, {'platform': 'android', 'channel': 'work', 'ownership': 'personal', 'user_name': ''});
-    expect(find.text('https://rmm.test/api/mdm/enroll/abc'), findsOneWidget);
+    expect(find.text('Ohne diese Adresse geht es nicht'), findsOneWidget);
+    await t.tap(find.text('Privates Android, nur der Arbeitsbereich'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Einladung anlegen'));
+    await t.pumpAndSettle();
+    expect((_sent().last as Map)['channel'], 'work');
   });
 
-  testWidgets('Eigenes Handy in der Familie: ohne Arbeitsprofil', (t) async {
+  testWidgets('Älterer Server: einladen geht, aber nie mit Arbeitsprofil', (t) async {
     await _show(t, const MdmInvitePage(), caps: const ['family', 'mdm', 'mdm-areas', 'mdm-android-app']);
-    expect(find.text('Privates Android, Daten getrennt'), findsNothing);
-    await t.tap(find.text('Android, in Benutzung (ohne Arbeitsprofil)'));
+    expect(requests.any((r) => r.url.path.endsWith('/options')), isFalse);
+    expect(find.textContaining('Server 0.84.0'), findsOneWidget);
+    expect(find.textContaining('Arbeitsbereich'), findsNothing);
+    await t.enterText(field('E-Mail'), 'anna@example.com');
     await t.pumpAndSettle();
-    expect(find.text('Für wen?'), findsNothing);
+    await t.tap(find.text('Einladung schicken'));
+    await t.pumpAndSettle();
+    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'company', 'user_name': '', 'user_email': 'anna@example.com', 'send_mail': true});
+    await _show(t, const MdmInvitePage(key: ValueKey('alt')), caps: const ['mdm']);
+    expect(find.text('Dafür braucht RIMPERIO den Server 0.82.0 oder neuer.'), findsOneWidget);
     await t.tap(find.text('Einladung anlegen'));
     await t.pumpAndSettle();
-    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'company', 'user_name': ''});
-    expect(find.textContaining('Es entsteht kein Arbeitsprofil'), findsOneWidget);
+    expect((_sent().last as Map)['channel'], 'owner');
   });
 
-  testWidgets('Firma: mit und ohne Arbeitsprofil; älterer Server nur mit', (t) async {
-    await _show(t, const MdmInvitePage(), caps: const ['mdm', 'mdm-areas', 'mdm-android-app']);
-    expect(find.text('Privates Android, Daten getrennt'), findsOneWidget);
-    await t.tap(find.text('Android, in Benutzung (ohne Arbeitsprofil)'));
+  testWidgets('Altes Arbeitsprofil umstellen, Gerät umbenennen', (t) async {
+    await _show(t, const MdmDevicePage(id: 9));
+    await t.tap(find.text('Jetzt umstellen'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Einladung anlegen'));
+    expect(find.text('Gerät umstellen'), findsOneWidget);
+    expect(find.textContaining('Jetzt umziehen'), findsOneWidget);
+    expect(find.byType(RadioListTile<String>), findsNothing);
+    await t.tap(find.text('Einladung schicken'));
     await t.pumpAndSettle();
-    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'personal', 'user_name': ''});
-    await _show(t, const MdmInvitePage(key: ValueKey('alt')));
-    expect(find.text('Android, in Benutzung (ohne Arbeitsprofil)'), findsNothing);
+    expect(_sent().last, {'platform': 'android', 'channel': 'app', 'ownership': 'company', 'user_name': 'Bo', 'user_email': 'bo@example.com', 'send_mail': true, 'replaces': 9});
+    await t.tap(find.text('Fertig'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Name und Person ändern'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Name des Geräts'), 'Bos Pixel');
+    await t.tap(find.text('Speichern'));
+    await t.pumpAndSettle();
+    expect(_sent(), ['PUT /api/mdm/devices/9', {'name': 'Bos Pixel', 'user_name': 'Bo', 'user_email': 'bo@example.com', 'note': ''}]);
   });
 
   testWidgets('Meldung führt zum Kind', (t) async {

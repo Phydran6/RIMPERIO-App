@@ -11,7 +11,10 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **Der Server rechnet, die App führt aus.** Der Server vereint alle Richtlinien zu einem Soll-Zustand mit Kennung. Die App
   stellt ihn her, nimmt Weggefallenes zurück und meldet je Teil Erfolg oder Grund.
 - **Drei Betriebsarten:** `owner` (vollständig verwaltet), `work` (Arbeitsprofil) und `app` (gewöhnliche App im privaten Bereich,
-  ohne Arbeitsprofil). Welche gilt, sagt der Server anhand der Einladung. Ohne Antwort legt die App kein Arbeitsprofil an.
+  ohne Arbeitsprofil). Welche gilt, sagt der Server anhand der Einladung.
+- **Ein Arbeitsprofil nur für Firmen.** Die App legt es nur an, wenn der Server ausdrücklich Enterprise *und* Arbeitsprofil nennt
+  (Server ab 0.84.0). Bei Family, ohne Antwort oder mit einem älteren Server entsteht keins. Ein Arbeitsprofil von früher zieht mit
+  *Jetzt umziehen* in den privaten Bereich um oder lässt sich von dort entfernen.
 - **Betriebsart `app`:** keine Richtlinien. Installieren und Entfernen bestätigt die Person; Bildschirmsperre, Standort und
   Dateizugriff schaltet sie unter *Freigaben* ein.
 - **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
@@ -62,7 +65,7 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 [Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
 [`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR. Bei jeder Änderung
 anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab. Der Versionscode entsteht daraus
-(1.7.0 → 1007000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
+(1.8.0 → 1008000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
 
 ## Logo
 

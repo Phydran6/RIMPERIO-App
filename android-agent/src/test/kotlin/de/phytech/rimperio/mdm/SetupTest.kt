@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.48.00
+ * Version:      2026.12.28.11.00.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -225,11 +225,81 @@ class SetupTest {
         assertEquals("", store.error)
     }
 
-    @Test fun olderServersMeanAWorkProfile() {
-        val fake = fake().apply { channel = "" }
+    // --- Nie von selbst ein Arbeitsprofil ------------------------------------------------------------
+    /** Der Fehler bis 1.7.0: Sagte der Server nichts oder kannte er Family noch nicht, entstand trotzdem ein Arbeitsprofil. */
+    @Test fun noWorkProfileUnlessTheServerSaysEnterprise() {
+        WorkPolicy.allowed = true
+        shadowOf(context.packageManager).setSystemFeature("android.software.managed_users", true)
+        val fake = fake()
+        for ((channel, mode) in listOf("" to "", "work" to "", "work" to "home", "neu" to "company")) {
+            fake.channel = channel
+            fake.mode = mode
+            invite(fake)
+            val page = page()
+            until("$channel/$mode: Hinweis") { page.has("Der Server braucht erst ein Update") }
+            assertFalse(page.has("Arbeitsprofil einrichten"))
+            assertEquals("CODE", store.code)
+        }
+        page().draw("10-server-zu-alt")
+        until("Grund gemeldet") { fake.calls.any { it.path.endsWith("/progress") && it.body.getString("step") == "blocked" } }
+        fake.special = { if (it.path.endsWith("/progress")) 404 to "{}".toByteArray() else null }     // kennt nicht einmal die Frage
         invite(fake)
-        Setup.report(context, "app")
-        assertEquals("work", store.channel)
+        val ancient = page()
+        until("404: Hinweis") { ancient.has("Der Server braucht erst ein Update") }
+        assertFalse(ancient.has("Arbeitsprofil einrichten"))
+        // Server aktualisiert: Dieselbe Einladung geht weiter
+        fake.special = { null }
+        fake.channel = "app"
+        fake.mode = "home"
+        Setup.again(store)
+        val fine = page()
+        until("weiter") { fine.has("Es entsteht kein Arbeitsprofil") }
+        assertEquals(Setup.Way.PLAIN, Setup.way(store))
+    }
+
+    /** Beim Einrichten per QR-Code: Bietet Android nur ein Arbeitsprofil an, bricht die App ab statt eines anzulegen. */
+    @Test fun setupNeverFallsBackToAWorkProfile() {
+        fun ask(wanted: String?, vararg allowed: Int): Pair<Int, Int> {
+            val extras = android.os.PersistableBundle().apply { wanted?.let { putString("mode", it) } }
+            val intent = Intent().putExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, extras)
+                .putIntegerArrayListExtra("android.app.extra.PROVISIONING_ALLOWED_PROVISIONING_MODES", ArrayList(allowed.toList()))
+            val done = shadowOf(Robolectric.buildActivity(ProvisioningModeActivity::class.java, intent).create().get())
+            return done.resultCode to (done.resultIntent?.getIntExtra(DevicePolicyManager.EXTRA_PROVISIONING_MODE, 0) ?: 0)
+        }
+        val whole = DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE
+        val profile = DevicePolicyManager.PROVISIONING_MODE_MANAGED_PROFILE
+        assertEquals(Activity.RESULT_OK to whole, ask(null, whole, profile))
+        assertEquals(Activity.RESULT_OK to whole, ask(null))
+        assertEquals(Activity.RESULT_CANCELED to 0, ask(null, profile))
+        assertEquals(Activity.RESULT_OK to profile, ask("work", whole, profile))
+    }
+
+    @Test fun oldWorkProfileOffersToMoveOut() {
+        workProfile()
+        val fake = fake().apply { channel = "app"; mode = "home" }
+        store.server = fake.url; store.pin = fake.pin; store.token = "geheim"; store.ca = Api(store).fetchCa("CODE", fake.pin)
+        fake.answers += """{"commands":[],"policy":{"token":"t1","obsolete":true,"org":{"name":"Muster"}}}"""
+        fake.special = { if (it.path.endsWith("/move")) 200 to """{"link":"rimperio-mdm://enroll?s=https%3A%2F%2Fa.example&c=NEU","url":"https://a.example/api/mdm/enroll/NEU"}""".toByteArray() else null }
+        assertTrue(Engine.sync(context))
+        val page = page()
+        assertTrue(page.has("Dieses Arbeitsprofil braucht es nicht mehr"))
+        until("Apps") { !page.has("Wird geladen") }
+        page.draw("11-umzug")
+        assertTrue(Setup.move(context).contains("Browser"))             // im privaten Bereich fehlt die App
+        assertEquals("https://a.example/api/mdm/enroll/NEU", Setup.copied(context))
+        otherProfile()
+        assertTrue(Setup.move(context).contains("ohne Koffer"))
+    }
+
+    /** Die Bitte aus dem privaten Bereich öffnet nur die Rückfrage. Gelöscht wird erst, wenn die Person zustimmt. */
+    @Test fun removalFromOutsideOnlyAsks() {
+        val nothing = page(Intent().setData(Setup.REMOVE))
+        assertEquals(null, org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog())
+        assertTrue(nothing.has("So geht es los"))
+        workProfile()
+        page(Intent().setData(Setup.REMOVE))
+        assertTrue(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing)
+        assertTrue(dpm.isProfileOwnerApp(context.packageName))
     }
 
     // --- Ohne Arbeitsprofil -------------------------------------------------------------------------
@@ -238,7 +308,7 @@ class SetupTest {
 
     @Test fun withoutAWorkProfile() {
         otherProfile()                                  // ein altes Arbeitsprofil steht nicht im Weg
-        val fake = fake().apply { channel = "app" }
+        val fake = fake().apply { channel = "app"; mode = "home" }
         invite(fake)
         val page = page()
         until("Einladung geprüft") { page.has("Es entsteht kein Arbeitsprofil") }

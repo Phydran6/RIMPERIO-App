@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Store.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.11.00.00
  * Beschreibung: Was sich die App merkt: Server, Geräteschlüssel, Soll-Zustand, Protokoll.
  */
 package de.phytech.rimperio.mdm
@@ -27,6 +27,8 @@ class Store(val context: Context) {
     var ca: String get() = text("ca"); set(v) { put("ca", v) }
     /** Art der Einladung laut Server: „owner“, „work“ oder „app“ (ohne Arbeitsprofil). "" = noch nicht gefragt. */
     var channel: String get() = text("channel"); set(v) { put("channel", v) }
+    /** Wofür der Server da ist: „home“ (Familie) oder „company“ (Enterprise). "" = älterer Server, der es nicht sagt. */
+    var mode: String get() = text("mode"); set(v) { put("mode", v) }
     var token: String get() = text("token"); set(v) { put("token", v) }
     var org: String get() = text("org"); set(v) { put("org", v) }
     var ident: String get() = text("ident"); set(v) { put("ident", v) }

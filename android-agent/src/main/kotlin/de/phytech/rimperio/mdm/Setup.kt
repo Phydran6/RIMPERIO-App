@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Setup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.11.00.00
  * Beschreibung: Der Weg bis zur Anmeldung: Einladung merken, Arbeitsprofil sichtbar machen und wiederfinden, Hindernisse benennen, Stand melden.
  */
 package de.phytech.rimperio.mdm
@@ -25,8 +25,26 @@ import org.json.JSONObject
 
 object Setup {
     const val SCHEME = "rimperio-mdm"
-    /** Einladung aus dem privaten Bereich ins Arbeitsprofil weiterreichen. */
+    /** Zwischen privatem Bereich und Arbeitsprofil weiterreichen: eine Einladung oder „bitte entfernen“. */
     private const val CONTINUE = "de.phytech.rimperio.mdm.CONTINUE"
+    /** Bitte an die App im Arbeitsprofil, das Entfernen anzubieten. */
+    val REMOVE: Uri = Uri.parse("$SCHEME://leave")
+    /** Der Server sagt nicht, ob es um die Familie oder eine Firma geht. */
+    private const val OLD = "old"
+
+    enum class Way { ASK, PLAIN, OWNER, PROFILE, OUTDATED }
+
+    /**
+     * Wie geht es mit der gemerkten Einladung weiter? Ein Arbeitsprofil gibt es nur, wenn der Server beides sagt: Arbeitsprofil
+     * und Enterprise. Schweigt er dazu, bleibt das Gerät, wie es ist.
+     */
+    fun way(store: Store) = when (store.channel) {
+        "" -> Way.ASK
+        "app" -> Way.PLAIN
+        "owner" -> Way.OWNER
+        "work" -> if (store.mode == "company") Way.PROFILE else Way.OUTDATED
+        else -> Way.OUTDATED
+    }
 
     // --- Einladung: aus QR-Code oder Link, bis die Anmeldung geklappt hat ---------------------
     fun extras(intent: Intent): PersistableBundle? =
@@ -42,10 +60,16 @@ object Setup {
         store.code = code
         store.pin = pin
         store.ca = ""
-        store.channel = ""
+        again(store)
         store.error = ""
         return true
     }
+
+    /** Den Server noch einmal nach der Art der Einladung fragen. */
+    fun again(store: Store) { store.channel = ""; store.mode = "" }
+
+    /** Sehr alte Server kennen die Frage gar nicht. */
+    fun outdated(store: Store) { store.channel = OLD; store.mode = "" }
 
     /** Beide Formen: rimperio-mdm://enroll?… aus dem Knopf der Seite und die Adresse der Seite selbst. */
     fun remember(store: Store, link: Uri): Boolean = when (link.scheme) {
@@ -78,11 +102,10 @@ object Setup {
         fun step(work: () -> Unit) { runCatching(work).onFailure { store.log("Profil öffnen: $it") } }
         step { dpm.setProfileEnabled(admin) }
         step { dpm.setProfileName(admin, store.org.ifEmpty { "Arbeit" }) }
-        step {
-            dpm.addCrossProfileIntentFilter(admin, IntentFilter(CONTINUE).apply { addDataScheme(SCHEME); addCategory(Intent.CATEGORY_DEFAULT) },
-                DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED)
-        }
+        step { dpm.addCrossProfileIntentFilter(admin, passing(), DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED) }
     }
+
+    private fun passing() = IntentFilter(CONTINUE).apply { addDataScheme(SCHEME); addCategory(Intent.CATEGORY_DEFAULT) }
 
     private fun neighbour(context: Context) = runCatching { context.getSystemService(CrossProfileApps::class.java).targetUserProfiles.firstOrNull() }.getOrNull()
 
@@ -95,18 +118,33 @@ object Setup {
     /** Zum Arbeitsprofil wechseln und die offene Einladung mitnehmen. false = die Einladung ließ sich nicht übergeben. */
     fun enter(context: Context): Boolean {
         val store = Store(context)
-        if (store.code.isNotEmpty()) {
-            val link = link(store)
-            val intent = Intent(CONTINUE, link).addCategory(Intent.CATEGORY_DEFAULT)
-            // Android bietet den Wechsel als eigenes Ziel an; das Paket heißt „android“.
-            val door = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                .firstOrNull { it.activityInfo.packageName == "android" }?.activityInfo
-            if (door != null && runCatching { context.startActivity(intent.setComponent(ComponentName(door.packageName, door.name))) }.isSuccess) return true
-            store.log("Die Einladung lässt sich nicht ins Arbeitsprofil übergeben")
-            return false
-        }
+        if (store.code.isNotEmpty()) return pass(context, link(store))
         jump(context)
         return true
+    }
+
+    /** Einen Link drüben öffnen. false = Android bietet den Wechsel nicht an. */
+    fun pass(context: Context, link: Uri): Boolean {
+        val intent = Intent(CONTINUE, link).addCategory(Intent.CATEGORY_DEFAULT)
+        // Android bietet den Wechsel als eigenes Ziel an; das Paket heißt „android“.
+        val door = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .firstOrNull { it.activityInfo.packageName == "android" }?.activityInfo
+        if (door != null && runCatching { context.startActivity(intent.setComponent(ComponentName(door.packageName, door.name))) }.isSuccess) return true
+        Store(context).log("Android übergibt den Link nicht: ${link.host}")
+        return false
+    }
+
+    /**
+     * Family: aus einem alten Arbeitsprofil in den privaten Bereich umziehen. Der Server gibt dafür eine Einladung heraus; meldet
+     * sich das Handy damit an, verschwindet das Arbeitsprofil. Rückgabe: "" oder was die Person noch von Hand tut.
+     */
+    fun move(context: Context): String {
+        val out = Api(Store(context)).json("/api/mdm/android/move", JSONObject())
+        runCatching { dpm(context).addCrossProfileIntentFilter(Admin.component(context), passing(), DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT) }
+        if (pass(context, Uri.parse(out.getString("link")))) return ""
+        clip(context, out.getString("url"))
+        return if (neighbour(context) != null) "Der Link ist kopiert. Bitte die App „RIMPERIO Verwaltung“ ohne Koffer im Symbol öffnen und dort „Link einfügen“ antippen."
+            else "Der Link ist kopiert. Bitte im privaten Bereich im Browser einfügen und den Schritten auf der Seite folgen."
     }
 
     /** Nur wechseln, ohne Einladung. */
@@ -116,8 +154,10 @@ object Setup {
     }
 
     /** Einladung für „Link einfügen“ im Arbeitsprofil – der Weg, wenn Android sie nicht übergibt. */
-    fun copy(context: Context) =
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Einladung", link(Store(context)).toString()))
+    fun copy(context: Context) = clip(context, link(Store(context)).toString())
+
+    private fun clip(context: Context, text: String) =
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Einladung", text))
 
     /** Liegt eine Einladung in der Zwischenablage? Sonst "". */
     fun copied(context: Context): String = runCatching {
@@ -153,7 +193,8 @@ object Setup {
         val out = Api(store).json("/api/mdm/android/progress", JSONObject().put("code", store.code).put("step", step).put("text", text).put("info", info)
             .put("can", JSONArray().put("app")), 20_000)
         store.org = out.optString("org").ifEmpty { store.org }
-        store.channel = out.optString("channel").ifEmpty { "work" }         // ältere Server kennen nur Arbeitsprofile
+        store.mode = out.optString("mode")
+        store.channel = out.optString("channel").ifEmpty { OLD }
     }
 
     /** Wie [report], aber ohne Folgen, wenn es nicht klappt. Nicht auf dem Haupt-Thread aufrufen. */
