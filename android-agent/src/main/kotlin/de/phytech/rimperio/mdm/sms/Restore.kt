@@ -1,21 +1,29 @@
 /*
- * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/Restore.kt
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/sms/Restore.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
- * Beschreibung: Zurückholen: Den Stand bringt „RIMPERIO-MDM“ (Door.kt), los geht es erst, wenn die Person auf „Zurückholen“ tippt (SmsActivity.kt).
+ * Version:      2026.12.28.22.05.00
+ * Beschreibung: Zurückholen: Den Stand bringt Sms.kt, los geht es erst, wenn die Person auf „Zurückholen“ tippt (SmsActivity.kt).
  */
-package de.phytech.rimperio.sms
+package de.phytech.rimperio.mdm.sms
 
+import android.app.Activity
 import android.content.Context
-import android.os.Bundle
-import android.os.ParcelFileDescriptor
+import android.content.Intent
+import android.provider.Settings
+import de.phytech.rimperio.mdm.Apps
+import de.phytech.rimperio.mdm.Page
 import de.phytech.rimperio.mdm.Problem
+import de.phytech.rimperio.mdm.R
+import de.phytech.rimperio.mdm.Sms
 import java.io.File
 import kotlin.concurrent.thread
 
 object Restore {
     @Volatile var running = false
+        private set
+    /** Ein Stand liegt bereit, und jemand wartet darauf ([Sms.restore]). */
+    @Volatile var pending = false
         private set
     /** So viele SMS sind durch. */
     @Volatile var done = 0
@@ -25,8 +33,9 @@ object Restore {
         private set
     @Volatile var trouble = ""
         private set
-    /** Die Person hat gelesen, wie es ausging. */
-    @Volatile var seen = false
+    /** Das Ergebnis ist gespeichert: Jetzt darf die SMS-App von vorher wieder dran. Dabei beendet Android diese App. */
+    @Volatile var free = true
+        private set
     /** Inzwischen angekommen: SMS, und MMS, die Android nicht abgeholt hat. */
     @Volatile var arrived = 0
         private set
@@ -38,23 +47,23 @@ object Restore {
     private fun store(context: Context) = context.getSharedPreferences("zurueck", Context.MODE_PRIVATE)
     private fun file(context: Context) = File(context.filesDir, "zurueck.gz")
 
-    fun pending(context: Context) = file(context).exists()
     fun total(context: Context) = store(context).getInt("total", 0)
 
     /** Diese App war vorher für SMS zuständig. */
     fun before(context: Context): String = store(context).getString("before", "").orEmpty()
     fun remember(context: Context, name: String) = store(context).edit().putString("before", name).apply()
 
-    /** Beim Start der App: Was noch läuft, kann nicht von hier sein. Liegengebliebene SMS sind nach einem Tag weg. */
+    /** Beim Start der App: Was vorher lief, ist abgebrochen. Liegengebliebene SMS kommen weg. */
     fun tidy(context: Context) {
         Role.parts(context, false)
-        file(context).takeIf { it.lastModified() < System.currentTimeMillis() - 24 * 3_600_000 }?.delete()
+        file(context).delete()
+        pending = false
         val kept = store(context)
         result = kept.getString("result", "").orEmpty()
         trouble = kept.getString("trouble", "").orEmpty()
         arrived = kept.getInt("arrived", 0)
         missed = kept.getInt("missed", 0)
-        seen = true
+        free = true
     }
 
     /** Wechselt die SMS-App zurück, beendet Android diese hier. Wie es ausging, muss danach noch zu erfahren sein. */
@@ -76,44 +85,34 @@ object Restore {
         },
         if (missed == 0) null else "Inzwischen wollte eine MMS ankommen. Sie ließ sich nicht abholen, bitte noch einmal schicken lassen.").joinToString(" ")
 
-    fun take(context: Context, source: ParcelFileDescriptor): Int {
+    fun take(context: Context, source: File): Int {
         if (running) throw Problem("Es läuft schon ein Zurückholen")
         clear(context)
         val file = file(context)
         try {
-            ParcelFileDescriptor.AutoCloseInputStream(source).use { input -> file.outputStream().use { input.copyTo(it) } }
-            return Messages.count(file).also { store(context).edit().putInt("total", it).apply() }
+            source.copyTo(file, overwrite = true)
+            return Messages.count(file).also { store(context).edit().putInt("total", it).apply(); pending = true }
         } catch (error: Exception) {
             file.delete()
             throw error
         }
     }
 
-    fun state(context: Context) = Bundle().apply {
-        putBoolean("open", page != null)
-        putBoolean("pending", pending(context))
-        putBoolean("running", running)
-        putInt("done", done)
-        putInt("total", total(context))
-        putString("result", result)
-        putString("trouble", trouble)
-        putString("note", note())
-    }
-
     private fun clear(context: Context) {
         file(context).delete()
+        pending = false
         done = 0
         result = ""
         trouble = ""
-        seen = false
         arrived = 0
         missed = 0
+        free = true
         keep(context)
     }
 
     /** Die Person möchte nicht. */
     fun drop(context: Context) {
-        if (running || !pending(context)) return
+        if (running || !pending) return
         val why = trouble.ifEmpty { "Am Handy abgebrochen" }
         clear(context)
         trouble = why
@@ -121,23 +120,56 @@ object Restore {
         Role.parts(context, false)
     }
 
-    /** Erst aufrufen, wenn diese App die SMS-App ist. Danach ist sie es noch: Die Seite gibt es zurück. Ist die Seite zu, geschieht das hier. */
+    /** Erst aufrufen, wenn diese App die SMS-App ist. Danach ist sie es noch, bis [release] kommt. */
     fun start(context: Context) {
         synchronized(this) {
             if (running) return
             running = true
         }
         trouble = ""
+        free = false
         thread(name = "zurueck") {
             try {
                 result = Messages.restore(context, file(context)) { done = it; page?.invoke() }
-                file(context).delete()
             } catch (error: Exception) {
                 trouble = (error as? Problem)?.message ?: "Die SMS ließen sich nicht eintragen (${error.message ?: error.javaClass.simpleName})"
             }
+            file(context).delete()
             keep(context)
+            pending = false
             running = false
-            page?.invoke() ?: Role.parts(context, false)
+            page?.invoke()
+        }
+    }
+
+    /** Wie es ausging, ist notiert. Die offene Seite gibt die Aufgabe zurück, sonst geschieht es hier. [said]: Das soll danach noch dastehen. */
+    fun release(context: Context, said: String) {
+        store(context).edit().putBoolean("told", false).putString("said", said).commit()
+        free = true
+        page?.invoke() ?: Role.parts(context, false)
+    }
+
+    /** Was nach dem Zurückholen noch offen ist: wie es ausging, die gewohnte SMS-App wieder einstellen, und was inzwischen ankam. */
+    fun after(page: Page, activity: Activity, redraw: () -> Unit) {
+        val kept = store(activity)
+        // Solange Android noch wechselt, stimmt die Auskunft über die SMS-App nicht.
+        if (kept.getBoolean("told", true) || Role.held(activity) || Role.holder(activity).isEmpty()) return
+        // Ist die gewohnte wieder dran, ist das erledigt: Wer später selbst wechselt, will keine Erinnerung.
+        if (before(activity) == Role.holder(activity)) remember(activity, "")
+        val name = before(activity).takeIf { it.isNotEmpty() && Apps.installed(activity, it) }?.let { Role.label(activity, it) }
+        val said = kept.getString("said", "").orEmpty()
+        val note = note()
+        fun told() { kept.edit().putBoolean("told", true).putString("before", "").commit() }
+        if (name == null && said.isEmpty() && note.isEmpty()) return told()
+        page.card(if (name == null) R.color.good else R.color.warn) {
+            if (said.isNotEmpty()) { heading("SMS zurückgeholt"); text("$said. In der SMS-App dauert es manchmal einen Moment, bis alles zu sehen ist.", R.color.ink) }
+            if (name != null) {
+                heading("Ihre SMS-App ist gerade eine andere")
+                text("Vor dem Zurückholen war es „$name“. Zum Ändern auf der nächsten Seite „SMS-App“ antippen.", R.color.ink)
+                button("Einstellungen öffnen") { runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } }
+            }
+            if (note.isNotEmpty()) text(note, R.color.ink, top = 14)
+            button(if (name == null) "Verstanden" else "So lassen", main = false) { told(); redraw() }
         }
     }
 }

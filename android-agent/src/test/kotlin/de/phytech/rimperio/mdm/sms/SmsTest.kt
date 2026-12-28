@@ -1,13 +1,12 @@
 /*
- * Datei:        android-agent/sms/src/test/kotlin/de/phytech/rimperio/sms/SmsTest.kt
+ * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/sms/SmsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
- * Beschreibung: Prüfungen der Zusatz-App: Wer darf hinein, was kommt heraus, nichts doppelt, und die SMS-App von vorher ist danach wieder dran.
+ * Version:      2026.12.28.22.05.00
+ * Beschreibung: Prüfungen zu SMS: was kommt heraus, nichts doppelt, und die SMS-App von vorher ist danach wieder dran.
  */
-package de.phytech.rimperio.sms
+package de.phytech.rimperio.mdm.sms
 
-import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.role.RoleManager
@@ -20,19 +19,19 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.Telephony
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
+import de.phytech.rimperio.mdm.App
+import de.phytech.rimperio.mdm.SavesActivity
+import de.phytech.rimperio.mdm.Sms
 import de.phytech.rimperio.mdm.pack
 import de.phytech.rimperio.mdm.unpack
 import org.json.JSONObject
@@ -41,7 +40,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +55,7 @@ import org.robolectric.shadows.ShadowRoleManager
 import org.robolectric.shadows.ShadowTelephony
 import java.io.File
 import java.time.Duration
+import kotlin.concurrent.thread
 
 /** Der Speicher von Android für SMS, nur klein. Eintragen darf allein die SMS-App; die anderen bekommen 0 und keinen Fehler. */
 class SmsShelf : ContentProvider() {
@@ -86,19 +85,15 @@ class SmsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val packages = shadowOf(context.packageManager)
     private val phone = Robolectric.setupContentProvider(SmsShelf::class.java, "sms")
-    private val door = Robolectric.setupContentProvider(Door::class.java, "de.phytech.rimperio.sms")
     private val file = File(context.cacheDir, "stand")
 
     @Before fun phone() {
-        packages.getInternalMutablePackageInfo(context.packageName).signatures = arrayOf(Signature("abcd"))
-        agent("abcd")
         install(MESSAGES, "Nachrichten")
         role(MESSAGES)
-        shadowOf(door).setCallingPackage(Door.AGENT)
-        Role.parts(context, false)
         Restore.page = null
-        Restore.drop(context)
-        Restore.seen = true
+        Restore.tidy(context)
+        Sms.pause = 5
+        Sms.patience = 300
     }
 
     /** Android macht [name] zur SMS-App. */
@@ -111,28 +106,16 @@ class SmsTest {
 
     private fun later(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
 
-    private fun agent(key: String) {
-        install(Door.AGENT, "RIMPERIO-MDM", key)
-        val main = ComponentName(Door.AGENT, "${Door.AGENT}.MainActivity")
-        packages.addActivityIfNotPresent(main)
-        packages.addIntentFilterForActivity(main, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
-    }
-
-    private fun install(name: String, label: String, key: String = "1234") = packages.installPackage(PackageInfo().apply {
+    private fun install(name: String, label: String) = packages.installPackage(PackageInfo().apply {
         packageName = name
-        signatures = arrayOf(Signature(key))
         applicationInfo = ApplicationInfo().apply { packageName = name; this.name = label; nonLocalizedLabel = label; flags = ApplicationInfo.FLAG_INSTALLED }
     })
 
     private fun sms(at: Long, number: String, type: Int, text: String, read: Int = 1, sent: Long = 0) =
         phone.db.execSQL("INSERT INTO sms (date, address, type, body, read, date_sent) VALUES (?, ?, ?, ?, ?, ?)", arrayOf<Any>(at, number, type, text, read, sent))
 
-    private fun call(method: String, mode: Int = 0): Bundle {
-        if (mode == 0) return context.contentResolver.call(Uri.parse("content://de.phytech.rimperio.sms"), method, null, null)!!
-        return ParcelFileDescriptor.open(file, mode).use { context.contentResolver.call(Uri.parse("content://de.phytech.rimperio.sms"), method, null, Bundle().apply { putParcelable("file", it) })!! }
-    }
-    private fun save(): Bundle { file.delete(); return call("save", ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE) }
-    private fun take() = call("take", ParcelFileDescriptor.MODE_READ_ONLY)
+    private fun save(): Int = Sms.write(context, file).count
+    private fun take() = Restore.take(context, file)
 
     private fun stand(vararg rows: JSONObject) = pack(file, "rimperio-sms") { out ->
         out.name("messages").beginArray()
@@ -164,50 +147,21 @@ class SmsTest {
         resume()
         return asked
     }
-    private fun open(allow: Boolean = false) = Robolectric.buildActivity(SmsActivity::class.java, Intent().putExtra("allow", allow)).setup()
+    private fun open() = Robolectric.buildActivity(SmsActivity::class.java).setup()
     private fun settle() {
         val until = System.currentTimeMillis() + 10_000
         while (Restore.running && System.currentTimeMillis() < until) Thread.sleep(10)
         assertFalse("Das Zurückholen hängt", Restore.running)
         shadowOf(Looper.getMainLooper()).idle()
     }
-    private fun ready(name: String) = context.packageManager.getComponentEnabledSetting(ComponentName(context.packageName, "de.phytech.rimperio.sms.$name")) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-
-    // --- Zugang ------------------------------------------------------------------------------
-    @Test fun onlyTheAgentGetsIn() {
-        fun refused() = runCatching { call("state") }.exceptionOrNull() is SecurityException
-        assertFalse(refused())
-        shadowOf(door).setCallingPackage("com.example.neugierig")
-        assertTrue(refused())
-        shadowOf(door).setCallingPackage(null)
-        assertTrue(refused())
-        // Gleicher Name, aber von jemand anderem unterschrieben.
-        shadowOf(door).setCallingPackage(Door.AGENT)
-        agent("ffff")
-        assertTrue(refused())
-        try { save(); fail() } catch (_: SecurityException) {}
-        assertEquals(0L, file.length())
-    }
-
-    @Test fun nothingElseIsOffered() {
-        sms(1, "+491", 1, "Geheim")
-        assertNull(context.contentResolver.query(Uri.parse("content://de.phytech.rimperio.sms/messages"), null, null, null, null))
-        assertEquals("Das kennt diese Fassung von RIMPERIO SMS noch nicht", call("alles").getString("problem"))
-        assertEquals("Die Datei fehlt", call("save").getString("problem"))
-    }
-
-    /** Kein Internet und kein Versand – das steht so auf der Seite. */
-    @Test fun permissionsAreFew() {
-        val asked = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
-        assertEquals(setOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), asked)
-    }
+    private fun ready(name: String) = context.packageManager.getComponentEnabledSetting(ComponentName(context.packageName, "de.phytech.rimperio.mdm.sms.$name")) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
     // --- Sichern -----------------------------------------------------------------------------
     @Test fun savesInboxAndSentOnly() {
         sms(2000, "+49 171 1", 1, "Hallo 👋\nzweite Zeile", read = 0, sent = 1900)
         sms(1000, "+49 171 1", 2, "Bin gleich da")
         for (type in listOf(3, 4, 5, 6)) sms(3000L + type, "+49 171 2", type, "Entwurf oder noch nicht verschickt")
-        assertEquals(2, save().getInt("count"))
+        assertEquals(2, save())
         val rows = mutableListOf<JSONObject>()
         unpack(file, "messages") { rows += it }
         assertEquals(listOf("Bin gleich da", "Hallo 👋\nzweite Zeile"), rows.map { it.getString("text") })
@@ -219,14 +173,14 @@ class SmsTest {
         assertArrayEquals(first, file.readBytes())
     }
 
-    @Test fun anEmptyPhoneSavesNothing() = assertEquals(0, save().getInt("count"))
+    @Test fun anEmptyPhoneSavesNothing() = assertEquals(0, save())
 
     // --- Zurückholen -------------------------------------------------------------------------
     @Test fun restoresWhatIsMissingAndGivesTheRoleBack() {
         sms(1000, "+491", 1, "schon da")
         stand(row(1000, "+491", 1, "schon da"), row(2000, "+492", 1, "neu").put("sent", 1950).put("unread", true), row(3000, "+492", 2, "Antwort"), row(4000, "+493", 3, "Entwurf"))
-        assertEquals(4, take().getInt("count"))
-        assertTrue(call("state").getBoolean("pending"))
+        assertEquals(4, take())
+        assertTrue(Restore.pending)
         val page = open()
         assertTrue(page.texts(), "4 SMS stehen bereit" in page.texts())
         assertTrue(page.texts(), "Danach ist „Nachrichten“ wieder dran" in page.texts())
@@ -238,8 +192,12 @@ class SmsTest {
         settle()
         assertEquals(listOf("1000|+491|1|schon da|1|1", "2000|+492|1|neu|0|1", "3000|+492|2|Antwort|1|1"), phone.rows("date, address, type, body, read, seen"))
         assertEquals("1950", phone.rows("date_sent")[1])
-        assertEquals("2 neu, 1 schon da", call("state").getString("result"))
-        assertFalse(call("state").getBoolean("pending"))
+        assertEquals("2 neu, 1 schon da", Restore.result)
+        assertFalse(Restore.pending)
+        // Erst wenn das Ergebnis gespeichert ist: Beim Wechseln beendet Android die App.
+        assertTrue(PARTS.all { ready(it) })
+        Restore.release(context, "")
+        shadowOf(Looper.getMainLooper()).idle()
 
         // Android wechselt von selbst zurück. Eine SMS, die bis dahin kommt, landet noch im Eingang.
         assertNull(shadowOf(page.get()).nextStartedActivityForResult)
@@ -250,9 +208,6 @@ class SmsTest {
         role(MESSAGES)
         later(2)
         assertTrue(PARTS.none { ready(it) })
-        assertTrue(page.texts(), "SMS: 2 neu, 1 schon da" in page.texts())
-        assertFalse(page.texts(), "gerade eine andere" in page.texts() || "Android setzt" in page.texts())
-        page.tap("Fertig")
         assertTrue(page.get().isFinishing)
 
         // Noch einmal derselbe Stand: nichts doppelt.
@@ -272,44 +227,106 @@ class SmsTest {
         page.tap("Zurückholen")
         page.agree(context.packageName)
         settle()
+        Restore.release(context, "")
+        shadowOf(Looper.getMainLooper()).idle()
         val back = page.agree(MESSAGES)
         assertEquals(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT, back.action)
         assertEquals(MESSAGES, back.getStringExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME))
         assertTrue(PARTS.none { ready(it) })
-        assertTrue(page.texts(), "SMS: 1 neu" in page.texts())
-        assertFalse(page.texts(), "gerade eine andere" in page.texts() || "Android setzt" in page.texts())
+        later(2)
+        assertTrue(page.get().isFinishing)
     }
 
-    /** Beim Zurückwechseln beendet Android die App. Die Verwaltung erfährt trotzdem, wie es ausging. */
+    private fun Activity.texts(): String {
+        val out = mutableListOf<String>()
+        fun walk(view: View) { if (view is TextView) out += view.text.toString(); if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index)) }
+        walk(findViewById(android.R.id.content))
+        return out.joinToString("\n")
+    }
+    private fun saves() = Robolectric.buildActivity(SavesActivity::class.java).setup().get()
+
+    /** Beim Zurückwechseln beendet Android die App. Beim nächsten Öffnen steht da, wie es ausging und was noch zu tun ist. */
     @Test fun resultSurvivesTheEndOfTheApp() {
+        Restore.remember(context, MESSAGES)
         role(context.packageName)
         stand(row(1, "+491", 1, "a"))
         take()
         Restore.start(context)
         settle()
         Restore.arrived(context)
+        Restore.release(context, "1 neu")
         for ((name, start) in mapOf("result" to "", "arrived" to 0)) Restore::class.java.getDeclaredField(name).apply { isAccessible = true }.set(null, start)
-        assertEquals("" to "", Restore.result to Restore.note())
-        shadowOf(Robolectric.setupContentProvider(Door::class.java, "de.phytech.rimperio.sms")).setCallingPackage(Door.AGENT)
-        assertEquals("1 neu", call("state").getString("result"))
-        assertEquals("Inzwischen ist eine SMS angekommen. Sie steht ungelesen im Eingang.", call("state").getString("note"))
-        assertTrue("Wer sie später öffnet, sieht nicht noch einmal das Ergebnis", "SMS mitsichern?" in open().texts())
-        take()
-        assertEquals("" to "", call("state").run { getString("result") to getString("note") })
+        Restore.tidy(context)
+        assertFalse("Android wechselt noch", "SMS zurückgeholt" in saves().texts())
+        role("com.android.werk")
+        val texts = saves().texts()
+        assertTrue(texts, "1 neu" in texts && "Vor dem Zurückholen war es „Nachrichten“" in texts && "Inzwischen ist eine SMS angekommen" in texts)
+        role(MESSAGES)
+        assertFalse("gerade eine andere" in saves().texts())
+        role("com.android.werk")
+        val page = saves()
+        assertFalse("Wer später selbst wechselt, wird nicht mehr erinnert", "gerade eine andere" in page.texts())
+        fun find(view: View): Button? = (view as? Button)?.takeIf { it.text == "Verstanden" } ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
+        find(page.findViewById(android.R.id.content))!!.performClick()
+        assertFalse("SMS zurückgeholt" in page.texts() || "SMS zurückgeholt" in saves().texts())
     }
 
-    @Test fun saysWhenTheOldAppIsNotBack() {
+    /** Der ganze Weg, wie ihn „Zurückholen“ und der Umzug gehen. */
+    @Test fun wholeWay() {
+        stand(row(1, "+491", 1, "a"))
+        fun ask(): () -> String {
+            var said = ""
+            thread { said = runCatching { Sms.restore(context, file) }.getOrElse { it.message!! } }
+            until { Restore.pending }
+            return { said }
+        }
+        val first = ask()
+        until { first().isNotEmpty() }
+        assertEquals("Niemand hat die Seite geöffnet", "Am Handy nicht bestätigt", first())
+        assertFalse(Restore.pending)
+
+        val second = ask()
+        assertEquals(SmsActivity::class.java.name, shadowOf(context as Application).nextStartedActivity.component!!.className)
+        val page = open()
+        Thread.sleep(400)
+        assertEquals("Solange die Seite offen ist, wartet es", "", second())
+        page.tap("Zurückholen")
+        page.agree(context.packageName)
+        until { second().isNotEmpty() }
+        assertEquals("1 neu", second())
+        assertTrue(Role.held(context))
+        thread { Sms.release(context) }
+        until { PARTS.count { ready(it) } == 1 }
+        role(MESSAGES)
+        later(3)
+        assertTrue(page.get().isFinishing)
+
+        val third = ask()
+        open().tap("Nicht zurückholen")
+        until { third().isNotEmpty() }
+        assertEquals("Am Handy abgebrochen", third())
+    }
+
+    private fun until(done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("Das dauert zu lange")
+            Thread.sleep(10)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    /** Wurde die App beendet, während Android fragte, wartet niemand mehr: Dann behält sie die Aufgabe nicht. */
+    @Test fun aLateYesChangesNothing() {
         stand(row(1, "+491", 1, "a"))
         take()
         val page = open()
         page.tap("Zurückholen")
+        Restore.tidy(context)
         page.agree(context.packageName)
-        settle()
-        role("com.android.werk")
-        later(2)
-        assertTrue(page.texts(), "Vor dem Zurückholen war es „Nachrichten“" in page.texts())
-        page.tap("Einstellungen öffnen")
-        assertEquals(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, shadowOf(page.get()).nextStartedActivity.action)
+        assertFalse(Restore.running)
+        assertTrue(PARTS.none { it != "Incoming" && ready(it) })
+        assertEquals(0, phone.rows("_id").size)
     }
 
     @Test fun nothingHappensWithoutConsent() {
@@ -321,10 +338,10 @@ class SmsTest {
         assertTrue(page.texts(), "Android hat nicht gewechselt" in page.texts())
         assertFalse(ready("Incoming"))
         assertEquals(0, phone.rows("_id").size)
-        assertTrue(Restore.pending(context))                            // ein zweiter Versuch geht noch
+        assertTrue(Restore.pending)                            // ein zweiter Versuch geht noch
         page.tap("Nicht zurückholen")
-        assertFalse(Restore.pending(context))
-        assertEquals("Am Handy abgebrochen", call("state").getString("trouble"))
+        assertFalse(Restore.pending)
+        assertEquals("Am Handy abgebrochen", Restore.trouble)
     }
 
     @Test fun tellsTheTruthWhenAndroidRefuses() {
@@ -333,7 +350,7 @@ class SmsTest {
         Restore.start(context)                                          // ohne die SMS-App zu sein
         settle()
         assertTrue(Restore.trouble, "eine andere App die SMS-App ist" in Restore.trouble)
-        assertTrue(Restore.pending(context))
+        assertFalse(Restore.pending)
         role(context.packageName)
         stand(row(1, "+491", 1, "a"), row(2, "+491", 1, "boese"))
         take()
@@ -345,7 +362,7 @@ class SmsTest {
     @Test fun manyMessagesGoInPieces() {
         role(context.packageName)
         stand(*Array(450) { row(it.toLong(), "+49${it % 7}", 1 + it % 2, "Text $it") }, row(999, "+49", 1, "x".repeat(150_000)))
-        assertEquals(451, take().getInt("count"))
+        assertEquals(451, take())
         Restore.start(context)
         settle()
         assertEquals("451 neu", Restore.result)
@@ -366,12 +383,9 @@ class SmsTest {
         assertFalse(ready("Incoming"))
         // Wurde die App mittendrin beendet, räumt der nächste Start auf.
         Role.parts(context, true)
-        Robolectric.setupContentProvider(Door::class.java, "de.phytech.rimperio.sms")
+        App().apply { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(this, "attach", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Context::class.java, context)) }.onCreate()
         assertFalse(ready("Incoming"))
-        assertTrue(Restore.pending(context))
-        File(context.filesDir, "zurueck.gz").setLastModified(System.currentTimeMillis() - 25 * 3_600_000)
-        Restore.tidy(context)
-        assertFalse(Restore.pending(context))
+        assertFalse(Restore.pending || File(context.filesDir, "zurueck.gz").exists())
     }
 
     @Test fun messagesArrivingMeanwhileAreKept() {
@@ -386,35 +400,9 @@ class SmsTest {
         assertEquals(1, Restore.missed)
         Restore.start(context)
         settle()
-        val page = open()
-        assertTrue(page.texts(), "Inzwischen ist eine SMS angekommen" in page.texts())
-        assertTrue(page.texts(), "eine MMS ankommen" in page.texts())
+        assertTrue(Restore.note(), "Inzwischen ist eine SMS angekommen" in Restore.note() && "eine MMS ankommen" in Restore.note())
     }
 
-    // --- Seite -------------------------------------------------------------------------------
-    @Test fun explainsAndAsks() {
-        val page = open(allow = true)
-        val texts = page.texts()
-        assertTrue(texts, "keinen Zugang zum Internet" in texts && "nur ihre Anzahl" in texts)
-        page.tap("Weiter")
-        assertArrayEquals(arrayOf(Manifest.permission.READ_SMS), shadowOf(page.get()).lastRequestedPermission.requestedPermissions)
-        page.pause()
-        page.get().onRequestPermissionsResult(1, arrayOf(Manifest.permission.READ_SMS), intArrayOf(PackageManager.PERMISSION_DENIED))
-        page.resume()
-        assertTrue(page.texts(), "Eingeschränkte Einstellungen zulassen" in page.texts())
-        page.tap("Seite öffnen")
-        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(page.get()).nextStartedActivity.action)
-        page.pause()
-        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_SMS)
-        page.resume()
-        assertTrue(page.get().isFinishing)                              // zurück zur Verwaltung, die gefragt hat
-        assertTrue("SMS sind für die Sicherung freigegeben" in open().texts())
-    }
-
-    @Test fun uselessWithoutTheAgent() {
-        packages.removePackage(Door.AGENT)
-        assertTrue("tut allein nichts" in open().texts())
-    }
 
     private companion object {
         const val MESSAGES = "com.example.nachrichten"

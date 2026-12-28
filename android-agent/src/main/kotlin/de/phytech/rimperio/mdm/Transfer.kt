@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Transfer.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: Umzug (nur Family): alles Gesicherte eines Handys auf dieses holen – Kontakte, SMS und Ähnliches, Apps, Dateien.
  */
 package de.phytech.rimperio.mdm
@@ -62,6 +62,9 @@ object Transfer {
 
         private fun part(name: String) = state.optJSONObject(name) ?: JSONObject().also { state.put(name, it) }
         fun keep() = store.putJson(STORE, state)
+        /** Nach den SMS beendet Android die App. Dann geht es beim nächsten Öffnen von selbst weiter. */
+        val resume get() = state.optBoolean("resume")
+        fun resume(on: Boolean) { state.put("resume", on); keep() }
         fun complete(on: Boolean) { state.put("complete", on); keep() }
         fun files(after: Int, got: Int, there: Int, failed: Int, why: String) {
             state.put("after", after).put("got", this.got + got).put("there", this.there + there).put("failed", this.failed + failed)
@@ -146,15 +149,23 @@ object Transfer {
         val uuid = plan.getString("uuid")
         val progress = Progress(store, uuid)
         val records = Records(context, store)
-        for (row in plan.optJSONArray("data").objects()) {
+        progress.resume(false)
+        // SMS zuletzt: Danach beendet Android die App (Sms.release), und dann soll nichts anderes mehr laufen.
+        for (row in plan.optJSONArray("data").objects().sortedBy { it.optString("kind") == Sms.key }) {
             val id = row.getInt("id").toString()
             val label = row.optString("label")
             if (progress.data.has(id)) continue
             check(store, uuid)
-            if (row.optString("kind") == Sms.key) page(context, store, uuid, "Für SMS braucht es dort Ihre Zustimmung.", always = true)
+            val sms = row.optString("kind") == Sms.key
+            if (sms) page(context, store, uuid, "Für SMS braucht es dort Ihre Zustimmung.", always = true)
             tell(store, "$label: Stand wird geholt")
-            progress.data.put(id, label + attempt(store, label) { records.restore(row.getInt("id"), asked = true) }.let { (text, why) -> if (text != null) ": $text" else "$FAILED$why)" })
-            progress.keep()
+            try {
+                progress.data.put(id, label + attempt(store, label) { records.restore(row.getInt("id"), asked = true) }.let { (text, why) -> if (text != null) ": $text" else "$FAILED$why)" })
+                if (sms) progress.resume(true) else progress.keep()
+            } finally {
+                if (sms) { step = "Ihre SMS-App wird wieder eingesetzt"; Sms.release(context) }
+            }
+            if (sms) progress.resume(false)
         }
         val apps = plan.optJSONArray("apps").objects()
         apps.forEachIndexed { index, app ->

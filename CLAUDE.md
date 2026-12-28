@@ -20,11 +20,14 @@ nicht automatisch geprüft (von Hand über „Run workflow“ möglich).
 ## Zwei Apps
 
 - **RIMPERIO-MGMT** (`lib/`, Flutter): die App fürs eigene Handy. Tag `v<Version>`.
-- **RIMPERIO-MDM** (`android-agent/`, Kotlin): läuft auf verwalteten Geräten. Tags `mdm-v<Version>` und
-  `sms-v<Version>` (Zusatz-App), Versionen in `android-agent/agent.properties`.
+- **RIMPERIO-MDM** (`android-agent/`, Kotlin): läuft auf verwalteten Geräten. Tag `mdm-v<Version>`,
+  Version in `android-agent/agent.properties`.
 
-Nie ändern: Paketnamen (`de.phytech.rimperio_app`, `de.phytech.rimperio.mdm`, `de.phytech.rimperio.sms`),
-Signaturschlüssel, die Dateinamen `rimperio-mdm-*.apk` und `rimperio-sms-*.apk`. Sonst gibt es keine Updates mehr.
+Wunsch des Besitzers: **höchstens diese zwei Apps.** Neue Funktionen kommen in eine der beiden, nie in eine
+weitere (Zusatz-App „RIMPERIO SMS“: abgelehnt und wieder entfernt).
+
+Nie ändern: Paketnamen (`de.phytech.rimperio_app`, `de.phytech.rimperio.mdm`), Signaturschlüssel, der
+Dateiname `rimperio-mdm-*.apk`. Sonst gibt es keine Updates mehr.
 
 ## Version
 

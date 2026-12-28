@@ -1,9 +1,9 @@
 /*
- * Datei:        android-agent/src/shared/kotlin/de/phytech/rimperio/mdm/Ui.kt
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
- * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel. Auch für die Zusatz-App (sms/).
+ * Version:      2026.12.28.22.05.00
+ * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
  */
 package de.phytech.rimperio.mdm
 

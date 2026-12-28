@@ -2,8 +2,8 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
- * Beschreibung: Bau der Verwaltungs-App (Zusatz-App für SMS: sms/build.gradle.kts). Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie RIMPERIO-MGMT (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
+ * Version:      2026.12.28.22.05.00
+ * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie RIMPERIO-MGMT (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
 
@@ -25,9 +25,6 @@ fun version(name: String): Pair<String, Int> {
     return semver to semver.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
 }
 val main = version("version")
-// Für sms/build.gradle.kts: dieselbe Unterschrift – daran erkennen sich die beiden Apps.
-extra["sms"] = version("sms")
-extra["signing"] = signing
 
 android {
     namespace = "de.phytech.rimperio.mdm"
@@ -58,9 +55,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    // Oberfläche und Dateiformat teilt sich die App mit sms/.
-    sourceSets["main"].kotlin.srcDir("src/shared/kotlin")
-    sourceSets["main"].res.srcDir("src/shared/res")
     // Keine Liste der Bibliotheken in der APK (verschlüsselter Block von Google).
     dependenciesInfo {
         includeInApk = false
