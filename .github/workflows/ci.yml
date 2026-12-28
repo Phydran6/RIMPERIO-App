@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.28.00.38.00
+# Version:      2026.12.28.20.19.00
 # Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
 #               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
@@ -45,7 +45,8 @@
 #               signiert mit demselben Schlüssel. Sie hängt als
 #               rimperio-mdm-<Version>.apk an jedem Release – RIMPERIO-Server
 #               holt sie sich dort und verteilt sie an die Geräte. Ihre Version
-#               steht auch im Text des Releases.
+#               steht auch im Text des Releases. Ebenso die Zusatz-App für SMS
+#               (android-agent/sms/) als rimperio-sms-<Version>.apk.
 # ---------------------------------------------------------------------------
 name: CI
 
@@ -249,6 +250,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.apk.outputs.version }}
+      sms: ${{ steps.apk.outputs.sms }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -261,16 +263,22 @@ jobs:
           cache: gradle
 
       # Verwaltete Geräte nehmen nur eine höhere Version an.
-      - name: Version angehoben?
+      - name: Versionen angehoben?
+        working-directory: android-agent
         run: |
           last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
           if [ -z "$last" ] || ! git cat-file -e "$last:android-agent/agent.properties" 2>/dev/null; then exit 0; fi
-          git diff --quiet "$last" HEAD -- android-agent/src/main android-agent/build.gradle.kts && exit 0
-          old=$(git show "$last:android-agent/agent.properties" | sed -n 's/^version=//p')
-          new=$(sed -n 's/^version=//p' android-agent/agent.properties)
-          if [ "$old" = "$new" ] || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" != "$new" ]; then
-            echo "::error::android-agent geändert, aber agent.properties steht noch auf $new (Release $last: $old)."; exit 1
-          fi
+          raised() {   # Name in agent.properties, dann alles, was in diese App eingeht
+            key=$1; shift
+            git diff --quiet "$last" HEAD -- "$@" && return 0
+            old=$(git show "$last:android-agent/agent.properties" | sed -n "s/^$key=//p")
+            new=$(sed -n "s/^$key=//p" agent.properties)
+            if [ "$old" = "$new" ] || [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" != "$new" ]; then
+              echo "::error::android-agent geändert, aber in agent.properties steht noch $key=$new (Release $last: $old)."; exit 1
+            fi
+          }
+          raised version src/main src/shared build.gradle.kts
+          raised sms sms/src/main sms/build.gradle.kts sms/proguard.pro src/shared
 
       - name: Upload-Schlüssel einrichten
         env:
@@ -292,26 +300,37 @@ jobs:
         working-directory: android-agent
         run: ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease
 
-      - name: APK benennen, Signatur ins Protokoll
+      # Beide Apps müssen gleich unterschrieben sein, sonst reden sie nicht miteinander.
+      - name: APKs benennen, Signatur ins Protokoll
         id: apk
         run: |
           version=$(sed -n 's/^version=//p' android-agent/agent.properties)
+          sms=$(sed -n 's/^sms=//p' android-agent/agent.properties)
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sms=$sms" >> "$GITHUB_OUTPUT"
           cp android-agent/build/outputs/apk/release/*-release.apk "rimperio-mdm-${version}.apk"
+          cp android-agent/sms/build/outputs/apk/release/*-release.apk "rimperio-sms-${sms}.apk"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$BT/apksigner" verify --print-certs "rimperio-mdm-${version}.apk" | grep -E 'DN|SHA-256'
+          "$BT/apksigner" verify --print-certs "rimperio-mdm-${version}.apk" | grep -E 'DN|SHA-256' | tee mdm.txt
+          "$BT/apksigner" verify --print-certs "rimperio-sms-${sms}.apk" | grep -E 'DN|SHA-256' | tee sms.txt
+          test -s mdm.txt
+          cmp mdm.txt sms.txt
 
       - uses: actions/upload-artifact@v7
         with:
           name: android-mdm
-          path: rimperio-mdm-*.apk
+          path: |
+            rimperio-mdm-*.apk
+            rimperio-sms-*.apk
           retention-days: 30
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: agent-berichte
-          path: android-agent/build/reports
+          path: |
+            android-agent/build/reports
+            android-agent/sms/build/reports
           retention-days: 7
 
       - name: Schlüssel entfernen
@@ -368,6 +387,7 @@ jobs:
             - `RIMPERIO-${{ needs.version.outputs.name }}.arm64-v8a.apk` — kleiner, für fast alle aktuellen Handys (64-Bit-ARM); `.armeabi-v7a.apk` für ältere 32-Bit-Geräte, `.x86_64.apk` für Emulatoren. Das App-Update lädt die passende selbst
             - `RIMPERIO-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.aab` — für die Google Play Console
             - `rimperio-mdm-${{ needs.agent.outputs.version }}.apk` — Verwaltungs-App für Android-Geräte (MDM), Version **${{ needs.agent.outputs.version }}**; holt sich der RIMPERIO-Server selbst
+            - `rimperio-sms-${{ needs.agent.outputs.sms }}.apk` — Zusatz-App dazu, damit Familien-Handys auch ihre SMS sichern können, Version **${{ needs.agent.outputs.sms }}**; kommt ebenso vom Server
           files: |
             dist/RIMPERIO-${{ needs.version.outputs.name }}.apk
             dist/*.aab
@@ -383,4 +403,4 @@ jobs:
             "dist/RIMPERIO-${NAME}.armeabi-v7a.apk" \
             "dist/RIMPERIO-${NAME}.x86_64.apk"
           # Zuletzt: ältere App-Ausgaben nehmen im Zweifel die erste APK.
-          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber dist/rimperio-mdm-*.apk
+          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber dist/rimperio-mdm-*.apk dist/rimperio-sms-*.apk

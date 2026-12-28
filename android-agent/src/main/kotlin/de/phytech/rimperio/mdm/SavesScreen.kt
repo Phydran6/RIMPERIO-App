@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/SavesScreen.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Seiten zur Sicherung (nur Family): was gesichert werden darf, eigene Stände zurückholen, alles auf ein neues Handy holen.
  */
 package de.phytech.rimperio.mdm
@@ -30,9 +30,11 @@ class SavesActivity : Activity() {
     @Volatile private var telling = false
     /** Erst Android fragen, dann das hier tun. Die Antwort sagt, ob Android alles erlaubt hat. */
     private var after: ((Boolean) -> Unit)? = null
+    /** Was nach „Erlauben“ noch auf eigenen Seiten zu tun ist, der Reihe nach. */
+    private val steps = ArrayDeque<() -> Unit>()
 
-    override fun onCreate(state: Bundle?) { super.onCreate(state); load() }
-    override fun onStart() { super.onStart(); Front.start() }
+    /** Inzwischen kann eine Sicherung gelaufen sein: die Stände jedes Mal neu holen. */
+    override fun onStart() { super.onStart(); Front.start(); load() }
     override fun onStop() { Front.stop(); super.onStop() }
 
     override fun onResume() {
@@ -40,7 +42,10 @@ class SavesActivity : Activity() {
         if (working) return
         show()
         tell()
+        step()                                  // zurück von einer Seite von Android: jetzt das Nächste
     }
+
+    private fun step() { steps.removeFirstOrNull()?.invoke() }
 
     @Deprecated("Ohne Zusatzbibliothek der einzige Weg")
     @Suppress("DEPRECATION", "GestureBackNavigation")
@@ -71,8 +76,12 @@ class SavesActivity : Activity() {
             if (Backup.unmetered(applicationContext)) runCatching { Backup(applicationContext).run(all = false) }.onFailure { store.log("Erste Sicherung: $it") }
             telling = false
             load()
-            // Inzwischen noch etwas entschieden, etwa der Dateizugriff nach den Fragen von Android? Dann gleich noch einmal.
-            runOnUiThread { if (!isDestroyed && Saves(this, store).report().toString() != report) tell() }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (!working) show()                // auf einem Kinderhandy holt load() nichts, neu ist der Stand trotzdem
+                // Inzwischen noch etwas entschieden, etwa der Dateizugriff nach den Fragen von Android? Dann gleich noch einmal.
+                if (Saves(this, store).report().toString() != report) tell()
+            }
         }
     }
 
@@ -81,10 +90,12 @@ class SavesActivity : Activity() {
         val saves = Saves(this, store)
         val rules = store.policy.optJSONObject("app_backup")
         val org = store.org.ifEmpty { "Die Verwaltung" }
-        val page = Page(this)
+        val page = Page(this, "sicherung")
         page.head("Was gesichert wird", store.org)
+        Addon.after(page, this, store, ::show)
         if (rules == null) {
             page.card { text("Für dieses Handy ist die Sicherung ausgeschaltet.", R.color.ink) }
+            spare(page)
             page.button("Zurück", main = false) { finish() }
             return
         }
@@ -107,10 +118,13 @@ class SavesActivity : Activity() {
             }
         }
         for (key in saves.wanted()) item(page, saves, key)
-        page.text("Kontakte, Termine und Anrufe zeigt RIMPERIO niemandem an, nur ihre Anzahl. Auf dem Server liegen sie verschlüsselt. Nimmt die Verwaltung sie in eine Kopie an " +
+        spare(page)
+        page.text("Kontakte, Termine, Anrufe und SMS zeigt RIMPERIO niemandem an, nur ihre Anzahl. Auf dem Server liegen sie verschlüsselt. Nimmt die Verwaltung sie in eine Kopie an " +
             "einem anderen Ort mit, kann sie dort lesen, wer das Kennwort dazu hat.", size = 13f, top = 20)
         page.button("Zurück", main = false) { finish() }
     }
+
+    private fun spare(page: Page) = Addon.card(page, this, store) { busy("Wird entfernt") { Apps(applicationContext, store).uninstall(Addon.NAME) } }
 
     private fun item(page: Page, saves: Saves, key: String) {
         val state = saves.state(key)
@@ -156,22 +170,28 @@ class SavesActivity : Activity() {
         val saves = Saves(this, store)
         keys.forEach { saves.agree(it, true) }
         val names = lacking(keys)
-        // Der Dateizugriff ist eine eigene Seite von Android. Sie kommt erst, wenn die anderen Fragen beantwortet sind.
-        val more = keys.any { Record.of(it)?.permissions.isNullOrEmpty() && !saves.permitted(it) }
-        if (names.isEmpty() && more) return files()
-        if (names.isNotEmpty()) {
-            after = { if (more && !isDestroyed) files() }
-            Access.ask(this, names)
-        }
+        // Dateizugriff und Zusatz-App haben eigene Seiten. Sie kommen erst, wenn die anderen Fragen beantwortet sind.
+        steps.clear()
+        if (keys.any { it != Sms.key && Record.of(it)?.permissions.isNullOrEmpty() && !saves.permitted(it) }) steps += ::files
+        if (Sms.key in keys && !saves.permitted(Sms.key)) steps += ::addon
         show()
         tell()
+        if (names.isEmpty()) step() else Access.ask(this, names)
     }
 
     private fun lacking(keys: List<String>) = keys.flatMap { Record.of(it)?.permissions.orEmpty() }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
     private fun files() {
         AlertDialog.Builder(this).setTitle("Dateizugriff einschalten").setMessage("Auf der nächsten Seite „RIMPERIO Verwaltung“ den Zugriff auf alle Dateien erlauben und dann zurückgehen.")
-            .setNegativeButton("Abbrechen", null).setPositiveButton("Weiter") { _, _ -> Access.files(this) }.setOnDismissListener { if (!isDestroyed) show() }.show()
+            .setNegativeButton("Abbrechen") { _, _ -> step() }.setPositiveButton("Weiter") { _, _ -> Access.files(this) }.setOnCancelListener { step() }.show()
+    }
+
+    /** SMS: erst die Zusatz-App, dann ihre Frage. Auf ihrer Seite steht, was sie tut. */
+    private fun addon() {
+        if (Addon.here(this)) { runCatching { Addon.open(this, allow = true) }; return }
+        AlertDialog.Builder(this).setTitle("SMS sichern").setMessage("Dafür kommt die kleine Zusatz-App „${Addon.TITLE}“ dazu. Sie hat keinen Zugang zum Internet, verschickt nichts und gibt die SMS nur an diese App. " +
+            "Android fragt gleich, ob sie installiert werden darf.").setNegativeButton("Abbrechen") { _, _ -> step() }.setOnCancelListener { step() }
+            .setPositiveButton("Weiter") { _, _ -> busy("${Addon.TITLE} wird installiert", then = { Addon.open(this, allow = true) }) { Addon.install(applicationContext, store) } }.show()
     }
 
     private fun forbid(key: String) {
@@ -203,7 +223,8 @@ class SavesActivity : Activity() {
 
     private fun ask(key: String, row: JSONObject) {
         val label = Saves.label(key)
-        val text = if (key == Wallpaper.key) "Das jetzige Bild wird ersetzt." else "Dazu kommt nur, was auf dem Handy fehlt. Überschrieben und gelöscht wird nichts."
+        val text = if (key == Wallpaper.key) "Das jetzige Bild wird ersetzt." else "Dazu kommt nur, was auf dem Handy fehlt. Überschrieben und gelöscht wird nichts." +
+            if (key == Sms.key) " Weiter geht es in „${Addon.TITLE}“: Android lässt SMS nur mit Ihrer Zustimmung eintragen." else ""
         AlertDialog.Builder(this).setTitle("$label zurückholen?").setMessage("Stand vom ${moment(row.optString("created_at"))}: ${row.optString("text")}.\n\n$text").setNegativeButton("Abbrechen", null)
             .setPositiveButton("Zurückholen") { _, _ ->
                 val names = lacking(listOf(key))
@@ -223,8 +244,8 @@ class SavesActivity : Activity() {
         }
     }
 
-    /** Im Hintergrund arbeiten und danach sagen, wie es ausging. */
-    private fun busy(title: String, done: String = "", work: () -> Any) {
+    /** Im Hintergrund arbeiten und danach sagen, wie es ausging – oder gleich mit [then] weitermachen. */
+    private fun busy(title: String, done: String = "", then: (() -> Unit)? = null, work: () -> Any) {
         if (working) return
         working = true
         Page(this).apply { head(title); text("Das dauert einen Moment."); busy() }
@@ -236,6 +257,7 @@ class SavesActivity : Activity() {
                 if (isDestroyed) return@runOnUiThread
                 show()
                 val trouble = result.exceptionOrNull()?.let { Engine.explain(it) }
+                if (trouble == null) then?.let { runCatching(it) }
                 if (trouble != null || done.isNotEmpty()) AlertDialog.Builder(this).setTitle(if (trouble == null) done else "Das hat nicht geklappt")
                     .setMessage(trouble ?: "${result.getOrNull()}.").setPositiveButton("OK", null).show()
             }
@@ -300,10 +322,11 @@ class TransferActivity : Activity() {
             line = text(Transfer.step, R.color.ink, 17f)
             busy()
         }
+        val apps = plan?.optJSONArray("apps").objects().isNotEmpty()
         page.card {
             text("Bitte das Handy am Ladekabel und im WLAN lassen, und diese Seite offen.", R.color.ink)
-            if (!Setup.manages(this@TransferActivity)) text("Bei jeder App fragt Android einmal nach. Dann bitte „Installieren“ antippen.", R.color.ink)
-            text("Die Apps erst öffnen, wenn hier „Fertig“ steht. WhatsApp findet sonst seine Chats nicht.")
+            if (apps && !Setup.manages(this@TransferActivity)) text("Bei jeder App fragt Android einmal nach. Dann bitte „Installieren“ antippen.", R.color.ink)
+            if (apps) text("Die Apps erst öffnen, wenn hier „Fertig“ steht. WhatsApp findet sonst seine Chats nicht.")
         }
         page.button("Anhalten", main = false) { Transfer.halt() }
     }
@@ -337,10 +360,12 @@ class TransferActivity : Activity() {
                 button("Einschalten", main = false) { runCatching { need.open(this@TransferActivity) } }
             }
         }
-        page.card {
-            text("Tipp: Zuerst am Handy mit dem gewohnten Google-Konto anmelden. Dann landen Kontakte und Termine wieder dort, wo sie waren.")
-            text("Anmeldungen und Inhalte in den Apps gibt Android nicht heraus. Die meisten Apps laden sie nach der Anmeldung selbst nach.")
-        }
+        val tips = listOfNotNull(
+            if (data.none { it.optString("kind") in setOf(Contacts.key, Agenda.key) }) null
+            else "Tipp: Zuerst am Handy mit dem gewohnten Google-Konto anmelden. Dann landen Kontakte und Termine wieder dort, wo sie waren.",
+            if (data.none { it.optString("kind") == Sms.key }) null else "SMS lässt Android nur mit Ihrer Zustimmung eintragen. Dafür öffnet sich „${Addon.TITLE}“; fehlt die App, wird sie vorher installiert.",
+            if (apps.isEmpty()) null else "Anmeldungen und Inhalte in den Apps gibt Android nicht heraus. Die meisten Apps laden sie nach der Anmeldung selbst nach.")
+        if (tips.isNotEmpty()) page.card { tips.forEach { text(it) } }
         page.button(if (progress.begun) "Weiter zurückholen" else "Jetzt zurückholen", main = needs.isEmpty()) { begin(plan, progress, needs) }
         page.button("Nicht zurückholen", main = false, tone = R.color.bad) {
             AlertDialog.Builder(this).setTitle("Nicht zurückholen?").setMessage("Der Auftrag wird beendet. Was schon da ist, bleibt. Die Verwaltung kann ihn neu stellen.").setNegativeButton("Abbrechen", null)
@@ -353,11 +378,12 @@ class TransferActivity : Activity() {
         val records = plan.optJSONArray("data").objects().mapNotNull { Record.of(it.getString("kind")) }
         val names = records.flatMap { it.permissions }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         val apps = plan.optJSONArray("apps").objects()
+        val installs = apps.isNotEmpty() || Sms in records && !Addon.here(this)
         val files = Build.VERSION.SDK_INT >= 30 && !Backup.access() && (apps.any { it.optBoolean("files") } || (plan.optJSONObject("files")?.optInt("count") ?: 0) > 0 || Wallpaper in records)
         return listOfNotNull(
             if (names.isEmpty()) null else Grant(records.filter { !it.permitted(this) && it.permissions.isNotEmpty() }.joinToString(", ") { it.label }, "Android fragt gleich danach.", false) { Access.ask(it, names) },
             if (!files) null else Grant("Dateizugriff", "Für Bilder, Dateien und das, was Apps abgelegt haben.", false) { Access.files(it) },
-            if (apps.isEmpty() || Setup.manages(this) || packageManager.canRequestPackageInstalls()) null
+            if (!installs || Setup.manages(this) || packageManager.canRequestPackageInstalls()) null
             else Grant("Apps installieren", "Android fragt trotzdem bei jeder App nach.", false) { it.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) })
     }
 
@@ -374,7 +400,9 @@ class TransferActivity : Activity() {
     private fun done(page: Page, plan: JSONObject, progress: Transfer.Progress) {
         val apps = plan.optJSONArray("apps").objects()
         val open = apps.filter { progress.apps.optString(it.getString("package")).isNotEmpty() }
-        page.head(if (open.isEmpty()) "Fertig" else "Fast fertig", "Stand von „${plan.optString("name")}“")
+        val again = { progress.retry(); Transfer.start(this@TransferActivity, plan); show() }
+        page.head(if (progress.open) "Fast fertig" else "Fertig", "Stand von „${plan.optString("name")}“")
+        Addon.after(page, this, store, ::show)
         page.card(if (progress.lines().all { it.second }) R.color.good else R.color.line) {
             for ((text, fine) in progress.lines()) point(if (fine) "✓" else "–", text, if (fine) R.color.good else R.color.warn)
         }
@@ -385,15 +413,15 @@ class TransferActivity : Activity() {
                 text(progress.apps.optString(app.getString("package")), size = 14f, top = 2)
                 button("Im Play Store ansehen", main = false) { runCatching { startActivity(Apps.store(app.getString("package"))) } }
             }
-            button("Noch einmal versuchen") { progress.retry(); Transfer.start(this@TransferActivity, plan); show() }
-        }
-        page.card {
+            button("Noch einmal versuchen") { again() }
+        } else if (progress.open) page.button("Noch einmal versuchen") { again() }
+        if (apps.isNotEmpty()) page.card {
             heading("Und jetzt?")
             text("Die Apps öffnen und anmelden.", R.color.ink)
             if (apps.any { it.getString("package").startsWith("com.whatsapp") && it.optBoolean("files") })
                 text("WhatsApp: mit derselben Nummer anmelden. Es bietet dann an, den Chatverlauf wiederherzustellen.", R.color.ink)
         }
-        page.button("Fertig", main = open.isEmpty()) { if (store.policy.has("transfer")) close(progress, true) else finish() }
+        page.button("Fertig", main = !progress.open) { if (store.policy.has("transfer")) close(progress, true) else finish() }
     }
 
     private fun close(progress: Transfer.Progress, done: Boolean) {

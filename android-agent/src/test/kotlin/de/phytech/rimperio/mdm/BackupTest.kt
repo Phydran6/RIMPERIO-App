@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/BackupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Prüfungen der Sicherung von Apps, Bildern und Dateien: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
  */
 package de.phytech.rimperio.mdm
@@ -248,6 +248,17 @@ class BackupTest {
         store.policy = JSONObject().put("token", "t2")
         Engine.apply(context, store)
         assertNull(jobs.getPendingJob(2))
+    }
+
+    /** „Beenden erzwingen“ verwirft beide Aufträge. Wer die App danach öffnet, hat sie wieder, auch ohne neue Vorgabe. */
+    @Test fun openingBringsTheJobsBack() {
+        val fake = enrolled()
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        jobs.cancelAll()
+        store.lastContact = System.currentTimeMillis()
+        Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertTrue(jobs.getPendingJob(1)!!.isPeriodic && jobs.getPendingJob(2)!!.isRequireCharging)
+        assertTrue("Gerade erst gemeldet", fake.checkins().isEmpty())
     }
 
     /** Server für Bilder: merkt sich Pfade wie der echte, gelöscht wird nur markiert. Die Person hat hier schon zugestimmt. */

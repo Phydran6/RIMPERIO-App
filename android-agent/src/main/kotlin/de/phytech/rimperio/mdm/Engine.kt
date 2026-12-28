@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.01.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -112,6 +112,7 @@ object Engine {
                     commands.any { it.optString("kind") == "refresh" } && store.policy.optJSONObject("report")?.optBoolean("details") == true
                 if (fresh == null && commands.isEmpty() && !apps && !details) {
                     Logs.send(context, store)
+                    Addon.update(context, store)
                     Apps(context, store).updateSelf(store.policy.optJSONObject("agent"))
                     return true
                 }
@@ -237,7 +238,7 @@ object Leaving {
         store.policy = JSONObject()
         Family.step(context)
         runCatching { Policy(context, store).apply(JSONObject()) }.onFailure { store.log("Zurücknehmen: ${it.message}") }
-        for (name in apps) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
+        for (name in apps + Addon.NAME) if (Apps.info(context, name)?.let { !Apps.system(it) } == true)
             runCatching { Apps(context, store).uninstall(name) }.onFailure { store.log("$name: ${it.message}") }
         store.clear()
         Logs.clear(context)

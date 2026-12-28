@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall. Dazu Kindersicherung und festgehaltene Einstellungen.
  */
 package de.phytech.rimperio.mdm
@@ -42,6 +42,12 @@ object Schedule {
         context.getSystemService(JobScheduler::class.java).schedule(job)
         Loop.kick()
         Stay.plan(context)
+    }
+
+    /** „Beenden erzwingen“ und manche Akku-Sparfunktion verwerfen alles Geplante. Beim nächsten Öffnen der App steht es wieder. */
+    fun keep(context: Context) {
+        if (context.getSystemService(JobScheduler::class.java).getPendingJob(JOB) == null) start(context)
+        backup(context, Store(context).policy.has("app_backup"))
     }
 
     /** Einmal am Tag Apps sichern: im WLAN und am Ladekabel, also meist nachts. */
