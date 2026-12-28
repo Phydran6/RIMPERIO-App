@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -30,6 +30,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import de.phytech.rimperio.mdm.sms.Restore
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -407,7 +408,7 @@ open class MainActivity : Activity() {
         obsolete(page)
         consent(page)
         moving(page)
-        Addon.after(page, this, store, ::show)
+        Restore.after(page, this, ::show)
         if (!managing) { leftover(page); waiting(page) }
         grants(page)
         steering(page)
@@ -602,7 +603,7 @@ open class MainActivity : Activity() {
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }
 
-    private fun spare(page: Page) = Addon.card(page, this, store) {
+    private fun spare(page: Page) = Addon.card(page, this) {
         background {
             val trouble = runCatching { Apps(applicationContext, store).uninstall(Addon.NAME) }.exceptionOrNull() ?: return@background
             runOnUiThread { if (!isDestroyed) say("Das hat nicht geklappt", Engine.explain(trouble)) }

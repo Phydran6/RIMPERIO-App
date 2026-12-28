@@ -126,7 +126,7 @@ class AppRelease {
     for (final a in (j['assets'] as List? ?? const [])) {
       if (a is Map<String, dynamic> &&
           '${a['name']}'.toLowerCase().endsWith('.apk') &&
-          !'${a['name']}'.startsWith('rimperio-') && // Verwaltungs-App (rimperio-mdm) und ihre Zusatz-App (rimperio-sms), nicht diese App
+          !'${a['name']}'.startsWith('rimperio-') && // Verwaltungs-App (rimperio-mdm), nicht diese App
           a['browser_download_url'] is String) {
         final digest = a['digest'] as String?;
         apks.add(ApkAsset(

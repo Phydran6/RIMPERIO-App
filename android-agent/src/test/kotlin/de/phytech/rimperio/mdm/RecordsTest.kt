@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/RecordsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: Prüfungen der Sicherung von Kontakten, Kalender, Anrufliste, SMS und Hintergrundbild: nichts doppelt, nichts ohne Zustimmung, und der Umzug.
  */
 package de.phytech.rimperio.mdm
@@ -12,6 +12,7 @@ import android.accounts.Account
 import android.accounts.AccountManager
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.app.Application
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
@@ -30,15 +31,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.database.sqlite.SQLiteDatabase
 import android.net.ConnectivityManager
 import android.net.NetworkInfo
 import android.net.Uri
-import android.os.Bundle
 import android.os.Environment
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.ContactsContract
@@ -48,6 +46,8 @@ import android.widget.Button
 import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONArray
+import de.phytech.rimperio.mdm.sms.Restore
+import de.phytech.rimperio.mdm.sms.SmsShelf
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -74,6 +74,7 @@ import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowEnvironment
 import org.robolectric.shadows.ShadowNetworkInfo
 import org.robolectric.shadows.ShadowPackageInstaller
+import org.robolectric.shadows.ShadowRoleManager
 import org.robolectric.shadows.ShadowTelephony
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -151,31 +152,6 @@ class Removes : ShadowPackageInstaller() {
     }
 }
 
-/** Die Zusatz-App, wie die Verwaltung sie sieht (die echte: sms/…/Door.kt). */
-class FakeDoor : ContentProvider() {
-    val asked: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-    @Volatile var stand = "zwei SMS"
-    @Volatile var state: () -> Bundle = { Bundle() }
-
-    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        asked += method
-        @Suppress("DEPRECATION") val file = extras?.getParcelable<ParcelFileDescriptor>("file")
-        when (method) {
-            "save" -> ParcelFileDescriptor.AutoCloseOutputStream(file).use { it.write(stand.toByteArray()) }
-            "take" -> stand = ParcelFileDescriptor.AutoCloseInputStream(file).use { it.readBytes().toString(Charsets.UTF_8) }
-            "state" -> return state()
-        }
-        return Bundle().apply { putInt("count", 2) }
-    }
-
-    override fun onCreate() = true
-    override fun getType(uri: Uri): String? = null
-    override fun query(uri: Uri, columns: Array<out String>?, where: String?, args: Array<out String>?, sort: String?) = null
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<out String>?) = 0
-    override fun delete(uri: Uri, where: String?, args: Array<out String>?) = 0
-}
-
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "de-w411dp-h891dp-xhdpi", shadows = [Files::class, Installs::class, Removes::class])
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -188,7 +164,6 @@ class RecordsTest {
     private val dates = shelves.getValue(CalendarContract.AUTHORITY)
     private val calls = shelves.getValue(CallLog.AUTHORITY)
     private val packages = shadowOf(context.packageManager)
-    private val door by lazy { Robolectric.setupContentProvider(FakeDoor::class.java, Addon.NAME) }
     private val source = File(context.cacheDir, "stand")
     private val google = Account("anna@example.org", "com.google")
     private var server: FakeServer? = null
@@ -600,77 +575,64 @@ class RecordsTest {
         assertEquals("1 neu.", shadowOf(dialog()).message)
     }
 
-    // --- SMS: über die Zusatz-App ----------------------------------------------------------------
-    private val apk = "apk".toByteArray()
+    // --- SMS (das Eintragen: sms/SmsTest.kt) ---------------------------------------------------
     private val smsRules = """{"files":false,"self":true,"folders":{},"data":["sms"]}"""
-    private val smsOffer = """{"sms":{"version":"1.0.0","version_code":10000,"size":3,"sha256":"${Api.hex(java.security.MessageDigest.getInstance("SHA-256").digest(apk))}"}}"""
+    private val texts by lazy { Robolectric.setupContentProvider(SmsShelf::class.java, "sms") }
+    private fun sms(at: Int) = texts.db.execSQL("INSERT INTO sms (date, address, type, body) VALUES ($at, '+491', 1, 'Hallo $at')")
 
-    @Suppress("DEPRECATION")
-    private fun addon(allowed: Boolean, key: String = "abcd", code: Long = 10000) {
-        packages.getInternalMutablePackageInfo(context.packageName).signatures = arrayOf(Signature("abcd"))
-        packages.installPackage(PackageInfo().apply {
-            packageName = Addon.NAME
-            longVersionCode = code
-            signatures = arrayOf(Signature(key))
-            requestedPermissions = arrayOf(Manifest.permission.READ_SMS)
-            requestedPermissionsFlags = intArrayOf(if (allowed) PackageInfo.REQUESTED_PERMISSION_GRANTED else 0)
-            applicationInfo = ApplicationInfo().apply { packageName = Addon.NAME; flags = ApplicationInfo.FLAG_INSTALLED }
-        })
-    }
+    private fun addon() = packages.installPackage(PackageInfo().apply {
+        packageName = Addon.NAME
+        applicationInfo = ApplicationInfo().apply { packageName = Addon.NAME; flags = ApplicationInfo.FLAG_INSTALLED }
+    })
 
-    /** Der Server hat die Zusatz-App. Wer sie lädt, hat sie danach auf dem Handy. */
-    private fun FakeServer.withAddon() = apply {
-        val normal = special
-        special = { call -> if (call.path == "/api/mdm/android/sms.apk") { addon(allowed = false); 200 to apk } else normal(call) }
-    }
-
-    private fun started(): Intent? = shadowOf(context as Application).peekNextStartedActivity()
-
-    @Test fun smsComeWithTheAddon() {
-        val fake = enrolled(smsRules, smsOffer).withAddon()
+    /** SMS sind eine Art wie jede andere: einschalten, Android fragt, fertig. Eine zweite App gibt es dafür nicht. */
+    @Test fun smsNeedNoSecondApp() {
+        val fake = enrolled(smsRules)
         packages.setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
         assertTrue("Ein Tablet ohne SIM hat keine SMS", saves.wanted().isEmpty())
         packages.setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
         assertEquals(listOf("sms"), saves.missing())
-        door
+        sms(1); sms(2)
         val control = Robolectric.buildActivity(SavesActivity::class.java).setup()
         val page: Activity = control.get()
         page.switch("SMS").performClick()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("SMS sichern", shadowOf(dialog()).title)
-        dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(Addon.here(context))
-        assertEquals("Zugestimmt, aber die App fehlt noch", "grant", saves.report().getString("sms"))
-
-        page.switch("SMS").performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        until { started()?.component?.className == "${Addon.NAME}.SmsActivity" }
-        assertTrue(started()!!.getBooleanExtra("allow", false))
-        assertTrue(saved.isEmpty())
-        addon(allowed = true)                       // Auf der Seite der Zusatz-App hat die Person „Zulassen“ getippt.
-        control.pause().resume()
+        assertEquals(listOf(Manifest.permission.READ_SMS), shadowOf(page).lastRequestedPermission.requestedPermissions.toList())
+        assertEquals("grant", saves.report().getString("sms"))
+        control.pause()
+        grant(Sms)
+        control.resume()
         until { saved.isNotEmpty() && page.has("2 Einträge, gesichert") }
-        assertEquals("zwei SMS", blobs.getValue(saved.single().getString("sha256")).toString(Charsets.UTF_8))
         assertEquals("""{"sms":{"count":2,"error":""}}""", report(fake).getJSONObject("data").toString())
         page.draw("21-sms")
-        val main: Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val main = main()
         assertTrue(main.has("SMS: verschlüsselt gesichert, zu sehen ist nur die Anzahl") && main.has("Nicht: Fotos, Chats, Anrufe, "))
-        assertFalse(main.has("Zusatz-App entfernen"))
+        assertFalse(main.has("kann weg"))
+    }
 
-        // Ausgeschaltet braucht es die App nicht mehr.
-        page.switch("SMS").performClick()
-        shadowOf(dialog()).clickOnItem(0)
-        shadowOf(Looper.getMainLooper()).idle()
-        page.tap("Zusatz-App entfernen")
-        until { !Addon.here(context) && !page.has("Wird entfernt") }
-        assertFalse(page.has("Zusatz-App entfernen"))
+    private fun main(): Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+
+    /** Die zweite App von Version 1.11.0 wird man auf jeder Seite los, bei voller Verwaltung geht sie von selbst. */
+    @Test fun theOldAddonGoesAway() {
+        enrolled(smsRules)
+        addon()
+        val page = main()
+        page.draw("22-zusatz-app-weg")
+        page.tap("„RIMPERIO SMS“ entfernen")
+        until { !Addon.here(context) }
+        assertFalse(main().has("kann weg"))
+        addon()
+        Addon.drop(context, store)
+        assertTrue("Ohne volle Verwaltung fragt Android: nur über den Knopf", Addon.here(context))
+        shadowOf(context.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(Admin.component(context))
+        store.kind = "owner"
+        thread { Addon.drop(context, store) }
+        until { !Addon.here(context) }
     }
 
     /** Ein Tablet: Der Server erfährt, dass es hier keine SMS gibt. Am Gerät ist das keine Warnung wert. */
     @Test fun tabletsHaveNoSms() {
-        val fake = enrolled(smsRules, smsOffer)
+        val fake = enrolled(smsRules)
         packages.setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
         Backup(context).run(all = false)
         assertEquals("""{"sms":{"count":0,"error":"Dieses Gerät hat keine SMS"}}""", report(fake).getJSONObject("data").toString())
@@ -678,27 +640,17 @@ class RecordsTest {
         assertTrue(main.has("Einmal am Tag") && !main.has("Dieses Gerät hat keine SMS") && !main.has("Ansehen und entscheiden"))
     }
 
-    @Test fun addonIsNotThereYet() {
-        enrolled(smsRules)                          // Der Server hat sie noch nicht geholt.
-        val page: Activity = Robolectric.buildActivity(SavesActivity::class.java).setup().get()
-        page.switch("SMS").performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        until { shadowOf(dialog()).title == "Das hat nicht geklappt" }
-        assertTrue(shadowOf(dialog()).message.contains("liegt noch nicht auf dem Server"))
-    }
-
     /** Sichert das Handy, während die Seite im Hintergrund liegt, stehen die neuen Stände danach da. */
     @Test fun pageShowsWhatWasSavedMeanwhile() {
-        enrolled(smsRules, smsOffer)
-        door.stand = "zwei SMS"
-        addon(allowed = true)
+        enrolled(smsRules)
+        sms(1); sms(2)
+        grant(Sms)
         saves.agree("sms", true)
         val control = Robolectric.buildActivity(SavesActivity::class.java).setup()
         val page: Activity = control.get()
         until { page.has("2 Einträge, gesichert") }
         control.pause().stop()
-        door.stand = "drei SMS"
+        texts.db.execSQL("DELETE FROM sms"); sms(3); sms(4)
         saved.clear()
         control.start().resume()
         until { !page.has("2 Einträge, gesichert") }
@@ -715,142 +667,6 @@ class RecordsTest {
         assertEquals(Apps.PROTECT, said(PackageInstaller.STATUS_FAILURE_ABORTED, "INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed"))
         assertEquals("Zu wenig Speicherplatz (INSTALL_FAILED_INSUFFICIENT_STORAGE)", said(PackageInstaller.STATUS_FAILURE_STORAGE, "INSTALL_FAILED_INSUFFICIENT_STORAGE"))
         assertEquals("Die App-Datei ist ungültig", said(PackageInstaller.STATUS_FAILURE_INVALID, null))
-    }
-
-    /** Nur die echte Zusatz-App bekommt SMS zu sehen. */
-    @Test fun otherAppsWithThisNameGetNothing() {
-        enrolled(smsRules, smsOffer)
-        addon(allowed = true, key = "9999")
-        assertFalse(Sms.permitted(context))
-        source.writeText("zwei SMS")
-        for (work in listOf({ Sms.write(context, source); "" }, { Sms.restore(context, source) }))
-            assertTrue(runCatching(work).exceptionOrNull()!!.message!!.contains("stammt nicht von RIMPERIO"))
-        assertTrue(door.asked.isEmpty())
-    }
-
-    private fun state(vararg on: String, trouble: String = "", result: String = "") = { Bundle().apply { on.forEach { putBoolean(it, true) }; putString("trouble", trouble); putString("result", result) } }
-    private fun trouble() = runCatching { Sms.restore(context, source) }.exceptionOrNull()!!.message
-
-    /** Android macht [name] zur SMS-App. */
-    private fun texting(name: String) {
-        if (Apps.info(context, name) == null) packages.installPackage(PackageInfo().apply {
-            packageName = name
-            applicationInfo = ApplicationInfo().apply { packageName = name; nonLocalizedLabel = "App ${name.last()}"; flags = ApplicationInfo.FLAG_INSTALLED }
-        })
-        ShadowTelephony.ShadowSms.setDefaultSmsPackage(name)
-    }
-
-    @Test fun smsComeBackOnlyWithThePerson() {
-        enrolled(smsRules, smsOffer).withAddon()
-        texting("com.example.a")
-        source.writeText("drei SMS")
-        val round = java.util.concurrent.atomic.AtomicInteger()
-        door.state = {
-            // Erst läuft es nicht. Solange die Seite offen ist, darf die Person es noch einmal versuchen.
-            when (round.incrementAndGet()) { in 1..40 -> state("open", "pending", trouble = "Nicht zur SMS-App gemacht")(); in 41..44 -> state("running")(); else -> state(result = "3 neu")() }
-        }
-        var said = ""
-        thread { said = runCatching { Sms.restore(context, source) }.getOrElse { it.toString() } }       // Die App fehlt noch, sie kommt vorher auf das Handy.
-        until { round.get() in 1..44 }
-        texting(Addon.NAME)
-        until { round.get() == 45 }
-        Thread.sleep(50)
-        assertEquals("Fertig ist es erst, wenn das Handy wieder eine SMS-App hat", "", said)
-        texting("com.example.a")
-        until { said.isNotEmpty() }
-        assertEquals("3 neu", said)
-        assertEquals("drei SMS", door.stand)
-        assertEquals("${Addon.NAME}.SmsActivity" to false, started()!!.let { it.component!!.className to it.getBooleanExtra("allow", true) })
-        assertFalse(saw().has("Ihre SMS-App ist gerade eine andere"))
-
-        door.state = state("pending", trouble = "Nicht zur SMS-App gemacht")
-        assertEquals("Seite zu: Der Grund zählt", "Nicht zur SMS-App gemacht", trouble())
-        door.asked.clear()
-        door.state = state("pending")
-        assertEquals("Niemand hat sie geöffnet", "Am Handy nicht bestätigt", trouble())
-        assertEquals("Dann liegt dort nichts mehr bereit", "drop", door.asked.last())
-        packages.removePackage(Addon.NAME)
-        assertTrue(runCatching { Addon.call(context, "state") }.exceptionOrNull()!!.message!!.contains("fehlt die Zusatz-App"))
-    }
-
-    private fun saw(): Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-
-    /** Android setzt danach die SMS-App ab Werk ein. War vorher eine andere dran, erinnert die Seite daran, bis es stimmt oder so bleiben soll. */
-    @Test fun theUsualSmsAppIsNotForgotten() {
-        enrolled(smsRules, smsOffer)
-        addon(allowed = true)
-        source.writeText("drei SMS")
-        fun restore(note: String = "") {
-            texting("com.example.a")
-            door.asked.clear()
-            door.state = { if (Addon.texting(context) == "com.example.a") state("open", "pending")() else state(result = "3 neu")().apply { putString("note", note) } }
-            var said = ""
-            thread { said = runCatching { Sms.restore(context, source) }.getOrElse { it.toString() } }
-            until { "state" in door.asked }
-            texting(Addon.NAME)
-            Thread.sleep(50)
-            texting("com.example.b")
-            until { said.isNotEmpty() }
-            assertEquals("3 neu", said)
-        }
-        restore(note = "Inzwischen ist eine SMS angekommen.")
-        val control = Robolectric.buildActivity(SavesActivity::class.java).setup()
-        val page: Activity = control.get()
-        assertTrue(saw().has("Vor dem Zurückholen war es „App a“") && page.has("Vor dem Zurückholen war es „App a“") && page.has("eine SMS angekommen"))
-        page.draw("23-sms-app")
-        page.tap("Einstellungen öffnen")
-        assertEquals(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS, shadowOf(page).nextStartedActivity.action)
-        control.pause()
-        texting("com.example.a")
-        control.resume()
-        assertTrue(!page.has("gerade eine andere") && page.has("eine SMS angekommen"))
-        texting("com.example.b")
-        assertFalse("Wer später selbst wechselt, wird nicht mehr erinnert", saw().has("gerade eine andere"))
-        page.tap("Verstanden")
-        assertFalse(page.has("eine SMS angekommen"))
-
-        restore()
-        val other = saw()
-        other.tap("So lassen")
-        assertFalse(other.has("gerade eine andere") || saw().has("gerade eine andere"))
-        restore()
-        texting("com.example.a")
-        assertFalse(saw().has("gerade eine andere"))
-        texting("com.example.b")
-        assertFalse(saw().has("gerade eine andere"))
-    }
-
-    @Test fun addonLeavesWithTheManagement() {
-        enrolled(smsRules, smsOffer)
-        addon(allowed = true)
-        fun main(): Activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertFalse(main().has("Zusatz-App entfernen"))
-        saves.agree("sms", false)
-        assertTrue(main().has("Zusatz-App entfernen"))
-        store.policy = store.policy.put("transfer", JSONObject("""{"uuid":"u1","name":"Annas altes"}"""))
-        assertFalse("Der Umzug kann sie noch brauchen", main().has("Zusatz-App entfernen"))
-        Leaving.leave(context)
-        val page = main()
-        page.tap("Zusatz-App entfernen")
-        until { !Addon.here(context) && page.has("So geht es los") }
-        assertFalse(page.has("Zusatz-App entfernen"))
-    }
-
-    /** Volle Verwaltung: Neue Fassungen kommen still, und am Ende geht die Zusatz-App mit. */
-    @Test fun fullManagementLooksAfterTheAddon() {
-        shadowOf(context.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(Admin.component(context))
-        val fake = enrolled(smsRules, smsOffer)
-        val normal = fake.special
-        fake.special = { call -> if (call.path == "/api/mdm/android/sms.apk") { addon(allowed = true); 200 to apk } else normal(call) }
-        Addon.update(context, store)
-        assertFalse("Von selbst kommt sie nie", Addon.here(context))
-        addon(allowed = true, code = 9999)
-        var done = false
-        thread { Addon.update(context, store); Addon.update(context, store); done = true }
-        until { done }
-        assertEquals("Ist sie aktuell, wird nichts geladen", 1, fake.calls.count { it.path == "/api/mdm/android/sms.apk" })
-        thread { Leaving.leave(context) }
-        until { !Addon.here(context) }
     }
 
     // --- Umzug ---------------------------------------------------------------------------------
@@ -945,28 +761,65 @@ class RecordsTest {
         assertTrue("Kontakte nicht noch einmal", fake.calls.none { it.path.startsWith(Records.PATH) })
     }
 
+    /** Android macht [name] zur SMS-App. */
+    private fun texting(name: String) {
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage(name)
+        ShadowRoleManager.reset()
+        ShadowRoleManager.addRoleHolder(RoleManager.ROLE_SMS, name, android.os.Process.myUserHandle())
+    }
+
+    private fun movingSms(): FakeServer {
+        val fake = moving(files = 0, apps = "[]")
+        texts
+        pack(source, "rimperio-sms") { out -> out.name("messages").beginArray().beginObject().name("at").value(5).name("number").value("+491").name("type").value(1).name("text").value("Hallo").endObject().endArray() }
+        val sum = Backup.sum(source)
+        blobs[sum] = source.readBytes()
+        saved.add(0, JSONObject().put("id", 3).put("kind", "sms").put("sha256", sum).put("text", "eine SMS"))
+        texting("com.example.a")
+        return fake
+    }
+
+    /** Die Person bestätigt: Android macht die App zur SMS-App. */
+    private fun confirm() { until { Restore.pending }; texting(context.packageName); Restore.start(context) }
+
     /** Die Person lehnt die SMS erst ab, beim zweiten Mal klappt es. Nur das Fehlende kommt noch einmal. */
     @Test fun whatIsMissingCanBeTriedAgain() {
-        val fake = moving(files = 0, apps = "[]")
-        saved += JSONObject().put("id", 3).put("kind", "sms").put("sha256", Api.hex(java.security.MessageDigest.getInstance("SHA-256").digest(apk))).put("text", "2 SMS")
-        blobs[saved.last().getString("sha256")] = apk
-        addon(allowed = false)                      // Zum Zurückholen reicht die Zustimmung auf ihrer Seite.
-        door.state = state("pending")
+        val fake = movingSms()
         val page: Activity = Robolectric.buildActivity(TransferActivity::class.java).setup().get()
         until { page.has("Jetzt zurückholen") }
-        assertTrue(page.has("SMS: 2 SMS") && page.has("SMS lässt Android nur mit Ihrer Zustimmung eintragen") && !page.has("Apps installieren"))
+        assertTrue(page.has("SMS: eine SMS") && page.has("SMS lässt Android nur mit Ihrer Zustimmung eintragen") && !page.has("Dafür braucht es noch"))
         page.tap("Jetzt zurückholen")
         until { page.has("Fast fertig") }
         assertTrue(page.has("SMS: nicht möglich (Am Handy nicht bestätigt)") && page.has("Kontakte: 1 neu"))
-        page.draw("22-umzug-sms-fehlt")
+        assertEquals("SMS zuletzt", "${Records.PATH}/3/content", fake.calls.map { it.path }.last { it.startsWith(Records.PATH) })
         assertTrue(states(fake).all { it == "running" })
         fake.calls.clear()
-        door.state = state(result = "2 neu")
         page.tap("Noch einmal versuchen")
-        until { page.has("SMS: 2 neu") }
+        confirm()
+        until { page.has("SMS: 1 neu") && !Transfer.running }
         assertFalse(page.has("Fast fertig"))
         assertEquals("Nur die SMS noch einmal", listOf("${Records.PATH}/3", "${Records.PATH}/3/content"), fake.calls.map { it.path }.filter { it.startsWith(Records.PATH) })
         assertEquals("done", states(fake).last())
+    }
+
+    /** Nach den SMS beendet Android die App. Öffnet es die Seite danach wieder, läuft der Umzug ohne Zutun zu Ende. */
+    @Test fun goesOnByItselfAfterTheSms() {
+        val fake = movingSms()
+        Sms.pause = 50
+        Transfer.start(context, Transfer.plan(store))
+        until { Transfer.step.startsWith("SMS") }
+        confirm()
+        until { Transfer.Progress(store, "u1").resume }
+        val kept = store.json("transfer").toString()            // Stand in dem Augenblick, in dem Android die App beendet
+        texting("com.example.a")
+        until { !Transfer.running }
+        store.putJson("transfer", JSONObject(kept))
+        fake.calls.clear()
+        val page: Activity = Robolectric.buildActivity(TransferActivity::class.java).setup().get()
+        until { page.has("SMS: 1 neu") && page.has("Fertig") && !Transfer.running }
+        assertTrue(fake.calls.none { it.path.startsWith(Records.PATH) })
+        assertEquals("done", states(fake).last())
+        assertFalse(Transfer.Progress(store, "u1").resume)
     }
 
     /** Wer kurz nach dem Auftrag in die App sieht, findet ihn dort, und die Seite bleibt beim Neuzeichnen, wo sie war. */

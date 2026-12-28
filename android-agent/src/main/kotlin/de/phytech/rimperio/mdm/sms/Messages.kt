@@ -1,11 +1,11 @@
 /*
- * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/Messages.kt
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/sms/Messages.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: SMS lesen und zurückschreiben. Nur Eingang und Gesendet: keine Entwürfe und nichts, was Android noch verschicken könnte.
  */
-package de.phytech.rimperio.sms
+package de.phytech.rimperio.mdm.sms
 
 import android.content.ContentValues
 import android.content.Context
@@ -18,14 +18,13 @@ import de.phytech.rimperio.mdm.said
 import de.phytech.rimperio.mdm.unpack
 import org.json.JSONObject
 import java.io.File
-import java.io.OutputStream
 
 object Messages {
     private const val WHERE = "${Sms.TYPE} IN (${Sms.MESSAGE_TYPE_INBOX}, ${Sms.MESSAGE_TYPE_SENT})"
     private val COLUMNS = arrayOf(Sms.DATE, Sms.ADDRESS, Sms.TYPE, Sms.BODY, Sms.DATE_SENT, Sms.READ)
 
     /** Zweimal derselbe Stand ergibt dieselbe Datei. Rückgabe: wie viele SMS darin stehen. */
-    fun save(context: Context, target: OutputStream): Int {
+    fun save(context: Context, target: File): Int {
         var count = 0
         pack(target, "rimperio-sms") { out ->
             out.name("messages").beginArray()

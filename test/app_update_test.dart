@@ -137,7 +137,7 @@ void main() {
             'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-MGMT-$tag.$abi.apk',
             'digest': 'sha256:${abi == 'arm64-v8a' ? 'a64' : 'a32'}',
           },
-        // Verwaltungs-App (MDM) und ihre Zusatz-App im selben Release - gehören nicht zu dieser App.
+        // Verwaltungs-App (MDM) im selben Release, in v0.49.0 noch mit Zusatz-App - gehören nicht zu dieser App.
         for (final name in ['rimperio-mdm-1.0.0.apk', 'rimperio-sms-1.0.0.apk'])
           {
             'name': name,
