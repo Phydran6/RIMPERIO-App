@@ -2,14 +2,15 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.14.45.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
 //               Zusatzdienste (eigener Abschnitt),
 //               Dienste-Status, Agent-Update, Alarme & RAID, Hypervisoren, Schwachstellen,
 //               Biometrie, Benachrichtigungen, App-Update, Verbindung,
-//               Abmelden.
+//               Abmelden. Bereiche ausgeschalteter Module (RMM, MDM, LogM)
+//               werden nicht gezeigt.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -233,16 +234,18 @@ class _MorePageState extends State<MorePage> {
           ),
         ],
         const SectionHeader('Bereiche'),
-        _area(caps, 'family',
-            icon: Icons.family_restroom_rounded,
-            title: 'Kindersicherung',
-            subtitle: 'Gerätezeiten der Kinder: Pause, mehr Zeit, Regeln, Wünsche',
-            onTap: () => FamilyPage.open(context)),
-        _area(caps, 'mdm',
-            icon: Icons.phonelink_setup_rounded,
-            title: 'Mobilgeräte',
-            subtitle: 'Handys und Tablets: Zustand, sperren, Apps sichern, hinzufügen',
-            onTap: () => MdmPage.open(context)),
+        if (s.hasModule(const ['mdm']))
+          _area(caps, 'family',
+              icon: Icons.family_restroom_rounded,
+              title: 'Kindersicherung',
+              subtitle: 'Gerätezeiten der Kinder: Pause, mehr Zeit, Regeln, Wünsche',
+              onTap: () => FamilyPage.open(context)),
+        if (s.hasModule(const ['mdm']))
+          _area(caps, 'mdm',
+              icon: Icons.phonelink_setup_rounded,
+              title: 'Mobilgeräte',
+              subtitle: 'Handys und Tablets: Zustand, sperren, Apps sichern, hinzufügen',
+              onTap: () => MdmPage.open(context)),
         _area(caps, 'ai-chat',
             icon: Icons.psychology_alt_rounded,
             title: 'Analyse-Chat',
@@ -254,62 +257,72 @@ class _MorePageState extends State<MorePage> {
               title: 'KI verbinden',
               subtitle: 'Open WebUI, Ollama, Claude, ChatGPT oder n8n – mit Assistent',
               onTap: () => AiConnectPage.open(context)),
-        _area(caps, 'rmm-alerts',
-            icon: Icons.notification_important_rounded,
-            title: 'Alarme & RAID',
-            subtitle: 'Offene Alarme quittieren, RAID-Zustand aller Rechner',
-            onTap: () => AlertsPage.open(context)),
-        _area(caps, 'hypervisors',
-            icon: Icons.dns_outlined,
-            title: 'Hypervisoren',
-            subtitle: 'Proxmox VE und Hyper-V: Knoten, Gäste, Speicher, Replikation, Sicherungen, Probleme',
-            onTap: () => HypervisorsPage.open(context)),
-        _area(caps, 'rmm-vulns',
-            icon: Icons.shield_rounded,
-            title: 'Schwachstellen',
-            subtitle: 'Sicherheitslage aller Rechner: Lücken, Prüfungen, Support-Ende',
-            onTap: () => SecurityOverviewPage.open(context)),
-        ListTile(
-          leading: const Icon(Icons.receipt_long_rounded),
-          title: const Text('Logs'),
-          subtitle: const Text('Ansehen, suchen, Themen, Rauschen & Sperren, Aufbewahrung'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => LogHubPage.open(context),
-        ),
-        _area(caps, 'patch-approvals',
-            icon: Icons.system_update_alt_rounded,
-            title: 'Updates & Freigaben',
-            subtitle: 'Freigeben, je Rechner/Container installieren, Läufe',
-            onTap: () => PatchesPage.open(context)),
-        _area(caps, 'system-list',
-            icon: Icons.fact_check_outlined,
-            title: 'Systemliste',
-            subtitle: 'Erkannte Dienste, Container und Gäste je Rechner bestätigen – erst dann Updates',
-            onTap: () => SystemsPage.open(context)),
-        _area(caps, 'db-updates',
-            icon: Icons.storage_rounded,
-            title: 'DB-Updates',
-            subtitle: 'Datenbank-Container mit Sicherung und Probelauf',
-            onTap: () => DbUpdatesPage.open(context)),
-        _area(caps, 'pve-updates',
-            icon: Icons.dns_rounded,
-            title: 'Proxmox',
-            subtitle: caps.contains('pve-manage')
-                ? 'Gäste starten/stoppen, Snapshots, Sicherungen, Hardware, Migrieren, Knoten, Updates, Tasks, Hosts'
-                : 'Knoten-Updates, alle Knoten patchen, Zeitplan, Shell, Konsole',
-            onTap: () => PvePage.open(context)),
-        _area(caps, 'nas',
-            icon: Icons.storage_rounded,
-            title: 'NAS',
-            subtitle: 'Synology & Co.: Zustand, Platten, DSM- und Paket-Updates',
-            onTap: () => NasPage.open(context)),
-        _area(caps, 'fritzbox',
-            icon: Icons.router_rounded,
-            title: 'FRITZ!Box',
-            subtitle: caps.contains('fritzbox-full')
-                ? 'Über den Agent im selben Netz: Oberfläche der Box, Protokolle, WLAN, Portfreigaben, Sicherung, alle Funktionen'
-                : 'Über den Agent im selben Netz: Internet, WLAN, Heimnetz, Neustart, Update',
-            onTap: () => FritzBoxPage.open(context)),
+        if (s.hasModule(const ['rmm', 'mdm']))
+          _area(caps, 'rmm-alerts',
+              icon: Icons.notification_important_rounded,
+              title: 'Alarme & RAID',
+              subtitle: 'Offene Alarme quittieren, RAID-Zustand aller Rechner',
+              onTap: () => AlertsPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'hypervisors',
+              icon: Icons.dns_outlined,
+              title: 'Hypervisoren',
+              subtitle: 'Proxmox VE und Hyper-V: Knoten, Gäste, Speicher, Replikation, Sicherungen, Probleme',
+              onTap: () => HypervisorsPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'rmm-vulns',
+              icon: Icons.shield_rounded,
+              title: 'Schwachstellen',
+              subtitle: 'Sicherheitslage aller Rechner: Lücken, Prüfungen, Support-Ende',
+              onTap: () => SecurityOverviewPage.open(context)),
+        if (s.hasModule(const ['logs']))
+          ListTile(
+            leading: const Icon(Icons.receipt_long_rounded),
+            title: const Text('Logs'),
+            subtitle: const Text('Ansehen, suchen, Themen, Rauschen & Sperren, Aufbewahrung'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => LogHubPage.open(context),
+          ),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'patch-approvals',
+              icon: Icons.system_update_alt_rounded,
+              title: 'Updates & Freigaben',
+              subtitle: 'Freigeben, je Rechner/Container installieren, Läufe',
+              onTap: () => PatchesPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'system-list',
+              icon: Icons.fact_check_outlined,
+              title: 'Systemliste',
+              subtitle: 'Erkannte Dienste, Container und Gäste je Rechner bestätigen – erst dann Updates',
+              onTap: () => SystemsPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'db-updates',
+              icon: Icons.storage_rounded,
+              title: 'DB-Updates',
+              subtitle: 'Datenbank-Container mit Sicherung und Probelauf',
+              onTap: () => DbUpdatesPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'pve-updates',
+              icon: Icons.dns_rounded,
+              title: 'Proxmox',
+              subtitle: caps.contains('pve-manage')
+                  ? 'Gäste starten/stoppen, Snapshots, Sicherungen, Hardware, Migrieren, Knoten, Updates, Tasks, Hosts'
+                  : 'Knoten-Updates, alle Knoten patchen, Zeitplan, Shell, Konsole',
+              onTap: () => PvePage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'nas',
+              icon: Icons.storage_rounded,
+              title: 'NAS',
+              subtitle: 'Synology & Co.: Zustand, Platten, DSM- und Paket-Updates',
+              onTap: () => NasPage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'fritzbox',
+              icon: Icons.router_rounded,
+              title: 'FRITZ!Box',
+              subtitle: caps.contains('fritzbox-full')
+                  ? 'Über den Agent im selben Netz: Oberfläche der Box, Protokolle, WLAN, Portfreigaben, Sicherung, alle Funktionen'
+                  : 'Über den Agent im selben Netz: Internet, WLAN, Heimnetz, Neustart, Update',
+              onTap: () => FritzBoxPage.open(context)),
         _area(caps, 'backup-jobs',
             icon: Icons.backup_outlined,
             title: 'Backup',
@@ -321,13 +334,15 @@ class _MorePageState extends State<MorePage> {
               title: 'RIMPERIO-Server',
               subtitle: 'Version und Update des Servers',
               onTap: () => ServerPage.open(context)),
-        _area(caps, 'snmp-status',
-            icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
-        _area(caps, 'agent-update',
-            icon: Icons.upgrade_rounded,
-            title: 'Agent-Update',
-            subtitle: 'Agents von Hand oder automatisch aktualisieren',
-            onTap: () => AgentUpdatePage.open(context)),
+        if (s.hasModule(const ['rmm']))
+          _area(caps, 'snmp-status',
+              icon: Icons.router_outlined, title: 'SNMP-Geräte', onTap: () => SnmpPage.open(context)),
+        if (s.hasModule(const ['rmm', 'logs']))
+          _area(caps, 'agent-update',
+              icon: Icons.upgrade_rounded,
+              title: 'Agent-Update',
+              subtitle: 'Agents von Hand oder automatisch aktualisieren',
+              onTap: () => AgentUpdatePage.open(context)),
         if (s.isProvider)
           _area(caps, 'service-status',
               icon: Icons.monitor_heart_outlined,

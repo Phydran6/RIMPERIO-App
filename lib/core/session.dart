@@ -2,7 +2,7 @@
 // Datei:        lib/core/session.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.15.23.20
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Zustand der App: kein Server → Einrichtung; kein gültiger
 //               Token → Anmeldung; Biometrie an → Sperrbildschirm; sonst die
@@ -487,6 +487,14 @@ class Session extends ChangeNotifier {
   /// Kann der Server das? (Liste aus /api/app/bootstrap)
   bool hasCapability(String name) =>
       ((bootstrap?['server']?['capabilities'] as List?) ?? const []).contains(name);
+
+  /// Läuft auf dem Server eines dieser Module (rmm, mdm, logs)? Einstellbar bei
+  /// der Installation und unter Einstellungen → Module. Ältere Server nennen
+  /// keine Module — dort läuft alles.
+  bool hasModule(List<String> names) {
+    final on = bootstrap?['server']?['modules'] as List?;
+    return on == null || on.isEmpty || names.any(on.contains);
+  }
 
   void _onUnauthorized() {
     if (stage != Stage.ready && stage != Stage.loading) return;

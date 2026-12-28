@@ -2,11 +2,13 @@
 // Datei:        lib/screens/dashboard_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.13.19.19
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Startbildschirm — „Was ist los?“ (Analyse-Chat), Logs heute,
 //               Probleme, Geräte, offene Freigaben und die Verteilung nach Schweregrad.
 //               Oben rechts nur bei HTTP ein Hinweis „Unverschlüsselt“.
+//               Gezeigt wird nur, was zu den Modulen des Servers gehört
+//               (RMM, MDM, LogM).
 //               Quellen: /api/app/summary, /api/app/patching/summary.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
@@ -16,6 +18,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'chat_page.dart';
 import 'logs_page.dart';
+import 'mdm_page.dart';
 import 'patches_page.dart';
 
 class DashboardPage extends StatelessWidget {
@@ -27,6 +30,9 @@ class DashboardPage extends StatelessWidget {
     final s = context.session;
     final caps = (s.bootstrap?['server']?['capabilities'] as List?)?.cast<String>() ?? const [];
     final hasPatches = caps.contains('patch-approvals');
+    final hasLogs = s.hasModule(const ['logs']);
+    final hasMdm = s.hasModule(const ['mdm']) && caps.contains('mdm');
+    final hasDevices = s.hasModule(const ['rmm', 'logs']);
     final hasChat = caps.contains('ai-chat');
 
     return AsyncView<(Map<String, dynamic>, Map<String, dynamic>?)>(
@@ -76,26 +82,29 @@ class DashboardPage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               sliver: SliverToBoxAdapter(
                 child: StatGrid(spacing: 12, children: [
-                  StatTile(
-                    icon: Icons.receipt_long_rounded,
-                    label: 'Logs heute',
-                    value: fmtInt(sum['logs_today']),
-                    onTap: () => LogsPage.open(context),
-                  ),
-                  StatTile(
-                    icon: Icons.error_outline_rounded,
-                    label: 'Probleme heute',
-                    value: fmtInt(problems),
-                    color: problems > 0 ? const Color(0xFFF2555A) : const Color(0xFF30A46C),
-                    onTap: () => LogsPage.open(context),
-                  ),
-                  StatTile(
-                    icon: Icons.devices_rounded,
-                    label: 'Geräte online',
-                    value: '${dev['online'] ?? 0} / ${dev['total'] ?? 0}',
-                    color: offline > 0 ? const Color(0xFFF5A524) : const Color(0xFF30A46C),
-                    onTap: () => onOpenTab(1),
-                  ),
+                  if (hasLogs)
+                    StatTile(
+                      icon: Icons.receipt_long_rounded,
+                      label: 'Logs heute',
+                      value: fmtInt(sum['logs_today']),
+                      onTap: () => LogsPage.open(context),
+                    ),
+                  if (hasLogs)
+                    StatTile(
+                      icon: Icons.error_outline_rounded,
+                      label: 'Probleme heute',
+                      value: fmtInt(problems),
+                      color: problems > 0 ? const Color(0xFFF2555A) : const Color(0xFF30A46C),
+                      onTap: () => LogsPage.open(context),
+                    ),
+                  if (hasDevices)
+                    StatTile(
+                      icon: Icons.devices_rounded,
+                      label: 'Geräte online',
+                      value: '${dev['online'] ?? 0} / ${dev['total'] ?? 0}',
+                      color: offline > 0 ? const Color(0xFFF5A524) : const Color(0xFF30A46C),
+                      onTap: () => onOpenTab(1),
+                    ),
                   if (hasPatches)
                     StatTile(
                       icon: Icons.system_update_alt_rounded,
@@ -112,7 +121,7 @@ class DashboardPage extends StatelessWidget {
                               : const Color(0xFF30A46C),
                       onTap: () => PatchesPage.open(context),
                     )
-                  else
+                  else if (hasLogs)
                     StatTile(
                       icon: Icons.storage_rounded,
                       label: 'Logs gesamt',
@@ -137,24 +146,40 @@ class DashboardPage extends StatelessWidget {
                   ),
                 ),
               ),
-            const SliverToBoxAdapter(child: SectionHeader('Heute nach Schweregrad')),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: _LevelBars(byLevel: byLevel),
+            if (hasMdm)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.phonelink_setup_rounded),
+                      title: const Text('Mobilgeräte'),
+                      subtitle: const Text('Handys und Tablets verwalten'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => MdmPage.open(context),
+                    ),
                   ),
                 ),
               ),
-            ),
+            if (hasLogs) const SliverToBoxAdapter(child: SectionHeader('Heute nach Schweregrad')),
+            if (hasLogs)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: _LevelBars(byLevel: byLevel),
+                    ),
+                  ),
+                ),
+              ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 child: Text(
                   'Stand ${clockTime(sum['generated_at'] as String?)} · '
-                  '${fmtInt(sum['logs_total'])} Logs insgesamt · '
+                  '${hasLogs ? '${fmtInt(sum['logs_total'])} Logs insgesamt · ' : ''}'
                   'Server ${s.bootstrap?['server']?['version'] ?? ''}',
                   style: TextStyle(color: context.cs.outline, fontSize: 12),
                 ),
