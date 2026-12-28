@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall. Dazu Kindersicherung und festgehaltene Einstellungen.
  */
 package de.phytech.rimperio.mdm
@@ -26,6 +26,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -59,7 +60,8 @@ object Schedule {
 class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
-            val done = runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
+            // Hält der Dienst die Verbindung und war gerade erst dran, gibt es nichts Neues zu sagen.
+            val done = Loop.fresh(applicationContext) || runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
             Stay.plan(applicationContext)
             jobFinished(params, !done)
         }
@@ -95,6 +97,7 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
     @Volatile private var counting = false
     private val checking = AtomicBoolean()
     @Volatile private var holding = false
+    private var watching = false
     private val restored = mutableListOf<Long>()
 
     private val events = object : BroadcastReceiver() {
@@ -112,6 +115,7 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
                 Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED ->
                     if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) background("Neue App") {
                         val store = Store(context)
+                        Family.forget()
                         clock.release()                 // neue Apps warten auf die Eltern
                         if (store.policy.has("app_rules") || store.policy.has("apps")) Engine.apply(context, store)
                         Engine.sync(context)
@@ -151,12 +155,19 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_POWER_CONNECTED)
         })
         runCatching { service.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network) }
-        for (table in listOf(Settings.System.CONTENT_URI, Settings.Secure.CONTENT_URI, Settings.Global.CONTENT_URI))
-            runCatching { service.contentResolver.registerContentObserver(table, true, settings) }
         begin()
     }
 
-    fun stop() {
+    /** Nur hinhören, wenn etwas festzuhalten ist: Android ändert in seinen Tabellen dauernd etwas und weckte die App sonst jedes Mal. */
+    private fun watch(on: Boolean) {
+        if (on == watching) return
+        watching = on
+        if (on) for (table in listOf(Settings.System.CONTENT_URI, Settings.Secure.CONTENT_URI, Settings.Global.CONTENT_URI))
+            runCatching { service.contentResolver.registerContentObserver(table, true, settings) }
+        else runCatching { service.contentResolver.unregisterContentObserver(settings) }
+    }
+
+    @Synchronized fun stop() {
         if (instance === this) instance = null
         running = false
         counting = false
@@ -164,7 +175,7 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
         clock.release()
         runCatching { service.unregisterReceiver(events) }
         runCatching { service.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
-        runCatching { service.contentResolver.unregisterContentObserver(settings) }
+        watch(false)
     }
 
     private fun background(name: String, work: () -> Unit) {
@@ -192,10 +203,12 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
     @Synchronized private fun begin() {
         count()
         holding = Store(service).let { it.enrolled && Controls.holding(it) }
+        watch(holding)
         if (running || !instant(Store(service))) return
         running = true
         thread(name = "live") {
             var pause = 5L
+            var quick = 0
             while (running && instant(Store(service))) {
                 signal.drainPermits()                   // erst leeren, dann nachsehen: So geht kein Zeichen verloren
                 if (!affordable()) {
@@ -204,13 +217,20 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
                 }
                 val fine = try {
                     if (System.currentTimeMillis() - Store(service).lastContact > 10 * 60_000) sync()
-                    else if (Engine.wait(service)) sync() else true
+                    else {
+                        val asked = SystemClock.elapsedRealtime()
+                        val work = Engine.wait(service)
+                        quick = if (SystemClock.elapsedRealtime() - asked < 10_000) quick + 1 else 0
+                        if (work) sync() else true
+                    }
                 } catch (error: Refused) {
                     if (error.status == 410) sync() else false
                 } catch (_: Exception) {
                     false
                 }
                 pause = if (fine) 5 else (pause * 2).coerceAtMost(300)
+                val rest = if (fine) rest(quick) else 0
+                if (rest > 0) signal.tryAcquire(rest, TimeUnit.SECONDS)
                 if (!fine) {
                     signal.drainPermits()
                     signal.tryAcquire(pause, TimeUnit.SECONDS)      // endet früher, sobald wieder Netz da ist
@@ -239,6 +259,12 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
         private const val OFTEN = 10
         private const val RECENT = 10 * 60_000L
         @Volatile private var instance: Loop? = null
+        /**
+         * Sekunden Pause, wenn der Server [quick] Mal hintereinander sofort geantwortet hat statt zu warten. Ein paar Befehle nacheinander
+         * sind normal; hört es nicht auf, liefe das Handy sonst ohne Pause im Kreis und würde heiß.
+         */
+        internal fun rest(quick: Int): Long = if (quick <= 5) 0 else (5L shl (quick - 6).coerceAtMost(6)).coerceAtMost(300)
+        fun fresh(context: Context): Boolean = Store(context).let { instance != null && instant(it) && System.currentTimeMillis() - it.lastContact in 0..10 * 60_000L }
         fun kick() { instance?.begin() }
         /** Neuer Plan: sofort prüfen, nicht erst beim nächsten Schritt. */
         fun plan() { instance?.let { it.begin(); it.clock.release() } }

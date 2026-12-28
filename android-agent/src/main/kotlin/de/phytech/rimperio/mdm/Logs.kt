@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Logs.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Logs für den Server: eigenes Protokoll, Sicherheitsprotokoll von Android, auf Wunsch Netzwerkverbindungen.
  */
 package de.phytech.rimperio.mdm
@@ -29,6 +29,8 @@ object Logs {
     class Line(val at: Long, val level: String, val source: String, val message: String)
 
     private fun file(context: Context) = File(context.filesDir, "logs.jsonl")
+    /** Was gerade hinausgeht. Neues landet derweil in [file]; so muss nicht nach jedem Paket alles neu geschrieben werden. */
+    private fun outgoing(context: Context) = File(context.filesDir, "logs-sending.jsonl")
 
     fun sources(store: Store): Set<String> = store.policy.optJSONObject("report")?.optJSONArray("logs").strings().toSet()
 
@@ -51,22 +53,36 @@ object Logs {
     fun send(context: Context, store: Store) {
         if (sources(store).isEmpty()) return clear(context)
         try {
-            repeat(20) {
-                val waiting = synchronized(lock) { file(context).takeIf { it.exists() }?.useLines { it.take(BATCH).toList() } }.orEmpty()
-                if (waiting.isEmpty()) return
-                val lines = JSONArray()
-                for (line in waiting) runCatching { JSONObject(line) }.getOrNull()?.let { lines.put(it) }
-                Api(store).post("/api/mdm/android/logs", JSONObject().put("lines", lines))
-                val sent = waiting.toSet()
-                synchronized(lock) { file(context).let { file -> file.writeText(file.readLines().filter { it !in sent }.joinToString("") { "$it\n" }) } }
-                if (waiting.size < BATCH) return
-            }
+            if (outgoing(context).exists()) ship(context, store)            // Rest vom letzten Mal
+            if (!synchronized(lock) { file(context).let { it.length() > 0 && !outgoing(context).exists() && it.renameTo(outgoing(context)) } }) return
+            ship(context, store)
         } catch (error: IOException) {
             android.util.Log.w("RimperioMdm", "Logs: ${error.message}")      // nicht ins eigene Protokoll, sonst wächst es daran
         }
     }
 
-    fun clear(context: Context) { synchronized(lock) { file(context).delete() } }
+    private fun ship(context: Context, store: Store) {
+        val source = outgoing(context)
+        var sent = 0
+        try {
+            source.useLines { all ->
+                for (part in all.chunked(BATCH).take(20)) {
+                    val lines = JSONArray()
+                    for (line in part) runCatching { JSONObject(line) }.getOrNull()?.let { lines.put(it) }
+                    Api(store).post("/api/mdm/android/logs", JSONObject().put("lines", lines))
+                    sent += part.size
+                }
+            }
+        } finally {
+            if (sent > 0 || source.length() == 0L) {
+                val rest = File(context.filesDir, "logs-rest.jsonl")
+                val left = source.useLines { all -> rest.bufferedWriter().use { out -> all.drop(sent).onEach { out.append(it).append('\n') }.count() } }
+                if (left == 0) { rest.delete(); source.delete() } else rest.renameTo(source)
+            }
+        }
+    }
+
+    fun clear(context: Context) { synchronized(lock) { file(context).delete(); outgoing(context).delete() } }
 
     // --- Was Android mitschreibt ------------------------------------------------------------
     /** Mitschreiben ein- oder ausschalten. Nur auf vollständig verwalteten Geräten. */

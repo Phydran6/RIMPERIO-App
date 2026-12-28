@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Api.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.18.30.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Verbindung zum RIMPERIO-Server – nur HTTPS, auf Wunsch mit eigener Zertifizierungsstelle (Homelab).
  */
 package de.phytech.rimperio.mdm
@@ -20,6 +20,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
@@ -49,8 +50,9 @@ class Api(private val store: Store) {
             val status = connection.responseCode
             if (status !in 200..299) throw refused(connection, status)
             return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-        } finally {
-            connection.disconnect()
+        } catch (error: IOException) {
+            connection.disconnect()                 // sonst bleibt die Leitung offen für die nächste Anfrage: Ein neuer Aufbau kostet am meisten
+            throw error
         }
     }
 
@@ -84,8 +86,10 @@ class Api(private val store: Store) {
             connection.outputStream.use { output -> file.inputStream().use { it.copyTo(output, 65_536) } }
             val status = connection.responseCode
             if (status !in 200..299) throw refused(connection, status)
-        } finally {
+            connection.inputStream.use { it.readBytes() }           // erst ganz gelesen ist die Leitung wieder frei
+        } catch (error: IOException) {
             connection.disconnect()
+            throw error
         }
     }
 
@@ -172,8 +176,13 @@ class Api(private val store: Store) {
         private fun context(manager: TrustManager): SSLContext =
             SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
 
-        /** Vertraut der eigenen Stelle – und nur ihr. */
-        private fun trusting(pem: String) = KeyStore.getInstance(KeyStore.getDefaultType()).let { keys ->
+        @Volatile private var trusted: Pair<String, SSLSocketFactory>? = null
+
+        /** Vertraut der eigenen Stelle – und nur ihr. Immer dasselbe Objekt, sonst ließe sich keine Verbindung wiederverwenden. */
+        private fun trusting(pem: String): SSLSocketFactory =
+            trusted?.takeIf { it.first == pem }?.second ?: factory(pem).also { trusted = pem to it }
+
+        private fun factory(pem: String): SSLSocketFactory = KeyStore.getInstance(KeyStore.getDefaultType()).let { keys ->
             keys.load(null, null)
             keys.setCertificateEntry("ca", certificate(pem))
             val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(keys) }

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Family.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Kindersicherung: Plan durchsetzen, Bildschirmzeit zählen, neue Apps zurückhalten – auch ohne Netz.
  */
 package de.phytech.rimperio.mdm
@@ -74,6 +74,22 @@ object Family {
     private var front = ""                          // App im Vordergrund
     private var seen = 0L                           // bis hierhin sind die Ereignisse gelesen
     private var warned = 0
+    private var phone: Phone? = null
+
+    /** Was am Handy selten wechselt. Danach alle 15 Sekunden neu zu fragen, hielte es wach und warm. */
+    private class Phone(val context: Context) {
+        val since = SystemClock.elapsedRealtime()
+        val home = home(context)
+        val apps by lazy { Apps.launchable(context) }
+        val own by lazy { apps.filter { Apps.info(context, it)?.let { info -> !Apps.system(info) } == true }.toSet() }
+        val basics by lazy { basics(context) }
+    }
+
+    private fun phone(context: Context): Phone = phone?.takeIf { it.context === context.applicationContext && SystemClock.elapsedRealtime() - it.since < 5 * 60_000 }
+        ?: Phone(context.applicationContext).also { phone = it }
+
+    /** Eine App kam dazu oder ist weg. */
+    fun forget() = synchronized(lock) { phone = null }
 
     fun plan(store: Store): JSONObject? = store.policy.optJSONObject("family")
 
@@ -99,6 +115,7 @@ object Family {
     fun step(context: Context, force: Boolean = false): Boolean = synchronized(lock) {
         val store = Store(context)
         val family = plan(store)
+        if (force) phone = null
         if (family == null) {
             release(context, store)
             return false
@@ -132,7 +149,7 @@ object Family {
         val day = today(family)
         val row = all.optJSONObject(day) ?: JSONObject()
         row.put("ms", row.optLong("ms") + spent)
-        if (app.isNotEmpty() && app != context.packageName && app != home(context)) {
+        if (app.isNotEmpty() && app != context.packageName && app != phone(context).home) {
             val apps = row.optJSONObject("apps") ?: JSONObject()
             row.put("apps", apps.put(app, apps.optLong(app) + spent))
         }
@@ -180,32 +197,35 @@ object Family {
     }
 
     private fun wanted(context: Context, store: Store, family: JSONObject, now: Verdict): Set<String> {
-        val apps = Apps.launchable(context)
-        val essential = essential(context)
+        val phone = phone(context)
         val out = mutableSetOf<String>()
         if (now.mode != "open") {
-            out += apps - family.optJSONArray("always").strings().toSet()
+            out += phone.apps - family.optJSONArray("always").strings().toSet()
             if (now.mode == "learning") out -= family.optJSONArray("learning").strings().toSet()
         }
         if (family.has("known")) {                              // neue Apps warten auf ein Ja
             val known = family.optJSONArray("known").strings().toSet()
             val managed = store.policy.optJSONArray("apps").objects().map { it.optString("package") }.toSet()
-            out += apps.filter { it !in known && it !in managed && Apps.info(context, it)?.let { info -> !Apps.system(info) } == true }
+            out += phone.own.filter { it !in known && it !in managed }
         }
         val limits = family.optJSONObject("limits") ?: JSONObject()
         val spent = usage(store, today(family)).optJSONObject("apps") ?: JSONObject()
-        if (now.reason != "free") out += limits.keyList().filter { it in apps && spent.optLong(it) >= limits.getLong(it) * 60_000 }
-        return out - essential
+        if (now.reason != "free") out += limits.keyList().filter { it in phone.apps && spent.optLong(it) >= limits.getLong(it) * 60_000 }
+        return if (out.isEmpty()) out else out - essential(context)
     }
 
     /** Geht immer: telefonieren, Nachrichten, Wecker, Einstellungen – und was Android zum Laufen braucht. */
     private fun essential(context: Context): Set<String> = buildSet {
         addAll(listOf(context.packageName, "com.android.settings", "com.android.systemui", "com.google.android.gms",
             "com.google.android.packageinstaller", "com.google.android.deskclock", "com.google.android.contacts", "com.android.contacts"))
-        home(context)?.let(::add)
+        addAll(phone(context).basics)
         context.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage?.let(::add)
         Telephony.Sms.getDefaultSmsPackage(context)?.let(::add)
         Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.let { add(it.substringBefore('/')) }
+    }
+
+    private fun basics(context: Context): Set<String> = buildSet {
+        home(context)?.let(::add)
         for (intent in listOf(Intent(AlarmClock.ACTION_SHOW_ALARMS), Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))))
             context.packageManager.queryIntentActivities(intent, 0).filter { it.activityInfo.applicationInfo.flags and
                 android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }.forEach { add(it.activityInfo.packageName) }

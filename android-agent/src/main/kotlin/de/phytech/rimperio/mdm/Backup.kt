@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.01.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -49,7 +49,9 @@ class Backup(private val context: Context, private val store: Store = Store(cont
 
     // --- Sichern ---------------------------------------------------------------------------
     /** Alles sichern, was sich geändert hat. [all] = false: nur Kontakte und Ähnliches, das dauert Sekunden. */
-    fun run(all: Boolean = true): Run = SAVING.withLock {
+    fun run(all: Boolean = true): Run = SAVING.withLock { Calm.background { save(all) } }
+
+    private fun save(all: Boolean): Run {
         val rules = rules ?: throw Problem("Sicherungen sind für dieses Gerät ausgeschaltet")
         if (!unmetered(context)) throw Problem("Das Gerät ist gerade nicht im WLAN. Es sichert von selbst, sobald es dort am Ladekabel hängt")
         val (fresh, data) = records()
@@ -66,6 +68,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             val marks = JSONObject(Api(store).get("$PATH/marks"))
             var broken = 0
             for (app in candidates()) {
+                Calm.cool(context)
                 val name = label(app)
                 try {
                     // Je App eine Sperre: Eine Wiederherstellung kommt so dazwischen.
@@ -103,7 +106,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         store.log("Sicherung: $saved Apps und $pictures $title neu, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
         runCatching { Api(store).post("$PATH/report", report) }.onFailure { store.log("Sicherung melden: ${it.message}") }
         if (trouble.isNotEmpty()) throw Problem(trouble)
-        Run(saved, pictures, fresh)
+        return Run(saved, pictures, fresh)
     }
 
     /** Kontakte und Ähnliches zuerst: Es ist klein und nicht zu ersetzen. Scheitert etwas davon, läuft der Rest trotzdem. */
@@ -312,6 +315,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             for (entry in files) digest.update("${entry.path} ${entry.file.length()} ${entry.file.lastModified()}\n".toByteArray())
             return Api.hex(digest.digest())
         }
+
+        fun digest(text: String) = Api.hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
         fun sum(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
