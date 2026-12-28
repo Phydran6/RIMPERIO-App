@@ -2,7 +2,7 @@
 // Datei:        lib/screens/home_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.12.22.22
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Gerüst der App mit unterer Navigationsleiste (Übersicht,
 //               Geräte, Meldungen, Mehr). Logs sind ein eigener Bereich unter
@@ -11,6 +11,7 @@
 //               Benachrichtigungs-Berechtigung. Im Vordergrund holt es jede
 //               Minute neue Meldungen. Einmal am Tag sieht es nach, ob es
 //               eine neue App-Version gibt (Punkt an „Mehr“, Hinweis unten).
+//               „Geräte“ (Rechner) fehlt, wenn auf dem Server nur MDM läuft.
 // ---------------------------------------------------------------------------
 import 'dart:async';
 
@@ -188,6 +189,9 @@ class _HomePageState extends State<HomePage> {
       InboxPage(onUnreadChanged: (n) => setState(() => _unread = n)),
       const MorePage(),
     ];
+    // Rechner gibt es nur mit RMM oder LogM; die Nummern der Seiten bleiben gleich.
+    final visible = [0, if (s.hasModule(const ['rmm', 'logs'])) 1, 2, 3];
+    if (!visible.contains(_tab)) _tab = 0;
     return Scaffold(
       body: Column(children: [
         if (!s.isSecure) const SafeArea(bottom: false, child: InsecureBanner()),
@@ -195,19 +199,20 @@ class _HomePageState extends State<HomePage> {
           child: MediaQuery.removePadding(
             context: context,
             removeTop: !s.isSecure,
-            child: IndexedStack(index: _tab, children: pages),
+            child: IndexedStack(index: visible.indexOf(_tab), children: [for (final i in visible) pages[i]]),
           ),
         ),
       ]),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        selectedIndex: visible.indexOf(_tab),
+        onDestinationSelected: (i) => setState(() => _tab = visible[i]),
         destinations: [
           const NavigationDestination(
               icon: Icon(Icons.space_dashboard_outlined),
               selectedIcon: Icon(Icons.space_dashboard),
               label: 'Übersicht'),
-          const NavigationDestination(
+          if (visible.contains(1))
+            const NavigationDestination(
               icon: Icon(Icons.devices_other_outlined), selectedIcon: Icon(Icons.devices_other), label: 'Geräte'),
           NavigationDestination(
             icon: Badge(
