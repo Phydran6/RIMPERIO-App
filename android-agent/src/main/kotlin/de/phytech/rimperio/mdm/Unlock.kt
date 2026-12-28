@@ -2,21 +2,31 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Unlock.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
- * Beschreibung: Freischaltung am Handy selbst: Rechte für alle Einstellungen und, wenn gewünscht, die volle Verwaltung – ohne PC, ohne Zurücksetzen.
+ * Version:      2026.12.28.21.30.00
+ * Beschreibung: Freischaltung am Handy selbst: Rechte für alle Einstellungen und, wenn gewünscht, die volle Verwaltung – ohne PC, ohne Zurücksetzen, ohne Konten abzumelden.
  */
 package de.phytech.rimperio.mdm
 
+import android.accounts.AbstractAccountAuthenticator
+import android.accounts.Account
+import android.accounts.AccountAuthenticatorResponse
+import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.RemoteInput
+import android.app.Service
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
 import android.provider.Settings
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -41,8 +51,11 @@ object Unlock {
     @Volatile var stage = Stage.OFF; private set
     /** Was dazu zu sagen ist: der Fehler oder das Ergebnis. */
     @Volatile var text = ""; private set
-    /** Was der vollen Verwaltung im Weg steht: Konten und weitere Benutzer. */
+    /** Was der vollen Verwaltung im Weg steht: Konten oder weitere Benutzer. */
     @Volatile var hurdles: List<String> = emptyList(); private set
+    /** AREAS: Bereiche muss die Person entfernen. PAUSE: Konten dürfen bleiben, ihre Apps müssen kurz ruhen. REMOVE: Das hat nicht gereicht. */
+    enum class Way { AREAS, PAUSE, REMOVE }
+    @Volatile var way = Way.PAUSE; private set
     /** Android zeigt gerade einen Kopplungscode. */
     @Volatile var asking = false; private set
     @Volatile private var finder: Finder? = null
@@ -121,6 +134,7 @@ object Unlock {
     private fun failed(app: Context, error: Exception) {
         Store(app).log("Freischalten: $error")
         text = if (error is Problem) error.message.orEmpty() else "Die Verbindung zum Handy selbst kam nicht zustande. Bitte „Debugging über WLAN“ aus- und wieder einschalten und noch einmal versuchen."
+        Pause.warning(app)?.let { text += " $it" }
         stage = Stage.FAILED
         Notify.unlock(app, "Das hat nicht geklappt", text, ask = false)
     }
@@ -136,9 +150,10 @@ object Unlock {
         throw Problem("Kein Kopplungsfenster gefunden. Bitte das Fenster mit dem Code offen lassen.")
     }
 
-    /** Weiter, nachdem die Person Konten entfernt hat. */
-    fun resume(context: Context) {
+    /** Weiter. [pause]: Die Person ist einverstanden, dass die Apps mit Konten kurz ruhen. */
+    fun resume(context: Context, pause: Boolean = false) {
         val app = context.applicationContext
+        Store(app).let { store -> store.putJson("unlock", memory(store).put("pause", pause)) }
         stage = Stage.WORK
         if (finder == null) search(app)
         Stay.plan(app)
@@ -171,6 +186,7 @@ object Unlock {
         val store = Store(app)
         val full = full(store)
         connect(app).use { adb ->
+            if (Pause.names(store).isNotEmpty()) Pause.end(app, adb)            // Rest eines abgerissenen Versuchs
             if (!Access.unlocked(app)) grant(app, adb)
             if (full && !store.context.getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(app.packageName) && !own(app, adb)) return
         }
@@ -180,9 +196,9 @@ object Unlock {
 
     private fun done(app: Context, said: String) {
         Store(app).log("Freischalten: $said")
-        text = said
+        text = listOfNotNull(said, Pause.warning(app)).joinToString(" ")
         finished(app, Stage.DONE)
-        Notify.unlock(app, "Fertig", said, ask = false)
+        Notify.unlock(app, "Fertig", text, ask = false)
         thread(name = "freigeschaltet") { runCatching { Engine.sync(app) } }
     }
 
@@ -199,28 +215,63 @@ object Unlock {
             adb.attempt(command).let { (result, said) -> if (result != 0) Store(app).log("$command: $said") }
     }
 
-    /** Volle Verwaltung einrichten. false = Konten oder Benutzer stehen im Weg. */
+    /** Volle Verwaltung einrichten. false = Bereiche oder Konten stehen im Weg, die Person ist dran. */
     private fun own(app: Context, adb: Adb): Boolean {
-        val found = Hurdles.accounts(adb.attempt("dumpsys account").second) + Hurdles.users(adb.attempt("pm list users").second)
-        if (found.isNotEmpty()) {
-            hurdles = found
-            text = ""
-            stage = Stage.BLOCKED
-            Notify.unlock(app, "Noch ein Schritt", "Vor der vollen Verwaltung müssen Konten vom Handy. Tippen, um zu sehen, welche.", ask = false)
-            return false
+        // Erst Android fragen: Was es selbst nicht stört, soll auch die Person nicht aufräumen müssen.
+        val first = appoint(app, adb, 0)
+        if (owner(app)) { Setup.promote(app); return true }
+        if (!Hurdles.accountsLeft(first) && !Hurdles.usersLeft(first)) { Store(app).log("dpm: ${first.take(300)}"); throw Problem(Hurdles.explain(first)) }
+        val areas = Hurdles.users(adb.attempt("pm list users").second)
+        if (areas.isNotEmpty()) return blocked(app, Way.AREAS, areas, "Vor der vollen Verwaltung muss ein weiterer Bereich vom Handy. Tippen, um zu sehen, welcher.")
+        val holders = Hurdles.holders(adb.attempt("dumpsys account").second)
+        val agreed = memory(Store(app)).optBoolean("pause")
+        if (holders.isNotEmpty() && !agreed)
+            return blocked(app, Way.PAUSE, Hurdles.accounts(holders) { label(app, it) }, "Ihre Konten können bleiben. Tippen, um weiterzumachen.")
+        val resting = holders.map { it.app }.filter { Pause.allowed(app, it) }
+        val answer = try {
+            if (resting.isNotEmpty()) Pause.begin(app, adb, resting)
+            appoint(app, adb, stubborn)
+        } finally {
+            if (resting.isNotEmpty()) runCatching { Pause.end(app, adb) }.recoverCatching { connect(app).use { Pause.end(app, it) } }
+                .onFailure { Store(app).log("Apps wecken: ${it.message}") }
         }
-        val answer = adb.attempt("dpm set-device-owner ${app.packageName}/.Admin").second
-        val dpm = app.getSystemService(DevicePolicyManager::class.java)
-        if (!dpm.isDeviceOwnerApp(app.packageName)) {
-            Store(app).log("dpm: $answer")
+        if (!owner(app)) {
+            Store(app).log("dpm: ${answer.take(300)}")
+            if (Hurdles.accountsLeft(answer) && holders.isNotEmpty())
+                return blocked(app, Way.REMOVE, Hurdles.accounts(holders) { label(app, it) }, "Android besteht darauf, dass Konten vom Handy verschwinden. Tippen, um zu sehen, welche.")
             throw Problem(Hurdles.explain(answer))
         }
         Setup.promote(app)                      // zugestimmt hat die Person auf der Seite davor
         return true
     }
 
+    private fun blocked(app: Context, now: Way, found: List<String>, said: String): Boolean {
+        hurdles = found
+        way = now
+        text = Pause.warning(app).orEmpty()
+        stage = Stage.BLOCKED
+        Notify.unlock(app, "Noch ein Schritt", said, ask = false)
+        return false
+    }
+
+    /** Android merkt erst nach ein paar Sekunden, dass keine Konten mehr da sind. Darum mehrere Versuche. Rückgabe: seine letzte Antwort. */
+    private fun appoint(app: Context, adb: Adb, millis: Long): String {
+        val end = System.currentTimeMillis() + millis
+        while (true) {
+            val answer = adb.attempt("dpm set-device-owner ${app.packageName}/.Admin").second
+            if (owner(app) || !Hurdles.accountsLeft(answer) || System.currentTimeMillis() >= end) return answer
+            Nudge.now(app)
+            Thread.sleep(1_000)
+        }
+    }
+
+    private fun owner(app: Context) = app.getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(app.packageName)
+
+    internal fun label(app: Context, name: String): String? = runCatching { app.packageManager.run { getApplicationLabel(getApplicationInfo(name, 0)).toString() } }.getOrNull()
+
     /** Alles wieder so, wie es war: Debugging aus, Entwickleroptionen aus, falls sie vorher aus waren. */
     private fun restore(app: Context) {
+        if (Pause.warning(app) != null) return      // Ohne Debugging bekäme die Notbremse die Apps nicht mehr wach.
         val before = memory(Store(app))
         fun off(name: String) = runCatching { Settings.Global.putInt(app.contentResolver, name, 0) }.onFailure { Store(app).log("$name: ${it.message}") }
         off(WIRELESS)
@@ -274,25 +325,154 @@ object Unlock {
     private const val SHORT = 3_000
     /** So lange (ms) wartet die App auf Androids Ankündigung, bevor sie selbst sucht. */
     @Volatile internal var patience = 12_000L
+    /** So lange (ms) versucht es die App, während die Apps mit Konten ruhen. Muss deutlich unter [Pause.LIMIT] bleiben. */
+    @Volatile internal var stubborn = 40_000L
+}
+
+/**
+ * Lässt Apps kurz ruhen. Android zählt nur Konten, deren App gerade aktiv ist: Ruht sie, bleibt das Konto gespeichert, steht der vollen
+ * Verwaltung aber nicht im Weg. Damit keine App liegen bleibt, stellt zuerst das Handy selbst einen Wecker – er klingelt auch dann, wenn
+ * diese App oder die Verbindung abbricht.
+ */
+internal object Pause {
+    /** Ohne diese Apps ist das Handy nicht zu bedienen. */
+    private val NEVER = setOf("android", "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.shell", "com.android.server.telecom",
+        "com.android.providers.settings", "com.android.providers.contacts", "com.android.permissioncontroller", "com.google.android.permissioncontroller")
+    private val NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*")
+    /** Sekunden, bis das Handy die Apps von selbst weckt. */
+    const val LIMIT = 150
+
+    fun allowed(app: Context, name: String): Boolean {
+        val keyboard = Settings.Secure.getString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty().substringBefore('/')
+        val home = app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        return NAME.matches(name) && name !in NEVER && name != app.packageName && name != keyboard && name != home
+    }
+
+    fun names(store: Store): List<String> = store.json("pause").optJSONArray("apps")?.let { list -> (0 until list.length()).map { list.getString(it) } }.orEmpty()
+
+    fun begin(app: Context, adb: Adb, apps: List<String>) {
+        Store(app).putJson("pause", JSONObject().put("apps", JSONArray(apps)))
+        val wake = apps.joinToString("; ") { "pm enable --user 0 $it" }
+        val (code, said) = adb.attempt("(setsid sh -c 'sleep $LIMIT; $wake' </dev/null >/dev/null 2>/dev/null &)")
+        if (code != 0) {
+            Store(app).putJson("pause", JSONObject())
+            throw Problem("Die Apps lassen sich auf diesem Handy nicht sicher pausieren: ${said.take(200)}")
+        }
+        for (name in apps) adb.attempt("pm disable-user --user 0 $name").let { (result, answer) -> if (result != 0) Store(app).log("$name ruht nicht: ${answer.take(200)}") }
+    }
+
+    /** Alle wecken und nachsehen, ob es geklappt hat. */
+    fun end(app: Context, adb: Adb) {
+        var left = names(Store(app))
+        for (round in 1..3) {
+            for (name in left) adb.attempt("pm enable --user 0 $name")
+            val (code, list) = adb.attempt("pm list packages -d --user 0")
+            if (code != 0) continue
+            val off = list.lines().map { it.trim().removePrefix("package:") }.toSet()
+            left = left.filter { it in off }
+            if (left.isEmpty()) break
+        }
+        Store(app).putJson("pause", if (left.isEmpty()) JSONObject() else JSONObject().put("apps", JSONArray(left)))
+    }
+
+    /** Was noch ruht, für die Person. null = alles wach. */
+    fun warning(app: Context): String? {
+        val off = names(Store(app)).filter { name -> runCatching { !app.packageManager.getApplicationInfo(name, 0).enabled }.getOrDefault(false) }
+        if (off.isEmpty()) return null
+        return "Noch pausiert: ${off.joinToString(", ") { Unlock.label(app, it) ?: it }}. Das Handy weckt sie nach spätestens drei Minuten von selbst. " +
+            "Falls nicht: Einstellungen → Apps → App antippen → „Aktivieren“."
+    }
+}
+
+/**
+ * Neuere Android-Fassungen merken sich, ob es Konten gibt, und zählen erst neu, wenn eines dazukommt oder verschwindet. Diese App legt
+ * dafür kurz ein eigenes, leeres Konto an und nimmt es sofort wieder weg.
+ */
+internal object Nudge {
+    private const val TYPE = "de.phytech.rimperio.mdm.nudge"
+
+    fun now(app: Context) {
+        val part = ComponentName(app, NudgeService::class.java)
+        fun show(state: Int) = app.packageManager.setComponentEnabledSetting(part, state, PackageManager.DONT_KILL_APP)
+        val manager = AccountManager.get(app)
+        val mine = Account("RIMPERIO", TYPE)
+        runCatching {
+            show(PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+            val end = System.currentTimeMillis() + 3_000             // Android braucht einen Moment, bis es die Kontoart kennt
+            while (runCatching { manager.addAccountExplicitly(mine, null, null) }.getOrDefault(false).not() && System.currentTimeMillis() < end) Thread.sleep(200)
+        }
+        runCatching { manager.removeAccountExplicitly(mine) }
+        runCatching { show(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) }
+    }
+}
+
+/** Kontoart für [Nudge]. Sonst abgeschaltet, damit sie nirgends in den Einstellungen auftaucht. */
+class NudgeService : Service() {
+    override fun onBind(intent: Intent?): IBinder = object : AbstractAccountAuthenticator(this) {
+        override fun editProperties(response: AccountAuthenticatorResponse?, type: String?): Bundle? = null
+        override fun addAccount(response: AccountAuthenticatorResponse?, type: String?, token: String?, features: Array<out String>?, options: Bundle?): Bundle? = null
+        override fun confirmCredentials(response: AccountAuthenticatorResponse?, account: Account?, options: Bundle?): Bundle? = null
+        override fun getAuthToken(response: AccountAuthenticatorResponse?, account: Account?, token: String?, options: Bundle?): Bundle? = null
+        override fun getAuthTokenLabel(token: String?): String? = null
+        override fun updateCredentials(response: AccountAuthenticatorResponse?, account: Account?, token: String?, options: Bundle?): Bundle? = null
+        override fun hasFeatures(response: AccountAuthenticatorResponse?, account: Account?, features: Array<out String>?) =
+            Bundle().apply { putBoolean(AccountManager.KEY_BOOLEAN_RESULT, false) }
+    }.iBinder
 }
 
 /** Liest, was der vollen Verwaltung im Weg steht: Android lässt sie nur ohne Konten und ohne weitere Benutzer zu. */
 object Hurdles {
-    private val KNOWN = mapOf("com.google" to "Google", "com.google.work" to "Google (Arbeit)", "com.osp.app.signin" to "Samsung", "com.whatsapp" to "WhatsApp",
-        "com.xiaomi" to "Xiaomi", "org.telegram.messenger" to "Telegram", "org.thoughtcrime.securesms" to "Signal", "com.microsoft.office.outlook.USER_ACCOUNT" to "Outlook",
-        "com.facebook.auth.login" to "Facebook", "com.huawei.hwid" to "Huawei", "com.oneplus.account" to "OnePlus", "com.heytap.account" to "HeyTap")
+    /** Eine App und die Konten, die ihr gehören. */
+    class Holder(val app: String, val accounts: List<String>)
 
-    /** Aus `dumpsys account`: „Account {name=…, type=…}“. */
-    fun accounts(text: String): List<String> = Regex("Account \\{name=(.*?), type=(.*?)\\}").findAll(text).map { it.groupValues[1] to it.groupValues[2] }.distinct()
-        .map { (name, type) -> "Konto ${KNOWN[type] ?: type}" + if (name.isEmpty() || name == KNOWN[type]) "" else ": $name" }.toList()
+    /**
+     * Aus `dumpsys account`: nur das Handy selbst (Benutzer 0), nur Konten, deren App aktiv ist. Alles andere zählt Android hier nicht mit –
+     * Konten im Arbeitsprofil, im sicheren Ordner oder von stillgelegten Apps fände die Person in den Einstellungen auch gar nicht.
+     */
+    fun holders(text: String): List<Holder> {
+        val own = Regex("(?m)^\\s*User UserInfo\\{(\\d+):").findAll(text).toList().let { parts ->
+            val at = parts.indexOfFirst { it.groupValues[1] == "0" }
+            if (at < 0) text else text.substring(parts[at].range.first, parts.getOrNull(at + 1)?.range?.first ?: text.length)
+        }
+        val apps = Regex("AuthenticatorDescription \\{type=(.*?)\\}, ComponentInfo\\{([^/}]+)/").findAll(own).associate { it.groupValues[1] to it.groupValues[2] }
+        // Nur der Abschnitt „Accounts: 3“ mit seinen drei Zeilen. Weiter unten stehen Verlauf und offene Anfragen, auch zu längst gelöschten Konten.
+        val lines = own.lines()
+        val head = lines.indexOfFirst { it.trim().matches(Regex("Accounts: \\d+")) }
+        val now = if (head < 0) "" else lines.drop(head + 1).take(lines[head].substringAfter(':').trim().toInt()).joinToString("\n")
+        return Regex("(?m)^\\s*Account \\{name=(.*), type=(.*?)\\}").findAll(now).map { it.groupValues[1] to it.groupValues[2] }.distinct()
+            .mapNotNull { (name, type) -> apps[type]?.let { it to name } }.groupBy({ it.first }, { it.second }).map { Holder(it.key, it.value) }
+    }
 
-    /** Aus `pm list users`: „UserInfo{0:Owner:c13} running“. */
-    fun users(text: String): List<String> = Regex("UserInfo\\{(\\d+):(.*?):[0-9a-fA-F]+\\}").findAll(text).filter { it.groupValues[1] != "0" }
-        .map { "Weiterer Bereich: ${it.groupValues[2]}" }.toList()
+    private val KNOWN = mapOf("com.google.android.gms" to "Google", "com.osp.app.signin" to "Samsung")
+
+    /** So, wie die Person die App kennt: „WhatsApp“, „Google: mutter@example.org“. */
+    fun accounts(holders: List<Holder>, label: (String) -> String?): List<String> = holders.map { holder ->
+        val title = KNOWN[holder.app] ?: label(holder.app) ?: holder.app
+        val names = holder.accounts.filter { it.isNotBlank() && it != title }
+        if (names.isEmpty()) title else "$title: ${names.joinToString(", ")}"
+    }.sortedBy { it.lowercase() }
+
+    /** Aus `pm list users`: „UserInfo{10:Work profile:1030} running“ – mit dem Weg, wie man den Bereich loswird. */
+    fun users(text: String): List<String> = Regex("UserInfo\\{(\\d+):(.*?):([0-9a-fA-F]+)\\}").findAll(text).filter { it.groupValues[1] != "0" }.map {
+        val (number, name, flags) = it.destructured
+        val (kind, how) = when {
+            number.toInt() in 150..160 -> "Sicherer Ordner" to "Sicheren Ordner öffnen → ⋮ → Einstellungen → Weitere Einstellungen → Deinstallieren"
+            number.toInt() == 95 -> "Dual Messenger" to "Einstellungen → Erweiterte Funktionen → Dual Messenger → alle ausschalten"
+            flags.toLong(16) and MANAGED != 0L -> "Arbeitsprofil" to "Einstellungen → Konten und Sicherung → Konten verwalten → Arbeit → Arbeitsprofil deinstallieren"
+            else -> "Weiterer Benutzer oder Bereich" to "Einstellungen → nach „Benutzer“ oder „Vertrauliches Profil“ suchen → löschen"
+        }
+        (if (name.isBlank() || name == kind) kind else "$kind „$name“") + ". Entfernen: $how"
+    }.toList()
+
+    /** UserInfo.FLAG_MANAGED_PROFILE */
+    private const val MANAGED = 0x20L
+
+    fun usersLeft(answer: String) = "already several users" in answer || "users on the device" in answer
+    fun accountsLeft(answer: String) = "already some accounts" in answer || "accounts on the device" in answer
 
     fun explain(answer: String): String = when {
-        "already some accounts" in answer || "accounts on the device" in answer -> "Auf dem Handy sind noch Konten angemeldet. Bitte alle entfernen."
-        "already several users" in answer || "users on the device" in answer -> "Auf dem Handy gibt es weitere Benutzer, ein Arbeitsprofil oder einen sicheren Ordner. Bitte zuerst entfernen."
+        accountsLeft(answer) -> "Auf dem Handy sind noch Konten angemeldet. Bitte alle entfernen."
+        usersLeft(answer) -> "Auf dem Handy gibt es weitere Benutzer, ein Arbeitsprofil oder einen sicheren Ordner. Bitte zuerst entfernen."
         "device owner is already set" in answer -> "Eine andere App verwaltet das Handy schon vollständig."
         else -> "Android lehnt die volle Verwaltung ab: ${answer.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(200)}"
     }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Datei: android-agent/src/main/res/xml/nudge.xml · Projekt: RIMPERIO-App · Autor: Phydran6
+     Beschreibung: Kontoart, mit der Android seine Konten neu zählt (Nudge in Unlock.kt). -->
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="de.phytech.rimperio.mdm.nudge"
+    android:icon="@mipmap/ic_launcher"
+    android:label="RIMPERIO Verwaltung"
+    android:smallIcon="@mipmap/ic_launcher" />
