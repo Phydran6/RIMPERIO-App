@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_controls_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.28.23.20.00
 //
 // Beschreibung: Einstellungen eines Android-Handys aus der Ferne: sehen, ändern,
 //               festhalten, auf andere Handys übertragen; was dafür am Handy
@@ -426,12 +426,12 @@ class MdmUnlockHelp extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text('Für Kinder-Handys und Geräte, die Sie ganz verwalten: dazu Verbote, feste Regeln, WLAN und Bluetooth, Apps ohne Nachfrage und Zurücksetzen aus der Ferne. '
-                'Das Handy wird dafür nicht zurückgesetzt. Alle Konten müssen aber kurz abgemeldet sein, auch das von Google.'),
+                'Das Handy wird dafür nicht zurückgesetzt. Ihre Konten bleiben angemeldet. Ein Arbeitsprofil oder „Sicherer Ordner“ muss aber vorher weg.'),
           ),
           if (access['on_phone'] == true) ...[
             step(1, 'Am Handy in „RIMPERIO-MDM“ auf „${level == 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten'}“ tippen.'),
             step(2, '„Volle Verwaltung gleich mit einrichten“ ankreuzen und zustimmen.'),
-            step(3, 'Die App zeigt, welche Konten im Weg sind. Danach lassen sie sich wieder anmelden.'),
+            step(3, 'Die App pausiert kurz die Apps, zu denen Konten gehören, und weckt sie danach wieder.'),
           ],
         ],
         if (missing.isNotEmpty) ...[
