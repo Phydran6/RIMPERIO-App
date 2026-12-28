@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Transfer.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.06.48.00
- * Beschreibung: Umzug (nur Family): alles Gesicherte eines Handys auf dieses holen – Kontakte und Ähnliches, Apps, Dateien.
+ * Version:      2026.12.28.20.19.00
+ * Beschreibung: Umzug (nur Family): alles Gesicherte eines Handys auf dieses holen – Kontakte, SMS und Ähnliches, Apps, Dateien.
  */
 package de.phytech.rimperio.mdm
 
@@ -23,6 +23,8 @@ import kotlin.concurrent.thread
 object Transfer {
     const val PATH = "/api/mdm/android/transfer"
     private const val STORE = "transfer"
+    /** So steht ein ganz gescheitertes Stück im Fortschritt: „SMS: nicht möglich (…)“ */
+    private const val FAILED = ": nicht möglich ("
     /** Vor dem nächsten Versuch, in Millisekunden. */
     @Volatile var pause = 3000L
 
@@ -67,8 +69,13 @@ object Transfer {
             keep()
         }
 
-        /** Apps, die nicht gekommen sind: noch einmal versuchen. */
-        fun retry() { for (name in apps.keyList()) if (apps.optString(name).isNotEmpty()) apps.remove(name); complete(false) }
+        /** Was nicht gekommen ist. */
+        private fun lost() = data.keyList().filter { FAILED in data.optString(it) } to apps.keyList().filter { apps.optString(it).isNotEmpty() }
+        /** Fehlt noch etwas? */
+        val open get() = lost().let { it.first.isNotEmpty() || it.second.isNotEmpty() }
+
+        /** Das Fehlende noch einmal versuchen. */
+        fun retry() { lost().let { it.first.forEach(data::remove); it.second.forEach(apps::remove) }; complete(false) }
 
         fun said() = lines().joinToString(". ") { it.first }.take(480)
 
@@ -106,6 +113,8 @@ object Transfer {
         thread(name = "umzug") {
             val store = Store(app)
             try {
+                // Die Seite fragt den Server selbst. Hat das Handy den Auftrag noch nicht bekommen, sähe er sonst abgebrochen aus.
+                if (!known(store, plan.getString("uuid"))) Engine.sync(app)
                 work(app, store, plan)
             } catch (_: Halt) {
             } catch (error: Exception) {
@@ -117,9 +126,20 @@ object Transfer {
         }
     }
 
+    private fun known(store: Store, uuid: String) = store.policy.optJSONObject("transfer")?.optString("uuid") == uuid
+
     private fun check(store: Store, uuid: String) {
         if (halt) throw Halt()
-        if (store.policy.optJSONObject("transfer")?.optString("uuid") != uuid) throw Problem("Die Verwaltung hat den Auftrag abgebrochen")
+        if (!known(store, uuid)) throw Problem("Die Verwaltung hat den Auftrag abgebrochen")
+    }
+
+    /** Fragen darf Android nur, solange die Seite offen ist. */
+    private fun page(context: Context, store: Store, uuid: String, then: String, always: Boolean = false) {
+        while ((always || !Setup.manages(context)) && !Front.open) {
+            tell(store, "Bitte diese Seite wieder öffnen. $then")
+            Thread.sleep(1000)
+            check(store, uuid)
+        }
     }
 
     private fun work(context: Context, store: Store, plan: JSONObject) {
@@ -131,8 +151,9 @@ object Transfer {
             val label = row.optString("label")
             if (progress.data.has(id)) continue
             check(store, uuid)
+            if (row.optString("kind") == Sms.key) page(context, store, uuid, "Für SMS braucht es dort Ihre Zustimmung.", always = true)
             tell(store, "$label: Stand wird geholt")
-            progress.data.put(id, "$label: ${attempt(store, label) { records.restore(row.getInt("id"), asked = true) }.let { (text, why) -> text ?: "nicht möglich ($why)" }}")
+            progress.data.put(id, label + attempt(store, label) { records.restore(row.getInt("id"), asked = true) }.let { (text, why) -> if (text != null) ": $text" else "$FAILED$why)" })
             progress.keep()
         }
         val apps = plan.optJSONArray("apps").objects()
@@ -141,12 +162,7 @@ object Transfer {
             val title = app.optString("name").ifEmpty { name }
             if (progress.apps.has(name)) return@forEachIndexed
             check(store, uuid)
-            // Nach einer Installation darf Android nur fragen, solange die Seite offen ist.
-            while (!Setup.manages(context) && !Front.open) {
-                tell(store, "Bitte diese Seite wieder öffnen. Android fragt dort nach den nächsten Apps.")
-                Thread.sleep(1000)
-                check(store, uuid)
-            }
+            page(context, store, uuid, "Android fragt dort nach den nächsten Apps.")
             tell(store, "App ${index + 1} von ${apps.size}: $title")
             progress.apps.put(name, attempt(store, title) { app(context, store, app); "" }.second)
             progress.keep()
@@ -154,8 +170,8 @@ object Transfer {
         val total = plan.optJSONObject("files")?.optInt("count") ?: 0
         if (total > 0) files(context, store, uuid, progress, total)
         progress.complete(true)
-        // Fehlt noch eine App, bleibt der Auftrag offen, bis die Person „Fertig“ antippt: Nur solange gibt der Server etwas heraus.
-        if (progress.apps.keyList().none { progress.apps.optString(it).isNotEmpty() }) finish(context, progress, true)
+        // Fehlt noch etwas, bleibt der Auftrag offen, bis die Person „Fertig“ antippt: Nur solange gibt der Server etwas heraus.
+        if (!progress.open) finish(context, progress, true)
         else runCatching { Api(store).post(PATH, JSONObject().put("state", "running").put("text", progress.said())) }
     }
 
