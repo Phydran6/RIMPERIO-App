@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/UnlockScreen.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.30.00
  * Beschreibung: Seite „Alle Einstellungen freischalten“: erst zustimmen, dann Schritt für Schritt durch Androids Einstellungen.
  */
 package de.phytech.rimperio.mdm
@@ -53,7 +53,7 @@ class UnlockActivity : Activity() {
 
     private fun tick() {
         if (!store.enrolled) return finish()                    // Verwaltung inzwischen beendet
-        val now = listOf(Unlock.stage, Unlock.text, Unlock.hurdles, Unlock.asking, steps().map { it.done }, Access.unlocked(this)).toString()
+        val now = listOf(Unlock.stage, Unlock.text, Unlock.hurdles, Unlock.way, Unlock.asking, steps().map { it.done }, Access.unlocked(this)).toString()
         if (now != shown) { shown = now; show() }
         clock.postDelayed(::tick, 700)
     }
@@ -70,7 +70,7 @@ class UnlockActivity : Activity() {
                 heading("Fertig")
                 text(Unlock.text, R.color.ink)
                 text("„Debugging über WLAN“ und die Entwickleroptionen stehen wieder so wie vorher.")
-                if (Setup.owner(this@UnlockActivity)) text("Konten, die Sie vorher entfernt haben, können Sie jetzt wieder anmelden.", R.color.ink)
+                if (Setup.owner(this@UnlockActivity)) text("Falls Sie vorher Konten entfernt haben: Die können Sie jetzt wieder anmelden.", R.color.ink)
                 button("Zurück") { finish() }
             }
             Unlock.Stage.FAILED -> page.card(R.color.bad) {
@@ -190,17 +190,36 @@ class UnlockActivity : Activity() {
         go(if (stale) Intent(Settings.ACTION_SETTINGS) else page)
     }
 
-    // --- Volle Verwaltung: Konten stehen im Weg -----------------------------------------------------------------
+    // --- Volle Verwaltung: Bereiche oder Konten stehen im Weg -----------------------------------------------------------------
     private fun blocked(page: Page) {
-        page.card(R.color.warn) {
-            heading("Konten kurz entfernen")
-            text("Android richtet die volle Verwaltung nur ein, solange auf dem Handy kein Konto angemeldet ist und es keine weiteren Bereiche gibt. " +
-                "Danach melden Sie sich einfach wieder an.", R.color.ink)
-            for (hurdle in Unlock.hurdles) point("•", hurdle, R.color.warn)
-            text("Vorher bitte sicherstellen, dass Sie die Passwörter kennen. Mit einem Google-Konto verschwinden dessen Kontakte, Termine und Mails vom Handy, bis Sie sich " +
-                "wieder anmelden. Beim Entfernen von Bereichen wie „Sicherer Ordner“ oder „Arbeitsprofil“ gehen die Daten darin verloren.", R.color.ink, top = 14)
-            button("Konten öffnen") { go(Intent(Settings.ACTION_SYNC_SETTINGS)) }
-            button("Weiter, alles ist entfernt") { Unlock.resume(this@UnlockActivity) }
+        if (Unlock.text.isNotEmpty()) page.card(R.color.bad) { text(Unlock.text, R.color.ink) }
+        when (Unlock.way) {
+            Unlock.Way.AREAS -> page.card(R.color.warn) {
+                heading("Ein weiterer Bereich ist im Weg")
+                text("Android erlaubt die volle Verwaltung nur, wenn es auf dem Handy keinen zweiten Bereich gibt. Das lässt sich nicht umgehen. Ihre normalen Konten und Apps bleiben, wie sie sind.", R.color.ink)
+                for (hurdle in Unlock.hurdles) point("•", hurdle, R.color.warn)
+                text("Achtung: Was in diesem Bereich liegt, geht beim Entfernen verloren. Bitte vorher sichern. Ein Arbeitsprofil gehört meist dem Arbeitgeber – dort vorher nachfragen.", R.color.ink, top = 14)
+                button("Einstellungen öffnen") { go(Intent(Settings.ACTION_SETTINGS)) }
+                button("Weiter, ist entfernt") { Unlock.resume(this@UnlockActivity) }
+            }
+            Unlock.Way.PAUSE -> page.card(R.color.warn) {
+                heading("Ihre Konten bleiben")
+                text("Android richtet die volle Verwaltung nur ein, solange es kein aktives Konto sieht. RIMPERIO pausiert deshalb diese Apps für höchstens drei Minuten und weckt sie danach wieder. " +
+                    "Abmelden oder löschen müssen Sie nichts.", R.color.ink)
+                for (hurdle in Unlock.hurdles) point("•", hurdle, R.color.warn)
+                text("Solange kommen dort keine Nachrichten und Anrufe an. Danach kann es sein, dass Symbole vom Startbildschirm fehlen oder eine App wieder als Standard-App, für Passwörter oder als " +
+                    "Geräteadministrator erlaubt werden muss. Bitte das Handy in dieser Zeit nicht ausschalten.", R.color.ink, top = 14)
+                button("Apps kurz pausieren und einrichten") { Unlock.resume(this@UnlockActivity, pause = true) }
+            }
+            Unlock.Way.REMOVE -> page.card(R.color.warn) {
+                heading("Konten kurz entfernen")
+                text("Das Pausieren hat auf diesem Handy nicht gereicht. Android verlangt, dass diese Konten kurz verschwinden. Danach melden Sie sich wieder an.", R.color.ink)
+                for (hurdle in Unlock.hurdles) point("•", hurdle, R.color.warn)
+                text("Vorher bitte sicherstellen, dass Sie die Passwörter kennen. Mit einem Google-Konto verschwinden dessen Kontakte, Termine und Mails vom Handy, bis Sie sich wieder anmelden.",
+                    R.color.ink, top = 14)
+                button("Konten öffnen") { go(Intent(Settings.ACTION_SYNC_SETTINGS)) }
+                button("Noch einmal versuchen") { Unlock.resume(this@UnlockActivity, pause = true) }
+            }
         }
         page.button("Ohne volle Verwaltung fertig", main = false) { Unlock.settle(this) }
     }
