@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/sms/Role.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Für das Zurückholen kurz die SMS-App des Handys sein: Teile ein- und ausschalten, Android fragen, zurückgeben. Eine SMS, die in dieser Zeit kommt, trägt die App in den Eingang ein.
  */
 package de.phytech.rimperio.mdm.sms
@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.provider.Telephony
 import android.provider.Telephony.Sms
 import android.widget.Toast
+import de.phytech.rimperio.mdm.BuildConfig
 
 /** Android lässt nur die SMS-App des Handys SMS eintragen. Sonst sind diese Teile aus, und die App kommt dafür gar nicht in Frage. */
 object Role {
@@ -36,7 +37,7 @@ object Role {
     fun held(context: Context) = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) else holder(context) == context.packageName
 
     /** Sind die Teile eingeschaltet? */
-    fun parts(context: Context) = on(context, PARTS[0])
+    fun parts(context: Context) = BuildConfig.SMS && on(context, PARTS[0])
 
     /**
      * Ausgeschaltet nimmt Android der App die Aufgabe nach ein paar Sekunden ab, setzt die SMS-App ein, die ab Werk dafür da ist, und beendet
@@ -44,6 +45,7 @@ object Role {
      * selbst trägt Android von keiner App etwas ein; darauf weist die Seite vorher hin.
      */
     fun parts(context: Context, on: Boolean) {
+        if (!BuildConfig.SMS) return                    // Die Teile gibt es in dieser Fassung nicht.
         val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
         val open = PARTS.filter { on(context, it) != on }
         if (open.isEmpty()) return

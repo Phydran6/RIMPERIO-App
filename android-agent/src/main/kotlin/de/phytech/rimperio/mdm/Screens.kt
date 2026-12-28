@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -598,8 +598,8 @@ open class MainActivity : Activity() {
         val data = Record.ALL.filter { it.key in saves.wanted() && saves.state(it.key) == Saves.OK }
         if (data.isNotEmpty()) point("✓", "${data.joinToString(", ") { it.label }}: verschlüsselt gesichert, zu sehen ist nur die Anzahl", R.color.good)
         val open = plain && !store.enrolled            // vor der Anmeldung sind die Vorgaben noch nicht da
-        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps, Dateien, Kontakte, Termine, Anrufliste und SMS – soweit Sie das hier erlauben", R.color.good)
-        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}${if (Sms in data || open) "Chats" else "Nachrichten"}, ${if (Calls in data || open) "" else "Anrufe, "}Passwörter und was Sie in Apps tun"
+        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps, Dateien, Kontakte, Termine und Anrufliste – soweit Sie das hier erlauben", R.color.good)
+        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}${if (Sms in data) "Chats" else "Nachrichten"}, ${if (Calls in data || open) "" else "Anrufe, "}Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
     }
 
