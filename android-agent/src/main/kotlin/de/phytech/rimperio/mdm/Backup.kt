@@ -213,7 +213,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         if (app && current != null && Apps.system(current) && newer) throw Problem("Diese App gehört zum Gerät und lässt sich nicht zurücksetzen")
         if (!app && current == null) throw Problem("Die App ist nicht installiert")
         val data = found.optJSONObject("data").takeIf { files }
-        if (data != null && !access()) throw Problem("Für die Dateien fehlt der Dateizugriff. Am Gerät in RIMPERIO Verwaltung einschalten")
+        if (data != null && !access()) throw Problem("Für die Dateien fehlt der Dateizugriff. Am Gerät in RIMPERIO-MDM einschalten")
 
         val folder = File(context.cacheDir, "zurueck").apply { deleteRecursively(); mkdirs() }
         try {

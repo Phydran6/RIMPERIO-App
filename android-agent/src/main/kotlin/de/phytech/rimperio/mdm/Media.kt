@@ -73,7 +73,7 @@ class Media(private val context: Context, private val store: Store = Store(conte
     // --- Zurückholen -----------------------------------------------------------------------
     /** Legt jede Datei an ihren alten Platz. Nichts wird überschrieben. Eine, die scheitert, hält die anderen nicht auf. */
     fun restore(ids: List<Int>): String {
-        if (!readable()) throw Problem("Dafür fehlt der Dateizugriff. Am Gerät in RIMPERIO Verwaltung einschalten")
+        if (!readable()) throw Problem("Dafür fehlt der Dateizugriff. Am Gerät in RIMPERIO-MDM einschalten")
         var done = 0
         var there = 0
         val trouble = mutableListOf<String>()

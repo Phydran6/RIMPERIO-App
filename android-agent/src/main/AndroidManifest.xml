@@ -63,7 +63,7 @@
         android:enableOnBackInvokedCallback="false"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="RIMPERIO Verwaltung"
+        android:label="RIMPERIO-MDM"
         android:networkSecurityConfig="@xml/network"
         android:supportsRtl="true"
         android:theme="@style/App"
@@ -109,6 +109,13 @@
         </service>
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Hält die Verbindung zur Verwaltung der Familie, damit Sperren, Orten und Einstellungen sofort ankommen." />
+        </service>
+        <!-- Nur für Sekunden an, siehe Nudge in Unlock.kt -->
+        <service android:name=".NudgeService" android:enabled="false" android:exported="true" tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/nudge" />
         </service>
         <service android:name=".SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_backup_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.20.19.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Sicherungen der Android-Handys einer Familie: was gesichert ist
 //               und was noch fehlt, jetzt sichern, „Alles sichern“ oder einzeln
@@ -97,7 +97,7 @@ Future<bool> _saveEverything(BuildContext context, List<_Row> kinds) async {
           context,
           'Alles sichern?',
           'Das gilt für alle Android-Handys der Familie. Sie sichern einmal am Tag auf Ihren Server, nur im WLAN und am Ladekabel.\n\n'
-              'Auf jedem Handy fragt „RIMPERIO Verwaltung“ zuerst, was davon erlaubt ist. Ohne dieses Ja bleibt es aus.',
+              'Auf jedem Handy fragt „RIMPERIO-MDM“ zuerst, was davon erlaubt ist. Ohne dieses Ja bleibt es aus.',
           action: 'Einschalten') ||
       !context.mounted) {
     return false;
@@ -417,7 +417,7 @@ class _MdmBackupPageState extends State<MdmBackupPage> {
       _head(row),
       if (on && trouble.consent.isNotEmpty)
         NoteCard(Icons.back_hand_outlined, _amber, 'Am Handy noch erlauben',
-            '${trouble.consent.join(', ')}: Dazu fehlt das Ja der Person. Am Handy „RIMPERIO Verwaltung“ öffnen, unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.'),
+            '${trouble.consent.join(', ')}: Dazu fehlt das Ja der Person. Am Handy „RIMPERIO-MDM“ öffnen, unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.'),
       if (on)
         for (final text in trouble.other) NoteCard(Icons.info_outline_rounded, _amber, 'Das ist noch offen', text),
       if (row['transfer'] is Map) TransferCard(row['transfer'] as Map, to: widget.name, onDone: _load),

@@ -2,8 +2,8 @@
  * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/Door.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
- * Beschreibung: Der einzige Zugang zu dieser App: „RIMPERIO Verwaltung“ holt hier die SMS ab und bringt einen gesicherten Stand zurück.
+ * Version:      2026.12.28.21.00.00
+ * Beschreibung: Der einzige Zugang zu dieser App: „RIMPERIO-MDM“ holt hier die SMS ab und bringt einen gesicherten Stand zurück.
  */
 package de.phytech.rimperio.sms
 
@@ -27,7 +27,7 @@ class Door : ContentProvider() {
         val context = context!!
         // Android hat geprüft, dass der Name zum Aufrufer gehört. Dieselbe Unterschrift hat nur, wer den Schlüssel des Herstellers hat.
         if (callingPackage != AGENT || context.packageManager.checkSignatures(context.packageName, AGENT) != PackageManager.SIGNATURE_MATCH)
-            throw SecurityException("Nur für RIMPERIO Verwaltung")
+            throw SecurityException("Nur für RIMPERIO-MDM")
         return try {
             when (method) {
                 "save" -> Bundle().apply { putInt("count", Messages.save(context, ParcelFileDescriptor.AutoCloseOutputStream(file(extras)))) }

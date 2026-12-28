@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/UnlockTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.30.00
  * Beschreibung: Prüfungen der Freischaltung am Handy: Koppeln, Verbinden, Rechte erteilen, volle Verwaltung, Aufräumen – gegen ein nachgebautes Handy.
  */
 package de.phytech.rimperio.mdm
@@ -78,6 +78,7 @@ class UnlockTest {
         store.server = "https://127.0.0.1:1"
         store.policy = JSONObject("""{"controls":{"set":[],"read":[]},"report":{"full":true},"org":{"name":"Familie Muster"}}""")
         Unlock.patience = 0
+        Unlock.stubborn = 0
     }
 
     @After fun stop() {
@@ -207,12 +208,30 @@ class UnlockTest {
 
     // --- Der ganze Ablauf ---------------------------------------------------------------------------------------
     private var accounts = ""
+    private var users = ""
+    /** Apps, die gerade ruhen. [stubborn]: Dieses Handy lässt sich davon nicht beeindrucken. */
+    private val asleep: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    private var stubborn = false
+    private var dies = ""
+
+    private fun dump(vararg of: Triple<String, String, String>) = "User UserInfo{0:Max:4c13}:\n  Accounts: ${of.size}\n" +
+        of.joinToString("") { "    Account {name=${it.second}, type=${it.first}}\n" } + "  RegisteredServicesCache: ${of.size} services\n" +
+        of.distinctBy { it.first }.joinToString("") { "    ServiceInfo: AuthenticatorDescription {type=${it.first}}, ComponentInfo{${it.third}/${it.third}.Auth}, uid 10100\n" }
+    private val google = Triple("com.google", "mutter@example.org", "com.google.android.gms")
+    private val whatsapp = Triple("com.whatsapp", "WhatsApp", "com.whatsapp")
 
     private fun phone() = FakePhone { command ->
         when {
             command.startsWith("pm grant") -> { shadowOf(context as Application).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS); 0 to "" }
             command == "dumpsys account" -> 0 to accounts
-            command == "pm list users" -> 0 to "Users:\n\tUserInfo{0:Eigentümer:c13} running"
+            command == "pm list users" -> 0 to "Users:\n\tUserInfo{0:Eigentümer:c13} running$users"
+            command.startsWith("pm disable-user") -> { asleep += command.substringAfterLast(' '); 0 to "" }
+            command.startsWith("pm enable") -> { asleep -= command.substringAfterLast(' '); 0 to "" }
+            command.startsWith("pm list packages -d") -> 0 to asleep.joinToString("\n") { "package:$it" }
+            command.startsWith("dpm") && users.isNotEmpty() -> 255 to "Not allowed to set the device owner because there are already several users on the device"
+            command.startsWith("dpm") && dies.isNotEmpty() && asleep.isNotEmpty() -> { dies = ""; throw IOException("abgerissen") }
+            command.startsWith("dpm") && (stubborn || Hurdles.holders(accounts).any { it.app !in asleep }) ->
+                255 to "java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device"
             command.startsWith("dpm set-device-owner") -> { shadowOf(dpm).setDeviceOwner(Admin.component(context)); 0 to "Success" }
             else -> 0 to ""
         }
@@ -265,27 +284,90 @@ class UnlockTest {
         assertEquals(listOf(0, 1, 1), listOf("adb_wifi_enabled", Settings.Global.ADB_ENABLED, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED).map { global(it) })
     }
 
-    @Test fun accountsComeFirstThenFullManagement() {
+    @Test fun accountsStayWhileTheirAppsRest() {
         val fake = phone()
-        accounts = "Accounts: 2\n    Account {name=mutter@example.org, type=com.google}\n    Account {name=WhatsApp, type=com.whatsapp}\n"
+        accounts = dump(google, whatsapp)
         paired(full = true)
         until("Konten im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
-        assertEquals(listOf("Konto Google: mutter@example.org", "Konto WhatsApp"), Unlock.hurdles)
-        assertFalse(fake.commands.any { it.startsWith("dpm") })
-        page().let { page -> assertTrue(page.has("Konten kurz entfernen")); assertTrue(page.has("mutter@example.org")); page.draw("15-konten") }
+        assertEquals(Unlock.Way.PAUSE, Unlock.way)
+        assertEquals(listOf("com.whatsapp: WhatsApp", "Google: mutter@example.org"), Unlock.hurdles)
+        assertFalse("Ohne Einverständnis ruht nichts", fake.commands.any { it.startsWith("pm disable") })
+        page().let { page -> assertTrue(page.has("Ihre Konten bleiben")); assertTrue(page.has("mutter@example.org")); page.draw("15-konten") }
         assertFalse("Kontonamen bleiben auf dem Handy", "mutter" in Controls(context, store).report().toString() + store.logText())
-        accounts = "Accounts: 0"
-        Unlock.resume(context)
+        Unlock.resume(context, pause = true)
         until("volle Verwaltung") { Unlock.stage == Unlock.Stage.DONE }
         assertTrue(Setup.owner(context))
         assertEquals("owner", store.kind)
         assertFalse(Setup.pending(context))
+        assertEquals("Alle Apps sind wieder wach", emptySet<String>(), asleep)
+        assertEquals(emptyList<String>(), Pause.names(store))
+        val alarm = fake.commands.indexOfFirst { "sleep ${Pause.LIMIT}; pm enable --user 0 com.google.android.gms; pm enable --user 0 com.whatsapp" in it }
+        assertTrue("Erst der Wecker, dann ruhen", alarm in 0 until fake.commands.indexOfFirst { it.startsWith("pm disable-user") })
         assertEquals(0, global("adb_wifi_enabled"))
+    }
+
+    @Test fun appsWakeUpEvenIfAndroidRefuses() {
+        phone()
+        stubborn = true
+        accounts = dump(google)
+        paired(full = true)
+        until("Konten im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
+        Unlock.resume(context, pause = true)
+        until("abgelehnt") { Unlock.stage == Unlock.Stage.BLOCKED && Unlock.way == Unlock.Way.REMOVE }
+        assertEquals(emptySet<String>(), asleep)
+        page().let { page -> assertTrue(page.has("Konten kurz entfernen")); page.draw("15b-konten-entfernen") }
+        stubborn = false
+        accounts = dump()
+        Unlock.resume(context, pause = true)
+        until("volle Verwaltung") { Unlock.stage == Unlock.Stage.DONE }
+        assertTrue(Setup.owner(context))
+    }
+
+    @Test fun appsWakeUpEvenIfTheLineDrops() {
+        phone()
+        accounts = dump(google)
+        paired(full = true)
+        until("Konten im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
+        dies = "dpm"
+        Unlock.resume(context, pause = true)
+        until("gescheitert") { Unlock.stage == Unlock.Stage.FAILED }
+        assertEquals("Über eine neue Verbindung geweckt", emptySet<String>(), asleep)
+        assertEquals(emptyList<String>(), Pause.names(store))
+    }
+
+    /** Gelöschte Konten stehen noch im Verlauf und bei anderen Benutzern. Android stört das nicht, also darf es auch die Person nicht aufhalten. */
+    @Test fun deletedAccountsDoNotMatter() {
+        val fake = phone()
+        accounts = dump() + "\n  Active Sessions: 1\n    Account {name=geloescht, type=com.google}\n    ServiceInfo: AuthenticatorDescription {type=com.google}, ComponentInfo{com.google.android.gms/x.Y}, uid 10100\n"
+        assertEquals(0, Hurdles.holders(accounts).size)
+        paired(full = true)
+        until("volle Verwaltung") { Unlock.stage == Unlock.Stage.DONE }
+        assertTrue(Setup.owner(context))
+        assertFalse(fake.commands.any { it.startsWith("pm disable") || it == "dumpsys account" })
+    }
+
+    @Test fun anotherAreaHasToGoFirst() {
+        val fake = phone()
+        accounts = dump(google)
+        users = "\n\tUserInfo{10:Philipp:1030} running"
+        paired(full = true)
+        until("Bereich im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
+        assertEquals(Unlock.Way.AREAS, Unlock.way)
+        assertTrue(Unlock.hurdles.single().startsWith("Arbeitsprofil „Philipp“"))
+        assertFalse(fake.commands.any { it.startsWith("pm disable") })
+        page().let { page -> assertTrue(page.has("Ein weiterer Bereich ist im Weg")); page.draw("15a-bereich") }
+    }
+
+    @Test fun neverPausesWhatThePhoneNeeds() {
+        for (name in listOf("android", "com.android.systemui", "com.android.settings", context.packageName, "com.x; reboot", "")) assertFalse(name, Pause.allowed(context, name))
+        assertTrue(Pause.allowed(context, "com.whatsapp"))
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD, "com.touchtype.swiftkey/.Keyboard")
+        assertFalse(Pause.allowed(context, "com.touchtype.swiftkey"))
     }
 
     @Test fun orWithoutFullManagementAfterAll() {
         phone()
-        accounts = "Account {name=x, type=com.google}"
+        accounts = dump(google)
         paired(full = true)
         until("Konten im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
         Unlock.settle(context)
@@ -368,10 +450,14 @@ class UnlockTest {
     }
 
     @Test fun namesWhatIsInTheWay() {
-        assertEquals(listOf("Weiterer Bereich: Sicherer Ordner", "Weiterer Bereich: Arbeitsprofil"),
-            Hurdles.users("Users:\n\tUserInfo{0:Max:4c13} running\n\tUserInfo{150:Sicherer Ordner:10061030} running\n\tUserInfo{10:Arbeitsprofil:1030}"))
-        assertEquals(listOf("Konto de.fremd.app: ich"), Hurdles.accounts("Account {name=ich, type=de.fremd.app}\nAccount {name=ich, type=de.fremd.app}"))
-        assertEquals(emptyList<String>(), Hurdles.accounts("Accounts: 0"))
+        val areas = Hurdles.users("Users:\n\tUserInfo{0:Max:4c13} running\n\tUserInfo{150:Secure Folder:10061030} running\n\tUserInfo{10:Arbeitsprofil:1030}\n\tUserInfo{95:DUAL_APP:20001030}\n\tUserInfo{11:Gast:404}")
+        assertEquals(listOf("Sicherer Ordner „Secure Folder“", "Arbeitsprofil", "Dual Messenger „DUAL_APP“", "Weiterer Benutzer oder Bereich „Gast“"), areas.map { it.substringBefore(". Entfernen: ") })
+        val twice = dump(Triple("com.airbnb.android", "a@x.de", "com.airbnb.android"), Triple("com.airbnb.android", "b@x.de", "com.airbnb.android"))
+            .replace("Accounts: 2\n", "Accounts: 3\n    Account {name=karteileiche, type=de.fremd.app}\n")
+        val gone = "    Account {name=verlauf, type=com.airbnb.android}\n"
+        val work = "User UserInfo{10:Arbeit:1030}:\n  Accounts: 1\n    Account {name=firma, type=com.google}\n    ServiceInfo: AuthenticatorDescription {type=com.google}, ComponentInfo{com.google.android.gms/x.Y}, uid 1010100\n"
+        assertEquals("Nur, was auf dem Handy selbst zählt", listOf("Airbnb: a@x.de, b@x.de"), Hurdles.accounts(Hurdles.holders(twice + gone + work)) { "Airbnb" })
+        assertEquals(0, Hurdles.holders("Accounts: 0").size)
         assertTrue("Konten" in Hurdles.explain("java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device"))
         assertTrue("Benutzer" in Hurdles.explain("Not allowed to set the device owner because there are already several users on the device"))
     }
