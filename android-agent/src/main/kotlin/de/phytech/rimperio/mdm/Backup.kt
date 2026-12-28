@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.21.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: App-Sicherungen (nur Family): App-Dateien, Rechte und abgelegte Dateien zum Server und zurück. Bilder: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -234,8 +234,8 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         private val ONE = ReentrantLock(true)
         private val running = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-        /** Darf die App Dateien anderer Apps lesen? Das schaltet nur die Person selbst ein. */
-        fun access() = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        /** Darf die App Dateien anderer Apps lesen? Das schaltet nur die Person selbst ein. Kurz nach dem Start fehlt der Speicher noch. */
+        fun access() = Build.VERSION.SDK_INT >= 30 && runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
 
         fun unmetered(context: Context) = context.getSystemService(ConnectivityManager::class.java).let { it.activeNetwork != null && !it.isActiveNetworkMetered }
 

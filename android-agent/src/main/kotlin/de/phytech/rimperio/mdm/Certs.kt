@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Certs.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.14.30.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Zertifizierungsstellen und Zertifikate: Schlüssel entstehen auf dem Gerät, RIMPERIO stellt das Zertifikat aus.
  */
 package de.phytech.rimperio.mdm
@@ -154,9 +154,9 @@ class Certs(private val context: Context, private val store: Store, private val 
     }
 }
 
-/** Zertifikatsanfrage (PKCS#10) von Hand – Android bringt dafür nichts mit. Der Name bleibt leer: Ihn bestimmt der Server. */
-object Pkcs10 {
-    private fun der(tag: Int, vararg parts: ByteArray): ByteArray {
+/** ASN.1 in der Schreibweise DER, gerade so viel, wie Zertifikate und Anfragen brauchen. */
+object Der {
+    fun node(tag: Int, vararg parts: ByteArray): ByteArray {
         val body = parts.fold(ByteArray(0)) { all, one -> all + one }
         val size = body.size
         val length = when {
@@ -167,10 +167,15 @@ object Pkcs10 {
         return byteArrayOf(tag.toByte()) + length + body
     }
 
+    fun hex(text: String) = ByteArray(text.length / 2) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+}
+
+/** Zertifikatsanfrage (PKCS#10) von Hand – Android bringt dafür nichts mit. Der Name bleibt leer: Ihn bestimmt der Server. */
+object Pkcs10 {
     fun pem(key: PublicKey, sign: (ByteArray) -> ByteArray): String {
-        val info = der(0x30, der(0x02, byteArrayOf(0)), der(0x30), key.encoded, der(0xA0))
-        val ecdsaWithSha256 = der(0x30, der(0x06, byteArrayOf(0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x04, 0x03, 0x02)))
-        val request = der(0x30, info, ecdsaWithSha256, der(0x03, byteArrayOf(0), sign(info)))
+        val info = Der.node(0x30, Der.node(0x02, byteArrayOf(0)), Der.node(0x30), key.encoded, Der.node(0xA0))
+        val ecdsaWithSha256 = Der.node(0x30, Der.node(0x06, Der.hex("2A8648CE3D040302")))
+        val request = Der.node(0x30, info, ecdsaWithSha256, Der.node(0x03, byteArrayOf(0), sign(info)))
         return "-----BEGIN CERTIFICATE REQUEST-----\n" + Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(request) +
             "\n-----END CERTIFICATE REQUEST-----\n"
     }

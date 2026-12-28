@@ -20,6 +20,20 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <!-- App-Sicherungen (Family): Dateien, die Apps ablegen, auf Wunsch Bilder. Schaltet die Person einmal selbst ein („Dateizugriff“). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage,AllFilesAccessPolicy" />
+    <!-- Einstellungen aus der Ferne (Controls.kt). Beide schaltet die Person selbst ein. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Erweiterte Freigabe: Android vergibt sie nur, wenn sie jemand am Handy (Unlock.kt) oder am PC freischaltet. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- Bluetooth schalten: bis Android 12, danach nur bei voller Verwaltung. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Ohne Arbeitsprofil: Dienst mit sichtbarer Benachrichtigung, damit Änderungen sofort ankommen (Schedule.kt, Stay). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Nur auf vollständig verwalteten Geräten vergeben: Seriennummer/IMEI und „Standort abfragen“. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
@@ -32,6 +46,7 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
@@ -73,6 +88,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".InstallReceiver" android:exported="false" />
+        <receiver android:name=".CodeReceiver" android:exported="false" />
 
         <service
             android:name=".Live"
@@ -82,11 +98,15 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_SERVICE" />
             </intent-filter>
         </service>
+        <service android:name=".Stay" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Hält die Verbindung zur Verwaltung der Familie, damit Sperren, Orten und Einstellungen sofort ankommen." />
+        </service>
         <service android:name=".SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service android:name=".BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity android:name=".BackupActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
+        <activity android:name=".UnlockActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".MediaActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>

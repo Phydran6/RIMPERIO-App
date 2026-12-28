@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Setup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.11.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Der Weg bis zur Anmeldung: Einladung merken, Arbeitsprofil sichtbar machen und wiederfinden, Hindernisse benennen, Stand melden.
  */
 package de.phytech.rimperio.mdm
@@ -88,7 +88,34 @@ object Setup {
     fun stableId(context: Context): String =
         android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty().let { if (it.isEmpty()) "" else "app-$it" }
 
-    fun manages(context: Context) = dpm(context).let { it.isDeviceOwnerApp(context.packageName) || it.isProfileOwnerApp(context.packageName) }
+    fun manages(context: Context) = owner(context) || dpm(context).isProfileOwnerApp(context.packageName)
+
+    /** Vollständig verwaltet – und die Person weiß davon. */
+    fun owner(context: Context) = dpm(context).isDeviceOwnerApp(context.packageName) && !pending(context)
+
+    /** Angemeldet als gewöhnliche App, seitdem hat jemand die volle Verwaltung eingerichtet. Bis die Person am Handy zustimmt, ändert sich nichts. */
+    fun pending(context: Context) = dpm(context).isDeviceOwnerApp(context.packageName) && Store(context).let { it.enrolled && it.kind == "app" }
+
+    /** Die Person hat der vollen Verwaltung zugestimmt. Der Server erfährt es mit der nächsten Meldung. */
+    fun promote(context: Context) {
+        if (!pending(context)) return
+        val store = Store(context)
+        store.kind = "owner"
+        store.channel = "owner"
+        store.log("Volle Verwaltung bestätigt")
+        Notify.consented(context)
+        // Android schaltet dabei die Google-Sicherung ab. Eingeschaltet war sie zum Nutzen der Person, also wieder an.
+        runCatching { dpm(context).setBackupServiceEnabled(Admin.component(context), true) }.onFailure { store.log("Google-Sicherung: ${it.message}") }
+    }
+
+    /** Die Person will keine volle Verwaltung: Die App gibt sie sofort zurück und bleibt, was sie war. */
+    @Suppress("DEPRECATION")
+    fun decline(context: Context) {
+        if (!pending(context)) return
+        dpm(context).clearDeviceOwnerApp(context.packageName)
+        Store(context).log("Volle Verwaltung abgelehnt")
+        Notify.consented(context)
+    }
 
     /**
      * Profil sichtbar machen – VOR der Anmeldung beim Server. Sonst bleibt nach einem Fehler ein unsichtbares Profil

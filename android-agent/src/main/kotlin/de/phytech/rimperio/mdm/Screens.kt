@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.11.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -56,8 +56,10 @@ open class MainActivity : Activity() {
         take(intent)
     }
 
-    override fun onStart() { super.onStart(); Front.start() }
-    override fun onStop() { Front.stop(); super.onStop() }
+    private val redraw: () -> Unit = { if (!isDestroyed && !working) show() }
+
+    override fun onStart() { super.onStart(); Front.start(); Front.page = redraw }
+    override fun onStop() { if (Front.page === redraw) Front.page = null; Front.stop(); super.onStop() }
 
     override fun onResume() {
         super.onResume()
@@ -71,7 +73,10 @@ open class MainActivity : Activity() {
 
     /** Ohne Arbeitsprofil hält niemand die Verbindung offen: Wer die App öffnet, will den aktuellen Stand sehen. */
     private fun catchUp() {
-        if (!store.enrolled || managing || System.currentTimeMillis() - store.lastContact < 2 * 60_000) return
+        if (!store.enrolled) return
+        // Gerade eine Freigabe erteilt? Darauf wartet vielleicht eine Einstellung.
+        val granted = store.policy.has("controls") && Access.state(this).toString() != store.json("access_told").toString()
+        if (!granted && (managing || System.currentTimeMillis() - store.lastContact < 2 * 60_000)) return
         thread {
             runCatching { Engine.sync(applicationContext) }.onFailure { store.log("Abgleich beim Öffnen: $it") }
             runOnUiThread { if (!isDestroyed && !working) show() }
@@ -164,7 +169,7 @@ open class MainActivity : Activity() {
             managing -> {
                 page.card {
                     heading("Fast geschafft")
-                    text(if (dpm.isDeviceOwnerApp(packageName)) "Nach dem Anmelden verwaltet dieser Server das Gerät."
+                    text(if (Setup.owner(this@MainActivity)) "Nach dem Anmelden verwaltet dieser Server das Gerät."
                         else "Das Arbeitsprofil ist eingerichtet. Jetzt fehlt nur noch die Anmeldung beim Server.")
                     button(if (store.error.isEmpty()) "Jetzt anmelden" else "Noch einmal versuchen") { enroll() }
                 }
@@ -292,7 +297,8 @@ open class MainActivity : Activity() {
         thread {
             val error = runCatching { Setup.report(applicationContext, step, text) }.exceptionOrNull()?.also { store.log("Stand melden: ${it.message}") }
             val refused = (error as? Refused)?.takeIf { it.status == 403 }
-            if ((error as? Refused)?.status == 404 && store.code == code) Setup.outdated(store)
+            // Nur die Antwort auf die Frage selbst zählt. Eine spätere Meldung käme sonst einem neuen Versuch in die Quere.
+            if ((error as? Refused)?.status == 404 && step == "app" && store.code == code) Setup.outdated(store)
             runOnUiThread {
                 if (isDestroyed || working || store.code != code) return@runOnUiThread
                 if (refused != null) { store.code = ""; store.error = refused.message.orEmpty() }
@@ -388,11 +394,14 @@ open class MainActivity : Activity() {
 
     // --- Angemeldet -----------------------------------------------------------------------------
     private fun status(page: Page) {
-        val whole = dpm.isDeviceOwnerApp(packageName)
+        val whole = Setup.owner(this)
         page.head(store.org.ifEmpty { "RIMPERIO Verwaltung" }, if (whole) "Vollständig verwaltetes Gerät" else if (managing) "Arbeitsprofil auf Ihrem Gerät" else "Verwaltet, ohne Arbeitsprofil")
         family(page)
         obsolete(page)
-        if (!managing) { leftover(page); waiting(page); grants(page) }
+        consent(page)
+        if (!managing) { leftover(page); waiting(page) }
+        grants(page)
+        steering(page)
         val contact = store.lastContact
         val report = store.report
         val problems = report.keyList().count { report.optString(it).isNotEmpty() }
@@ -470,8 +479,60 @@ open class MainActivity : Activity() {
         }
     }
 
+    /** Jemand hat die volle Verwaltung eingerichtet, etwa am PC. Sie gilt erst, wenn die Person hier zustimmt. */
+    private fun consent(page: Page) {
+        if (!Setup.pending(this)) return
+        page.card(R.color.warn) {
+            heading("Volle Verwaltung bestätigen")
+            text("Auf diesem Handy ist die volle Verwaltung eingerichtet worden. Noch ändert sich nichts.", R.color.ink)
+            terms(store.org.ifEmpty { "RIMPERIO" })
+            button("Zustimmen") { background { Setup.promote(applicationContext); Engine.sync(applicationContext) } }
+            button("Ablehnen", main = false) { background { Setup.decline(applicationContext) } }
+        }
+    }
+
+    /** Was die Verwaltung an den Einstellungen vorgibt – und der Weg zu denen, die Android erst nach einer Freischaltung hergibt. */
+    private fun steering(page: Page) {
+        if (!store.policy.has("controls")) return
+        val steps = Controls.steps(store)
+        val org = store.org.ifEmpty { "Die Verwaltung" }
+        page.card {
+            heading("Einstellungen")
+            if (steps.isEmpty()) text("$org gibt zurzeit keine Einstellungen vor.") else text("Das hat $org eingestellt:")
+            for (step in steps.take(MANY)) {
+                val trouble = Controls.trouble(store, step.getString("key"))
+                row(step.optString("title"), step.optString("text") + if (step.optBoolean("hold")) " · fest" else "", if (trouble.isEmpty()) R.color.ink else R.color.warn)
+                if (trouble.isNotEmpty()) text(if (trouble.startsWith("need:")) "Wartet auf eine Freigabe." else trouble, R.color.warn, 14f, 2)
+            }
+            if (steps.size > MANY) text("und ${steps.size - MANY} weitere")
+            if (steps.any { it.optBoolean("hold") }) text("„Fest“ heißt: Wer es am Handy ändert, bekommt es wieder zurückgestellt.", size = 14f, top = 12)
+            if (Unlock.running) {
+                text("Die Freischaltung läuft noch.", R.color.ink, top = 14)
+                button("Weiter mit der Freischaltung") { startActivity(Intent(this@MainActivity, UnlockActivity::class.java)) }
+                return@card
+            }
+            when {
+                Access.secure(this@MainActivity) -> {
+                    point("✓", "Alle Einstellungen sind freigeschaltet", R.color.good)
+                    button("Freischaltung stilllegen", main = false) { background { Unlock.use(applicationContext, false); Engine.sync(applicationContext) } }
+                }
+                Access.unlocked(this@MainActivity) -> {
+                    text("Die Freischaltung ist stillgelegt. $org ändert nur noch einfache Einstellungen.", top = 14)
+                    button("Freischaltung wieder nutzen", main = false) { background { Unlock.use(applicationContext, true); Engine.sync(applicationContext) } }
+                }
+                else -> {
+                    text("Mehr Einstellungen, zum Beispiel Nachtlicht, Energiesparen oder ein Filter fürs Internet, gehen erst nach einer einmaligen Freischaltung.", top = 14)
+                    button("Alle Einstellungen freischalten", main = false) { startActivity(Intent(this@MainActivity, UnlockActivity::class.java)) }
+                }
+            }
+            if (Access.unlocked(this@MainActivity) && !managing && !Setup.pending(this@MainActivity) && store.policy.optJSONObject("report")?.optBoolean("full") == true)
+                button("Volle Verwaltung einrichten", main = false) { startActivity(Intent(this@MainActivity, UnlockActivity::class.java).putExtra(UnlockActivity.FULL, true)) }
+        }
+    }
+
     private fun grants(page: Page) {
         val (given, missing) = Access.all(this).partition { it.given }
+        if (given.isEmpty() && missing.isEmpty()) return
         page.card(if (missing.isEmpty()) R.color.line else R.color.warn) {
             heading("Freigaben")
             if (missing.isNotEmpty()) text("Ohne diese Freigaben geht der jeweilige Punkt nicht. Sie lassen sich jederzeit wieder entziehen.")
@@ -503,13 +564,15 @@ open class MainActivity : Activity() {
 
     /** Dieselben Aussagen wie auf der Seite der Einladung (Server: mdm/enroll.py, privacy). */
     private fun sees(page: Page) = page.card {
-        val whole = dpm.isDeviceOwnerApp(packageName)
+        val whole = Setup.owner(this@MainActivity)
         val plain = !managing && store.channel == "app"
         heading("Was die Verwaltung sieht")
         point("✓", "Modell, Android-Version, Speicher, Akku und ob ein Code gesetzt ist", R.color.good)
         point("✓", if (whole) "Einstellungen, Apps und – je nach Vorgabe – der Standort"
             else if (plain) "Je nach Vorgabe: welche Apps installiert sind, technische Daten und der Standort, wenn Sie ihn freigeben"
             else "Einstellungen und Apps im Arbeitsprofil", R.color.good)
+        if (store.policy.has("controls") || plain && !store.enrolled) point("✓", if (whole) "Die Einstellungen des Handys – und ändert sie, wenn nötig"
+            else "Die Einstellungen des Handys – und ändert sie, soweit Sie das hier freigeben", R.color.good)
         if (whole) point("✓", "Technische Daten: Netz, SIM, Sensoren, Konten, Geräteeinstellungen, Rechte der Apps", R.color.good)
         val logs = Logs.sources(store)
         if ("security" in logs) point("✓", "Protokolle: zum Beispiel Entsperren und App-Starts", R.color.good)
@@ -663,6 +726,8 @@ open class MainActivity : Activity() {
     }
 
     private companion object {
+        /** So viele Einstellungen zeigt die Seite einzeln. */
+        const val MANY = 15
         const val OUTDATED = "Der RIMPERIO-Server sagt nicht, ob dieses Handy zur Familie oder zu einer Firma gehört. Ohne diese Angabe legt die App kein " +
             "Arbeitsprofil an. Bitte den Server auf 0.84.0 oder neuer bringen."
     }

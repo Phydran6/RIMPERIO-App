@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Info.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Gerätedaten für die Meldung an den Server.
  */
 package de.phytech.rimperio.mdm
@@ -32,7 +32,7 @@ import java.util.TimeZone
 @Suppress("DEPRECATION")
 class Info(private val context: Context) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
-    private val owner = dpm.isDeviceOwnerApp(context.packageName)
+    private val owner = Setup.owner(context)
 
     fun collect(): JSONObject {
         val out = JSONObject()

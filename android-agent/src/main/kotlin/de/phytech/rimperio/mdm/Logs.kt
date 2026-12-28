@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Logs.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.21.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Logs für den Server: eigenes Protokoll, Sicherheitsprotokoll von Android, auf Wunsch Netzwerkverbindungen.
  */
 package de.phytech.rimperio.mdm
@@ -72,7 +72,7 @@ object Logs {
     /** Mitschreiben ein- oder ausschalten. Nur auf vollständig verwalteten Geräten. */
     fun switch(context: Context, store: Store, applied: JSONObject) {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        if (!Setup.owner(context)) return
         val wanted = sources(store)
         val before = applied.optJSONArray("logs").strings().toSet()
         val now = mutableListOf<String>()

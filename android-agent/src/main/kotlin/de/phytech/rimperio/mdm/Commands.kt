@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Commands.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Befehle des Servers: sperren, Code, Verloren-Modus, Standort, Nachricht, Zurücksetzen.
  */
 package de.phytech.rimperio.mdm
@@ -31,7 +31,7 @@ class Outcome(val result: JSONObject? = null, val error: String = "", val after:
 class Commands(private val context: Context, private val store: Store) {
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val admin = Admin.component(context)
-    private val owner = dpm.isDeviceOwnerApp(context.packageName)
+    private val owner = Setup.owner(context)
     private val managed = Setup.manages(context)
 
     fun run(kind: String, values: JSONObject): Outcome = try {

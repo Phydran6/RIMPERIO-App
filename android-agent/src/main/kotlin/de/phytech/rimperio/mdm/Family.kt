@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Family.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.25.19.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Kindersicherung: Plan durchsetzen, Bildschirmzeit zählen, neue Apps zurückhalten – auch ohne Netz.
  */
 package de.phytech.rimperio.mdm
@@ -163,7 +163,7 @@ object Family {
     // --- Sperren ----------------------------------------------------------------------------------------
     private fun enforce(context: Context, store: Store, family: JSONObject, now: Verdict, force: Boolean) {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        if (!dpm.isDeviceOwnerApp(context.packageName)) throw Problem("Kindersicherung geht nur auf vollständig verwalteten Geräten")
+        if (!Setup.owner(context)) throw Problem("Kindersicherung geht nur auf vollständig verwalteten Geräten")
         val wanted = wanted(context, store, family, now)
         val saved = store.json("family_locked").optJSONArray("apps").strings().toSet()
         if (!force && wanted == saved) return

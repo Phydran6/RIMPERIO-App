@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.11.00.00
+ * Version:      2026.12.28.19.00.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -45,6 +45,7 @@ class WorkPolicy : ShadowDevicePolicyManager() {
     @Implementation fun setProfileEnabled(admin: ComponentName) { done += "an" }
     @Implementation fun setProfileName(admin: ComponentName, name: String) { done += name }
     @Implementation fun isProvisioningAllowed(action: String) = allowed
+    @Implementation fun clearDeviceOwnerApp(name: String) = setDeviceOwner(null)
 
     companion object {
         val done: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
@@ -247,13 +248,24 @@ class SetupTest {
         val ancient = page()
         until("404: Hinweis") { ancient.has("Der Server braucht erst ein Update") }
         assertFalse(ancient.has("Arbeitsprofil einrichten"))
-        // Server aktualisiert: Dieselbe Einladung geht weiter
-        fake.special = { null }
+        // Server aktualisiert: Dieselbe Einladung geht weiter, auch wenn eine alte Absage erst jetzt ankommt
+        val late = java.util.concurrent.CountDownLatch(1)
+        fake.special = {
+            if (!it.path.endsWith("/progress") || it.body.getString("step") != "blocked") null
+            else { late.await(10, java.util.concurrent.TimeUnit.SECONDS); 404 to "{}".toByteArray() }
+        }
+        Setup.outdated(store)
+        val waiting = page()
+        assertTrue(waiting.has("Der Server braucht erst ein Update"))
         fake.channel = "app"
         fake.mode = "home"
         Setup.again(store)
         val fine = page()
         until("weiter") { fine.has("Es entsteht kein Arbeitsprofil") }
+        val before = store.logText()
+        late.countDown()
+        until("Absage da") { store.logText() != before }
+        Thread.sleep(50)
         assertEquals(Setup.Way.PLAIN, Setup.way(store))
     }
 
