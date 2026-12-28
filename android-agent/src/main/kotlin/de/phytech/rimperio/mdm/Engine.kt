@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.19.01.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -68,10 +68,14 @@ object Engine {
             var details = false
             var again = ""
             steer(context, store)
+            // Auch ohne neue Vorgabe: Android nimmt Rechte wieder weg, wenn die App lange nicht offen war.
+            Notify.saves(context, Saves(context, store).missing())
             repeat(8) {
                 val body = JSONObject().put("mode", store.kind).put("info", Info(context).collect()).put("app_states", store.appStates)
                     .put("can", JSONArray().put("details"))
                 runCatching { Controls(context, store).report() }.onFailure { store.log("Einstellungen melden: $it") }.getOrNull()?.let { body.put("controls", it) }
+                val saves = Saves(context, store).report()
+                if (saves.length() > 0) body.put("saves", saves)
                 val sent = store.results
                 body.put("results", sent)
                 if (store.policy.has("token")) body.put("policy", store.policy.getString("token")).put("report", store.report).put("applied", again)
@@ -84,6 +88,7 @@ object Engine {
                 store.lastContact = System.currentTimeMillis()
                 store.error = ""
                 body.optJSONObject("controls")?.optJSONObject("access")?.let { access -> store.putJson("access_told", access) }
+                store.putJson(Saves.TOLD, saves)
                 if (answer.optBoolean("released")) return released(context)
 
                 val after = mutableListOf<() -> Unit>()
@@ -144,6 +149,8 @@ object Engine {
         Loop.plan()
         Stay.plan(context)
         Schedule.backup(context, policy.has("app_backup"))
+        Notify.saves(context, Saves(context, store).missing())
+        Notify.transfer(context, policy.optJSONObject("transfer"))
         Family.step(context, force = true)          // die Richtlinie hat gerade womöglich etwas freigegeben
         Notify.passcode(context)
     }
@@ -166,7 +173,7 @@ object Engine {
         if (uuid in store.done.strings()) return null
         val kind = command.getString("kind")
         val values = command.optJSONObject("values") ?: JSONObject()
-        if (kind == "app_backup" || kind == "app_restore" || kind == "file_restore") {         // dauert – das Ergebnis kommt nach
+        if (kind in Backup.LONG) {                  // dauert – das Ergebnis kommt nach
             store.log("Befehl: $kind")
             Backup.command(context.applicationContext, uuid, kind, values)
             return null

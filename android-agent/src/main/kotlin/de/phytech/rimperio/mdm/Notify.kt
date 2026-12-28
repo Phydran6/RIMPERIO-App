@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Notify.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
- * Beschreibung: Benachrichtigungen: Nachrichten der Verwaltung, offene Apps, fehlender Gerätecode.
+ * Version:      2026.12.28.19.01.00
+ * Beschreibung: Benachrichtigungen: Nachrichten der Verwaltung, offene Apps, fehlende Freigaben, Sicherung, fehlender Gerätecode.
  */
 package de.phytech.rimperio.mdm
 
@@ -26,17 +26,19 @@ object Notify {
     private const val GRANTS = 5
     private const val UNLOCK = 6
     private const val CONSENT = 8
+    private const val SAVES = 9
+    private const val TRANSFER = 10
     const val STAY = 7
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel("agent", "Verwaltung", NotificationManager.IMPORTANCE_HIGH))
     }
 
-    private fun show(context: Context, id: Int, title: String, text: String, target: Intent, ongoing: Boolean = false) {
+    private fun show(context: Context, id: Int, title: String, text: String, target: Intent, ongoing: Boolean = false, quiet: Boolean = false) {
         val open = PendingIntent.getActivity(context, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         manager(context).notify(id, Notification.Builder(context, "agent").setSmallIcon(R.drawable.ic_agent).setContentTitle(title)
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open)
-            .setAutoCancel(!ongoing).setOngoing(ongoing).build())
+            .setAutoCancel(!ongoing).setOngoing(ongoing).setOnlyAlertOnce(quiet).build())
     }
 
     fun clear(context: Context) = manager(context).cancelAll()
@@ -60,6 +62,31 @@ object Notify {
         if (missing.isEmpty()) return manager(context).cancel(GRANTS)
         show(context, GRANTS, "Eine Freigabe fehlt", "${store.org.ifEmpty { "Die Verwaltung" }} möchte eine Einstellung ändern. Tippen, um sie freizugeben: " +
             missing.joinToString(", ") { "„${Access.TITLES[it] ?: it}“" } + ".", page(context))
+    }
+
+    /** Die Verwaltung möchte etwas sichern, das die Person noch nicht erlaubt hat. Je Punkt einmal Bescheid sagen. */
+    fun saves(context: Context, missing: List<String>) {
+        val store = Store(context)
+        val asked = store.json("saves_asked").optString("names")
+        val names = missing.joinToString(",")
+        if (names == asked) return
+        store.putJson("saves_asked", JSONObject().put("names", names))
+        if (missing.isEmpty()) return manager(context).cancel(SAVES)
+        // Weniger als vorher: nur den Text kürzen, und auch das nur, wenn der Hinweis noch da ist.
+        val fresh = missing.any { it !in asked.split(",") }
+        if (fresh || manager(context).activeNotifications.any { it.id == SAVES }) show(context, SAVES, "Sicherung: Ihre Erlaubnis fehlt", "${store.org.ifEmpty { "Die Verwaltung" }} möchte sichern: " +
+            missing.joinToString(", ") { Saves.label(it) } + ". Tippen, um zu entscheiden.", Intent(context, SavesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), quiet = !fresh)
+    }
+
+    /** Ein gesicherter Stand liegt zum Zurückholen bereit ([Transfer]). */
+    fun transfer(context: Context, order: JSONObject?) {
+        val store = Store(context)
+        val uuid = order?.optString("uuid").orEmpty()
+        if (uuid == store.json("transfer_told").optString("uuid")) return
+        store.putJson("transfer_told", JSONObject().put("uuid", uuid))
+        if (uuid.isEmpty()) return manager(context).cancel(TRANSFER)
+        show(context, TRANSFER, "Daten zurückholen", "Der Stand von „${order?.optString("name")}“ steht bereit. Tippen, um ihn auf dieses Handy zu holen.",
+            Intent(context, TransferActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Freischaltung: Den Code trägt die Person direkt hier ein – wechselte sie die App, schlösse Android das Fenster mit dem Code. */

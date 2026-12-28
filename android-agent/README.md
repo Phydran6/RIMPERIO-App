@@ -31,13 +31,17 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
   App den *Nutzungsdatenzugriff* – den schaltet man am Gerät in der App ein. Zeiten und Pause gehen ohne.
-- **App-Sicherungen** ([Family](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#app-sicherungen-family)): App-Dateien,
-  Rechte und abgelegte Dateien gehen einmal am Tag zum Server, nur was sich geändert hat. Beim Zurückholen wird erst alles geladen
-  und geprüft, dann etwas geändert. Das Innenleben einer App gibt Android nicht heraus. Für Dateien braucht die App den
-  *Dateizugriff* (ab Android 11), auch der wird von Hand eingeschaltet.
-- **Bilder und Videos** (nur Family, vom Administrator einzuschalten): laufen mit der App-Sicherung mit. Am Gerät Gelöschtes hebt der
-  Server eine Zeit lang auf. Zurück holt es die Verwaltung oder die Person selbst unter *Gelöschte Bilder zurückholen*.
-  Vorhandene Dateien werden dabei nie überschrieben.
+- **Sicherungen** (nur Family, [Bedienung](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#sicherungen-family)):
+  einmal am Tag im WLAN am Ladekabel, nur was sich geändert hat – Apps mit Rechten und abgelegten Dateien, Bilder und auf Wunsch alle
+  Dateien, Kontakte, Kalender, Anrufliste, Hintergrundbild. Das Innenleben einer App gibt Android nicht heraus.
+- **Gesichert wird nur, was die Person erlaubt.** Einschalten kann es nur die Verwaltung, erlauben nur die Person (*Ansehen und
+  entscheiden*), auch auf vollständig verwalteten Geräten. Rechte erteilt sich die App dafür nie selbst, Android fragt nach. Ausschalten und
+  Löschen auf dem Server geht jederzeit, auf einem Kindergerät nur in der Verwaltung.
+- **Beim Zurückholen kommt nur dazu, was fehlt.** Erst wird alles geladen und geprüft, dann etwas geändert. Kontakte, Termine und Anrufe, die es
+  schon gibt, bleiben; Dateien bekommen bei gleichem Namen einen Zusatz.
+- **Keine SMS.** Apps, die `READ_SMS` oder `RECEIVE_SMS` anmelden, sperrt Google Play Protect in vielen Ländern beim Installieren aus Browser,
+  Messenger oder Dateimanager ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)). Diese Rechte darf das
+  Manifest deshalb nie enthalten.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 
@@ -52,8 +56,11 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Unlock.kt`, `UnlockScreen.kt` | Freischaltung am Handy: zustimmen, koppeln, Rechte erteilen, volle Verwaltung, aufräumen |
 | `Adb.kt` | Debug-Schnittstelle des eigenen Handys: koppeln (SPAKE2), verbinden (TLS), Befehl ausführen |
 | `Family.kt` | Kindersicherung: Zeiten, Minuten und Apps nach dem Plan des Servers, auch ohne Netz |
-| `Backup.kt` | App-Sicherungen: vergleichen, hochladen, zurückholen |
-| `Media.kt` | Bilder und Videos: abgleichen, hochladen, Gelöschtes zurücklegen |
+| `Backup.kt` | Apps sichern: vergleichen, hochladen, zurückholen; Ablauf einer ganzen Sicherung |
+| `Media.kt` | Bilder und Dateien: abgleichen, hochladen, Gelöschtes zurücklegen |
+| `Records.kt` | Kontakte, Kalender, Anrufliste, Hintergrundbild: Zustimmung je Art, Weg zum Server und zurück |
+| `Contacts.kt`, `Agenda.kt` | Kontakte und Kalender lesen und wieder eintragen, ohne Doppelte |
+| `Transfer.kt` | alles von einem anderen Handy holen, auch nach einer Unterbrechung weiter |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
 | `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
 | `Notify.kt` | Benachrichtigungen, auch die zum Eintragen des Kopplungscodes |
@@ -62,7 +69,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Logs.kt` | eigenes Protokoll, Sicherheits- und Netzwerkprotokoll von Android; wartet auf dem Gerät, bis der Server bestätigt |
 | `Setup.kt`, `Admin.kt` | Einrichtung: Einladung, Arbeitsprofil, Hindernisse, Stand an den Server |
 | `Access.kt` | Freigaben ohne Arbeitsprofil; Rückfragen von Android nur, wenn die App vorn ist |
-| `Screens.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
+| `Screens.kt`, `SavesScreen.kt`, `Ui.kt` | Seiten auf dem Gerät und ihre Bausteine (die Tests zeichnen sie nach `build/seiten`) |
 
 ## Bauen
 
@@ -79,7 +86,7 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 [Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
 [`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR. Bei jeder Änderung
 anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab. Der Versionscode entsteht daraus
-(1.9.0 → 1009000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
+(1.10.0 → 1010000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem Server beim Gerät.
 
 ## Logo
 
@@ -91,3 +98,11 @@ Benachrichtigungen und einfarbige Symbole zeigen das Schild (`ic_agent.xml`), An
 
 Beim Einrichten per QR-Code lässt Google Play Protect nur geprüfte Verwaltungs-Apps zu. Den Antrag stellt, wer die App
 veröffentlicht: [Hinweise für Entwickler](https://developers.google.com/android/play-protect/warning-dev-guidance).
+
+**Entwicklerprüfung, weltweit ab 2027** ([Google](https://developer.android.com/developer-verification),
+[Fragen und Antworten](https://developer.android.com/developer-verification/guides/faq)): Auch Apps außerhalb von Google Play müssen dann
+von einem registrierten Entwickler stammen. Sonst lassen sie sich nur noch mit einer Freischaltung am Handy oder per ADB installieren
+**und aktualisieren** – das träfe jedes Handy, das diese App von selbst aktualisiert. Zu tun, vorher und einmal:
+
+- Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` samt Signaturschlüssel eintragen, ebenso die RIMPERIO-App als APK.
+- Ohne Play-Konsole: Konto in der Android Developer Console. Kostenlos und ohne Ausweis für höchstens 50 Geräte, sonst einmalig 25 $.

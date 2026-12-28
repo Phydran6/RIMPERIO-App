@@ -2,19 +2,21 @@
 // Datei:        lib/screens/backup_job_new_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Neuer Backup-Auftrag, Schritt 1: was soll gesichert werden?
 //               Art wählen (RIMPERIO-Server, Ordner auf einem Rechner,
-//               FRITZ!Box, NAS-Konfiguration, Hyper Backup, Proxmox), dann das
-//               Gerät bzw. die Aufgabe oder den Gast. Danach öffnet sich
+//               FRITZ!Box, NAS-Konfiguration, Hyper Backup, Proxmox, Handy),
+//               dann das Gerät bzw. die Aufgabe oder den Gast. Danach öffnet sich
 //               backup_job_edit_page mit einer Vorlage (Orte, Zeitplan,
 //               Aufbewahrung). Gibt es für die Quelle schon einen Auftrag,
 //               bietet die App an, diesen zu öffnen.
 //               Hyper Backup und Proxmox ab Server 0.48.0
-//               („backup-multi-target“), sonst Hinweis auf ein Server-Update.
+//               („backup-multi-target“), Handys ab 0.80.0 („backup-mobile“),
+//               sonst Hinweis auf ein Server-Update.
 //               Quellen: /api/rmm/agents, /api/fritzbox, /api/nas,
-//               /api/nas/{id}/backup-tasks, /api/patching/pve/hosts.
+//               /api/nas/{id}/backup-tasks, /api/patching/pve/hosts,
+//               /api/mdm/devices.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
@@ -30,6 +32,7 @@ IconData backupKindIcon(String? kind) => switch (kind) {
       'nas_config' => Icons.storage_rounded,
       'nas_task' => Icons.cloud_sync_outlined,
       'pve' => Icons.view_in_ar_outlined,
+      'mdm_device' => Icons.phone_android_rounded,
       _ => Icons.backup_outlined,
     };
 
@@ -60,6 +63,7 @@ class BackupJobNewPage extends StatelessWidget {
     ('nas_config', 'NAS-Konfiguration', 'Synology: Benutzer, Freigaben, Einstellungen'),
     ('nas_task', 'Hyper Backup', 'Aufgabe auf dem Synology-NAS anstoßen und überwachen'),
     ('pve', 'Proxmox-VM oder -Container', 'Sicherung mit vzdump, auf Wunsch weiter an einen Ort'),
+    ('mdm_device', 'Handy oder Tablet', 'Alles, was RIMPERIO davon gesichert hat, an einen weiteren Ort'),
   ];
 
   static Map<String, dynamic> _template(String kind, String kindLabel, Map<String, dynamic> source, String sourceLabel,
@@ -146,6 +150,13 @@ class BackupJobNewPage extends StatelessWidget {
                                 'Proxmox ${g['name'] ?? g['vmid']}')),
                     ]),
         ];
+      case 'mdm_device':
+        return [
+          for (final d in await get('/api/mdm/devices'))
+            if (d['status'] == 'enrolled')
+              _Source('${d['display_name']}', '${'${d['user_name'] ?? ''}'.isEmpty ? d['model'] ?? '' : d['user_name']}',
+                  template: BackupJobEditPage.phoneTemplate(d['id'] as int, '${d['display_name']}')),
+        ];
     }
     return const [];
   }
@@ -156,6 +167,7 @@ class BackupJobNewPage extends StatelessWidget {
         'nas_config' => 'Kein Synology-NAS eingerichtet.',
         'nas_task' => 'Kein Synology-NAS bzw. keine Hyper-Backup-Aufgabe vorhanden.',
         'pve' => 'Kein Proxmox-Host bzw. keine Gäste vorhanden.',
+        'mdm_device' => 'Kein Handy oder Tablet angemeldet.',
         _ => 'Nichts zum Sichern gefunden.',
       };
 
@@ -195,18 +207,18 @@ class BackupJobNewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final multi = context.session.hasCapability('backup-multi-target');
+    final multi = context.session.hasCapability('backup-multi-target'), mobile = context.session.hasCapability('backup-mobile');
     return Scaffold(
       appBar: AppBar(title: const Text('Was soll gesichert werden?')),
       body: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
         for (final (kind, label, hint) in _kinds)
           Builder(builder: (context) {
-            final supported = multi || (kind != 'nas_task' && kind != 'pve');
+            final supported = kind == 'mdm_device' ? mobile : multi || (kind != 'nas_task' && kind != 'pve');
             return ListTile(
               enabled: supported,
               leading: Icon(backupKindIcon(kind)),
               title: Text(label),
-              subtitle: Text(supported ? hint : 'Braucht ein Server-Update (ab 0.48.0)'),
+              subtitle: Text(supported ? hint : 'Braucht ein Server-Update (ab ${kind == 'mdm_device' ? '0.80.0' : '0.48.0'})'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _pickKind(context, kind, label),
             );

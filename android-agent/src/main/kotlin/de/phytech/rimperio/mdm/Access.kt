@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Access.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.19.01.00
  * Beschreibung: Freigaben für Geräte ohne Arbeitsprofil: was die App dort braucht und wo die Person es einschaltet.
  */
 package de.phytech.rimperio.mdm
@@ -104,6 +104,10 @@ object Access {
                 it.startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, Locker.component(context))
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Damit lässt sich der Bildschirm aus der Ferne sperren."))
             },
+            if (kept(context) || Saves(context, store).wanted().isEmpty()) null
+            else Grant("Freigaben behalten", "Sonst nimmt Android sie nach ein paar Monaten wieder weg, wenn Sie diese App nicht öffnen. Dort den Schalter für nicht genutzte Apps ausschalten.", false) {
+                it.startActivity(Intent(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, self))
+            },
             if (store.policy.optJSONObject("report")?.optBoolean("locate") != true) null
             else Grant("Standort", "Zum Wiederfinden. Bitte „Immer zulassen“ wählen.", always(context)) { activity ->
                 // Android will zwei Schritte: erst der Standort, dann „Immer“.
@@ -112,12 +116,22 @@ object Access {
             })
     }
 
-    /** Nach einer Ablehnung zeigt Android die Frage nicht mehr – dann hilft nur die Seite in den Einstellungen. */
-    private fun ask(activity: Activity, names: List<String>, settings: () -> Intent) {
+    private fun kept(context: Context) = Build.VERSION.SDK_INT < 30 || runCatching { context.packageManager.isAutoRevokeWhitelisted }.getOrDefault(true)
+
+    /** Nach zwei Ablehnungen zeigt Android die Frage nicht mehr – dann hilft nur die Seite in den Einstellungen. */
+    fun ask(activity: Activity, names: List<String>, settings: () -> Intent = { details(activity) }) {
         val store = Store(activity)
         val asked = store.json("asked")
-        if (names.isEmpty() || names.all { asked.optBoolean(it) }) return activity.startActivity(settings())
+        if (names.all { asked.optBoolean(it) && !activity.shouldShowRequestPermissionRationale(it) }) return activity.startActivity(settings())
         store.putJson("asked", JSONObject(asked.toString()).apply { names.forEach { put(it, true) } })
         activity.requestPermissions(names.toTypedArray(), 2)
+    }
+
+    private fun details(context: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+
+    /** „Dateizugriff“: Manche Handys kennen nur die Liste aller Apps. */
+    fun files(activity: Activity) {
+        runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${activity.packageName}"))) }
+            .onFailure { runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
     }
 }

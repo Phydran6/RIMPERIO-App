@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.19.01.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -39,6 +39,8 @@ open class MainActivity : Activity() {
     @Volatile private var working = false
     /** Zuletzt gemeldeter Stand: Derselbe geht nicht bei jedem Öffnen noch einmal hinaus. */
     private var told = ""
+    /** Auf diesem Stand beruht die Seite. Eine verspätete Antwort kann ihn ändern, während sie entsteht. */
+    private var seen = ""
     private var notice = ""
     private var unreachable = false
 
@@ -74,8 +76,9 @@ open class MainActivity : Activity() {
     /** Ohne Arbeitsprofil hält niemand die Verbindung offen: Wer die App öffnet, will den aktuellen Stand sehen. */
     private fun catchUp() {
         if (!store.enrolled) return
-        // Gerade eine Freigabe erteilt? Darauf wartet vielleicht eine Einstellung.
-        val granted = store.policy.has("controls") && Access.state(this).toString() != store.json("access_told").toString()
+        // Gerade eine Freigabe erteilt? Darauf wartet vielleicht eine Einstellung oder die Sicherung.
+        val granted = store.policy.has("controls") && Access.state(this).toString() != store.json("access_told").toString() ||
+            Saves(this, store).report().toString() != store.json(Saves.TOLD).toString()
         if (!granted && (managing || System.currentTimeMillis() - store.lastContact < 2 * 60_000)) return
         thread {
             runCatching { Engine.sync(applicationContext) }.onFailure { store.log("Abgleich beim Öffnen: $it") }
@@ -162,6 +165,7 @@ open class MainActivity : Activity() {
 
     private fun invitation(page: Page) {
         val host = Uri.parse(store.server).host.orEmpty()
+        seen = known()
         val way = Setup.way(store)
         page.head("Gerät anmelden", if (store.org.isEmpty()) host else "${store.org} · $host")
         problem(page, "Das hat nicht geklappt")
@@ -288,12 +292,13 @@ open class MainActivity : Activity() {
         sees(page)
     }
 
+    private fun known() = "${store.org}|${store.channel}|${store.mode}"
+
     /** Stand an den Server. Dabei zeigt sich auch, ob die Einladung noch gilt – bevor ein Profil entsteht. */
     private fun tell(step: String, text: String) {
         if (told == step + text) return
         told = step + text
         val code = store.code
-        val before = store.org + store.channel
         thread {
             val error = runCatching { Setup.report(applicationContext, step, text) }.exceptionOrNull()?.also { store.log("Stand melden: ${it.message}") }
             val refused = (error as? Refused)?.takeIf { it.status == 403 }
@@ -304,7 +309,7 @@ open class MainActivity : Activity() {
                 if (refused != null) { store.code = ""; store.error = refused.message.orEmpty() }
                 val stuck = error != null && refused == null && store.channel.isEmpty()
                 if (stuck) unreachable = true
-                if (refused != null || stuck || store.org + store.channel != before) show()
+                if (refused != null || stuck || known() != seen) show()
             }
         }
     }
@@ -399,6 +404,7 @@ open class MainActivity : Activity() {
         family(page)
         obsolete(page)
         consent(page)
+        moving(page)
         if (!managing) { leftover(page); waiting(page) }
         grants(page)
         steering(page)
@@ -579,12 +585,27 @@ open class MainActivity : Activity() {
         if ("network" in logs) point("✓", "Welche App sich mit welcher Adresse im Internet verbindet", R.color.good)
         val saving = store.policy.optJSONObject("app_backup")
         if (saving != null) point("✓", "Sicherungen: Ihre Apps, deren Rechte" + if (saving.optBoolean("files")) " und Dateien, die Apps ablegen – zum Beispiel die verschlüsselte Chat-Sicherung von WhatsApp" else "", R.color.good)
-        val media = saving?.optJSONArray("media").strings()
-        if (media.isNotEmpty()) point("✓", "Ihre Bilder und Videos aus ${media.joinToString(", ")} – sie werden gesichert, die Verwaltung kann sie ansehen", R.color.good)
+        // Nur was die Person erlaubt hat. Was sie noch nicht entschieden hat, steht auf der Karte „Sicherung“.
+        val saves = Saves(this@MainActivity, store)
+        val media = saves.media()
+        if (media == listOf("")) point("✓", "Alle Dateien im gemeinsamen Speicher – sie werden gesichert, die Verwaltung kann sie ansehen", R.color.good)
+        else if (media.isNotEmpty()) point("✓", "Ihre Bilder und Videos aus ${media.joinToString(", ")} – sie werden gesichert, die Verwaltung kann sie ansehen", R.color.good)
+        val data = Record.ALL.filter { it.key in saves.wanted() && saves.state(it.key) == Saves.OK }
+        if (data.isNotEmpty()) point("✓", "${data.joinToString(", ") { it.label }}: verschlüsselt gesichert, zu sehen ist nur die Anzahl", R.color.good)
         val open = plain && !store.enrolled            // vor der Anmeldung sind die Vorgaben noch nicht da
-        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps und Bilder, wenn Sie den Dateizugriff einschalten", R.color.good)
-        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}Nachrichten, Anrufe, Passwörter und was Sie in Apps tun"
+        if (open) point("✓", "Je nach Vorgabe: Sicherungen Ihrer Apps, Dateien, Kontakte, Termine und Anrufliste – soweit Sie das hier erlauben", R.color.good)
+        point("–", if (whole || plain) "Nicht: ${if (media.isEmpty() && !open) "Fotos, " else ""}Nachrichten, ${if (Calls in data || open) "" else "Anrufe, "}Passwörter und was Sie in Apps tun"
             else "Nicht: private Apps, Fotos, Nachrichten, Anrufe, Standort", R.color.soft)
+    }
+
+    /** Die Verwaltung hat einen gesicherten Stand für dieses Handy bereitgelegt. */
+    private fun moving(page: Page) {
+        val order = store.policy.optJSONObject("transfer") ?: return
+        page.card(R.color.accent) {
+            heading("Daten zurückholen")
+            text(if (Transfer.running) Transfer.step else "Der Stand von „${order.optString("name")}“ steht bereit. Sie sehen vorher, was kommt.", R.color.ink)
+            button(if (Transfer.running) "Fortschritt ansehen" else "Ansehen") { startActivity(Intent(this@MainActivity, TransferActivity::class.java)) }
+        }
     }
 
     /** Seite des Kindes: wie viel Zeit ist noch, mehr Zeit erbitten. */
@@ -612,28 +633,40 @@ open class MainActivity : Activity() {
         }
     }
 
-    /** Nur Family: letzte Sicherung, von Hand sichern, eigene Apps zurückholen. */
+    /** Nur Family: letzte Sicherung, was noch fehlt, von Hand sichern, Eigenes zurückholen. */
     private fun backup(page: Page) {
         val rules = store.policy.optJSONObject("app_backup") ?: return
         val last = store.json("backup_last")
-        val media = rules.optJSONArray("media").strings().isNotEmpty()
-        val files = (rules.optBoolean("files") || media) && Build.VERSION.SDK_INT >= 30
-        page.card(if (files && !Backup.access()) R.color.warn else R.color.line) {
-            heading(if (media) "Sicherung von Apps und Bildern" else "App-Sicherung")
+        val saves = Saves(this, store)
+        val wanted = saves.wanted()
+        val missing = saves.missing()
+        val files = rules.optBoolean("files") && Build.VERSION.SDK_INT >= 30
+        val blind = files && !Backup.access()
+        page.card(if (blind || missing.isNotEmpty()) R.color.warn else R.color.line) {
+            heading("Sicherung")
             text("Einmal am Tag, im WLAN und am Ladekabel.")
             row("Zuletzt", if (last.has("at")) ago(last.getLong("at")) else "noch nie")
             last.optString("error").takeIf { it.isNotEmpty() }?.let { text(it, R.color.warn) }
-            last.optJSONArray("failed").objects().firstOrNull { it.optString("package").isEmpty() }?.let { text("Bilder: ${it.optString("text")}", R.color.warn) }
+            last.optJSONArray("failed").objects().firstOrNull { it.optString("package").isEmpty() }?.let { text("${it.optString("name")}: ${it.optString("text")}", R.color.warn) }
             last.optJSONArray("failed").objects().count { it.optString("package").isNotEmpty() }.takeIf { it > 0 }?.let { text(if (it == 1) "Eine App ist nicht vollständig gesichert." else "$it Apps sind nicht vollständig gesichert.", R.color.warn) }
-            if (files && !Backup.access()) {
-                text("Bitte einmal den Dateizugriff einschalten. Dann werden auch Dateien der Apps gesichert, etwa die Chats von WhatsApp${if (media) ", und Ihre Bilder" else ""}.", R.color.ink, top = 14)
-                button("Dateizugriff einschalten") {
-                    runCatching { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
-                        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
-                }
+            val data = last.optJSONObject("data") ?: JSONObject()
+            for (key in data.keyList()) data.getJSONObject(key).optString("error").takeIf { it.isNotEmpty() }?.let { text("${Saves.label(key)}: $it", R.color.warn) }
+            point("✓", if (files && !blind) "Apps, ihre Rechte und Dateien" else "Apps und ihre Rechte", R.color.good)
+            for ((state, mark) in listOf(Saves.OK to "✓", Saves.OFF to "–")) wanted.filter { saves.state(it) == state }.takeIf { it.isNotEmpty() }?.let { keys ->
+                point(mark, keys.joinToString(", ") { Saves.label(it) } + if (state == Saves.OFF) " – ausgeschaltet" else "", if (state == Saves.OK) R.color.good else R.color.soft)
             }
-            if (rules.optBoolean("self")) button("Apps wiederherstellen", main = !files || Backup.access()) { startActivity(Intent(this@MainActivity, BackupActivity::class.java)) }
-            if (rules.optBoolean("self") && media && files) button("Gelöschte Bilder zurückholen", main = false) { startActivity(Intent(this@MainActivity, MediaActivity::class.java)) }
+            if (missing.isNotEmpty()) {
+                text("Wartet auf Ihre Erlaubnis: ${missing.joinToString(", ") { Saves.label(it) }}.", R.color.ink, top = 14)
+                button("Ansehen und entscheiden") { startActivity(Intent(this@MainActivity, SavesActivity::class.java)) }
+            }
+            // Steht noch etwas zur Entscheidung an, fragt dieselbe Seite auch nach dem Dateizugriff.
+            if (blind && missing.isEmpty()) {
+                text("Bitte einmal den Dateizugriff einschalten. Dann werden auch Dateien der Apps gesichert, etwa die Chats von WhatsApp.", R.color.ink, top = 14)
+                button("Dateizugriff einschalten") { Access.files(this@MainActivity) }
+            }
+            if (missing.isEmpty() && wanted.isNotEmpty()) button("Was gesichert wird", main = false) { startActivity(Intent(this@MainActivity, SavesActivity::class.java)) }
+            if (rules.optBoolean("self")) button("Apps wiederherstellen", main = false) { startActivity(Intent(this@MainActivity, BackupActivity::class.java)) }
+            if (rules.optBoolean("self") && saves.media().isNotEmpty()) button("Gelöschte Dateien zurückholen", main = false) { startActivity(Intent(this@MainActivity, MediaActivity::class.java)) }
             button("Jetzt sichern", main = false) {
                 if (!Backup.unmetered(this@MainActivity)) say("Kein WLAN", "Gesichert wird nur im WLAN, damit es kein Datenvolumen kostet.")
                 else {
@@ -864,7 +897,7 @@ class BackupActivity : Activity() {
     }
 }
 
-/** Gelöschte Bilder und Videos dieses Geräts, neueste zuerst. Zurück kommt, was die Person ankreuzt. */
+/** Gelöschte Bilder, Videos und andere Dateien dieses Geräts, neueste zuerst. Zurück kommt, was die Person ankreuzt. */
 class MediaActivity : Activity() {
     private val store by lazy { Store(this) }
     private val chosen = linkedMapOf<Int, Long>()
@@ -911,7 +944,7 @@ class MediaActivity : Activity() {
             }
         }
         if (offset > 0) page.button("Zum Anfang", main = false) { load(0) }
-        page.text("Die Bilder kommen an ihren alten Platz. Liegt dort inzwischen ein anderes, bleibt es, und das alte bekommt den Zusatz „(RIMPERIO)“.", size = 13f, top = 20)
+        page.text("Alles kommt an seinen alten Platz. Liegt dort inzwischen etwas anderes, bleibt es, und das Alte bekommt den Zusatz „(RIMPERIO)“.", size = 13f, top = 20)
         page.button("Zurück", main = false) { finish() }
     }
 
@@ -959,9 +992,9 @@ class MediaActivity : Activity() {
     }
 
     private fun ask() {
-        if (chosen.isEmpty()) { AlertDialog.Builder(this).setTitle("Nichts ausgewählt").setMessage("Bitte erst Bilder ankreuzen.").setPositiveButton("OK", null).show(); return }
+        if (chosen.isEmpty()) { AlertDialog.Builder(this).setTitle("Nichts ausgewählt").setMessage("Bitte erst etwas ankreuzen.").setPositiveButton("OK", null).show(); return }
         val load = "${chosen.values.sum() / 1_000_000 + 1} MB werden geladen." + if (Backup.unmetered(this)) "" else "\n\nAchtung: kein WLAN. Das geht über das Datenvolumen."
-        AlertDialog.Builder(this).setTitle(if (chosen.size == 1) "Ein Bild zurückholen?" else "${chosen.size} Bilder zurückholen?").setMessage(load)
+        AlertDialog.Builder(this).setTitle(if (chosen.size == 1) "Eine Datei zurückholen?" else "${chosen.size} Dateien zurückholen?").setMessage(load)
             .setNegativeButton("Abbrechen", null).setPositiveButton("Zurückholen") { _, _ -> work(chosen.keys.toList()) }.show()
     }
 
@@ -969,12 +1002,12 @@ class MediaActivity : Activity() {
         if (working) return
         working = true
         shown++
-        Page(this).apply { head("Bilder werden zurückgeholt"); text("Bitte das Gerät nicht ausschalten."); busy() }
+        Page(this).apply { head("Dateien werden zurückgeholt"); text("Bitte das Gerät nicht ausschalten."); busy() }
         thread {
             var trouble = ""
-            val text = runCatching { Media(applicationContext).restore(ids) }.getOrElse { store.log("Bilder zurückholen: $it"); trouble = Engine.explain(it); trouble }
+            val text = runCatching { Media(applicationContext).restore(ids) }.getOrElse { store.log("Dateien zurückholen: $it"); trouble = Engine.explain(it); trouble }
             runCatching {
-                Api(store).post("${Backup.PATH}/report", JSONObject().put("restored", JSONObject().put("name", if (ids.size == 1) "1 Bild" else "${ids.size} Bilder").put("error", trouble)))
+                Api(store).post("${Backup.PATH}/report", JSONObject().put("restored", JSONObject().put("name", if (ids.size == 1) "1 Datei" else "${ids.size} Dateien").put("error", trouble)))
             }
             runOnUiThread {
                 working = false
@@ -985,5 +1018,5 @@ class MediaActivity : Activity() {
         }
     }
 
-    private companion object { const val TITLE = "Gelöschte Bilder" }
+    private companion object { const val TITLE = "Gelöschte Dateien" }
 }

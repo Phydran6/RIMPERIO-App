@@ -2,21 +2,22 @@
 // Datei:        lib/screens/mdm_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.19.00.00
+// Version:      2026.12.28.19.01.00
 //
 // Beschreibung: Mobilgeräte (MDM) — Liste mit Suche und Verstößen, Gerät mit
 //               Zustand, Regeln, Richtlinien, Apps, Verlauf und Fernbefehlen
 //               (sperren, Verloren-Modus, zurücksetzen …), Freigaben; Name und
 //               Person ändern. Family: Familiengeräte und Kindersicherung
-//               getrennt, dazu App-Sicherungen (ab Server 0.70.0). Quelle: /api/mdm
-//               (ab Server 0.65.0, Fähigkeit „mdm“). Einladen: mdm_invite_page.dart,
-//               Einstellungen eines Handys: mdm_controls_page.dart.
+//               getrennt. Quelle: /api/mdm (ab Server 0.65.0, Fähigkeit „mdm“).
+//               Einladen: mdm_invite_page.dart, Einstellungen eines Handys:
+//               mdm_controls_page.dart, Sicherungen: mdm_backup_page.dart.
 //               Richtlinien und Einrichtung stehen in der Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'mdm_backup_page.dart';
 import 'mdm_controls_page.dart';
 import 'mdm_invite_page.dart';
 
@@ -40,8 +41,6 @@ String _system(Map d) {
 }
 
 IconData _icon(Map d) => d['platform'] == 'ipados' ? Icons.tablet_mac_rounded : d['platform'] == 'android' ? Icons.phone_android_rounded : Icons.phone_iphone_rounded;
-
-String _size(num? v) => v == null || v < 1e6 ? '< 1 MB' : v < 1e9 ? '${(v / 1e6).round()} MB' : '${(v / 1e9).toStringAsFixed(1)} GB';
 
 typedef _Rows = List<Map<String, dynamic>>;
 typedef _Overview = ({_Rows devices, _Rows approvals, _Rows invites, String mode});
@@ -113,6 +112,13 @@ class _MdmPageState extends State<MdmPage> {
                       await MdmInvitePage.open(context);
                       await reload();
                     }),
+              if (s.isAdmin && data.mode == 'home' && s.hasCapability('mdm-app-backup'))
+                ListTile(
+                    leading: const Icon(Icons.settings_backup_restore_rounded),
+                    title: const Text('Sicherungen'),
+                    subtitle: const Text('Alles vom Handy sichern, zurückholen, auf ein neues übertragen'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => MdmBackupsPage.open(context)),
               if (data.devices.isEmpty)
                 const EmptyState(
                     icon: Icons.phonelink_setup_rounded,
@@ -279,9 +285,11 @@ class MdmDevicePage extends StatelessWidget {
               StatGrid(children: [
                 if (d['platform'] == 'android' && const ['app', 'owner'].contains(d['channel']))
                   _Door(Icons.tune_rounded, 'Einstellungen', 'Anzeige, Töne, Internet, Akku', () => MdmControlsPage.open(context, id, '${d['display_name']}')),
-                if (context.session.isAdmin && context.session.hasCapability('mdm-app-backup') && d['app_backup'] == true)
-                  _Door(Icons.settings_backup_restore_rounded, 'App-Sicherungen', 'Sichern, wiederherstellen',
-                      () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MdmBackupsPage(id: id, name: '${d['display_name']}')))),
+                // „home“ meldet der Server ab 0.86.0: Dann steht die Kachel auch da, solange noch nichts eingeschaltet ist.
+                if (context.session.isAdmin &&
+                    context.session.hasCapability('mdm-app-backup') &&
+                    (d['app_backup'] == true || d['home'] == true && d['platform'] == 'android' && const ['app', 'owner'].contains(d['channel'])))
+                  _Door(Icons.settings_backup_restore_rounded, 'Sicherungen', 'Apps, Bilder, Kontakte, neues Handy', () => MdmBackupPage.open(context, id, '${d['display_name']}')),
                 _Door(Icons.apps_rounded, 'Apps', 'Was installiert ist', () => _push(context, 'Apps', '/api/mdm/devices/$id/apps', _apps)),
                 _Door(Icons.history_rounded, 'Verlauf', 'Was passiert ist', () => _push(context, 'Verlauf', '/api/mdm/devices/$id/history', _history)),
               ]),
@@ -534,119 +542,4 @@ class _CommandDialogState extends State<_CommandDialog> {
               child: const Text('Senden')),
         ],
       );
-}
-
-/// Gesicherte Apps eines Android-Geräts (nur Family): sichern lassen, zurückspielen.
-class MdmBackupsPage extends StatelessWidget {
-  final int id;
-  final String name;
-  const MdmBackupsPage({super.key, required this.id, required this.name});
-
-  Future<void> _run(BuildContext context) async {
-    try {
-      await context.session.api!.postJson('/api/mdm/devices/$id/backups/run', {});
-      if (context.mounted) showInfo(context, 'Das Gerät sichert jetzt – nur im WLAN.');
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _restore(BuildContext context, Map<String, dynamic> b) async {
-    final parts = await showDialog<Map<String, bool>>(context: context, builder: (_) => _RestoreDialog(b));
-    if (parts == null || !context.mounted) return;
-    try {
-      await context.session.api!.postJson('/api/mdm/backups/${b['id']}/restore', parts);
-      if (context.mounted) showInfo(context, '„${b['name']}“ wird wiederhergestellt. Das Ergebnis steht im Verlauf.');
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('App-Sicherungen')),
-        body: AsyncView<Map<String, dynamic>>(
-          load: () => context.session.api!.getJson('/api/mdm/devices/$id/backups'),
-          builder: (context, data, reload) {
-            final rows = (data['rows'] as List).cast<Map<String, dynamic>>();
-            final last = (data['last'] as Map?) ?? const {};
-            return RefreshIndicator(
-              onRefresh: reload,
-              child: ListView(padding: const EdgeInsets.all(12), children: [
-                ListTile(
-                    title: Text(name),
-                    subtitle: Text(last['at'] == null ? 'Noch nie gesichert' : 'Zuletzt ${relativeTime(last['at'] as String?)} · ${_size(data['used'] as num?)}'),
-                    trailing: data['active'] == true && data['ready'] == true && data['enrolled'] == true
-                        ? FilledButton(style: _small, onPressed: () => _run(context), child: const Text('Jetzt sichern'))
-                        : null),
-                if ('${data['problem'] ?? ''}'.isNotEmpty) ListTile(leading: const Icon(Icons.info_outline, color: _amber), title: Text('${data['problem']}')),
-                if ('${last['error'] ?? ''}'.isNotEmpty) ListTile(leading: const Icon(Icons.error_outline, color: _red), title: Text('${last['error']}')),
-                if (rows.isEmpty)
-                  const EmptyState(icon: Icons.inbox_outlined, title: 'Noch keine Sicherung', text: 'Das Gerät sichert einmal am Tag im WLAN am Ladekabel.'),
-                for (final b in rows)
-                  ListTile(
-                      leading: const Icon(Icons.apps_rounded),
-                      title: Text('${b['name']} ${b['version']}'),
-                      subtitle: Text([
-                        relativeTime(b['created_at'] as String?),
-                        _size(b['size'] as num?),
-                        if ((b['files'] as int? ?? 0) > 0) b['files'] == 1 ? 'eine Datei' : '${b['files']} Dateien',
-                        if (b['complete'] != true) 'unvollständig',
-                        b['note'],
-                      ].where((v) => '${v ?? ''}'.isNotEmpty).join(' · ')),
-                      trailing: const Icon(Icons.restore_rounded),
-                      enabled: b['complete'] == true,
-                      onTap: () => _restore(context, b)),
-              ]),
-            );
-          },
-        ),
-      );
-}
-
-/// Was soll zurück? Liefert die Angaben für den Server.
-class _RestoreDialog extends StatefulWidget {
-  final Map<String, dynamic> backup;
-  const _RestoreDialog(this.backup);
-  @override
-  State<_RestoreDialog> createState() => _RestoreDialogState();
-}
-
-class _RestoreDialogState extends State<_RestoreDialog> {
-  late final Map<String, bool> _parts = {'app': true, 'permissions': (widget.backup['permissions'] as int? ?? 0) > 0, 'files': false, 'replace': false};
-
-  Widget _check(String key, String title, [String? below]) => CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(title),
-      subtitle: below == null ? null : Text(below),
-      value: _parts[key],
-      onChanged: (v) => setState(() {
-            _parts[key] = v == true;
-            if (key == 'app' && v != true) _parts['replace'] = false;
-          }));
-
-  @override
-  Widget build(BuildContext context) {
-    final b = widget.backup;
-    return AlertDialog(
-      title: Text('${b['name']} wiederherstellen'),
-      content: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Version ${b['version']}, gesichert ${relativeTime(b['created_at'] as String?)}'),
-          _check('app', 'App installieren'),
-          if ((b['permissions'] as int? ?? 0) > 0) _check('permissions', 'Rechte wieder setzen'),
-          if ((b['files'] as int? ?? 0) > 0) _check('files', 'Dateien zurücklegen', 'Überschreibt gleichnamige Dateien am Gerät.'),
-          if (_parts['app']!)
-            _check('replace', 'Neuere Fassung vorher entfernen', 'Dabei gehen die Daten in der App verloren – Anmeldungen, Chats, Spielstände.'),
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
-        FilledButton(
-            style: _small,
-            onPressed: _parts['app']! || _parts['permissions']! || _parts['files']! ? () => Navigator.pop(context, _parts) : null,
-            child: const Text('Wiederherstellen')),
-      ],
-    );
-  }
 }

@@ -2,7 +2,7 @@
 // Datei:        test/backup_job_edit_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.23.00.10.00
+// Version:      2026.12.28.06.48.00
 //
 // Beschreibung: Backup-Aufträge in der App bearbeiten, gegen einen simulierten
 //               Server: Menü am Auftrag → Bearbeiten-Seite, Name, Ordner und
@@ -14,6 +14,7 @@
 //               anlegen. Server ab 0.48.0 („backup-multi-target“): Orte
 //               im Auftrag ankreuzen, PUT mit target_ids, ein POST beim
 //               Anlegen, Stand je Ort, neue Aufträge je Art, Löschen, gleiche Aufträge zusammenführen.
+//               Handys: Auftrag nur verschlüsselt, vom Ort zurück auf den Server.
 // ---------------------------------------------------------------------------
 import 'dart:convert';
 
@@ -117,6 +118,19 @@ Object? _route(http.Request r) {
       return [
         {'id': 4, 'name': 'Nachts'},
       ];
+    case '/api/mdm/devices':
+      return [
+        {'id': 8, 'display_name': 'Papas Handy', 'user_name': 'Papa', 'model': 'SM-A556B', 'status': 'enrolled', 'channel': 'app'},
+        {'id': 9, 'display_name': 'Altes iPhone', 'user_name': '', 'model': 'iPhone 12', 'status': 'removed', 'channel': 'device'},
+        {'id': 10, 'display_name': 'Arbeitshandy', 'user_name': '', 'model': 'Pixel 8', 'status': 'enrolled', 'channel': 'work'},
+      ];
+    case '/api/backups/runs':
+      return [
+        {
+          'id': 71, 'job_name': 'Papas Handy', 'target_id': 5, 'target_name': 'HiDrive', 'status': 'done', 'file_name': 'papas-handy.rimpbak', 'size_bytes': 900000000,
+          'started_at': '2026-12-27T02:00:00Z', 'log': <Object>[], 'detail': {'content': 'rimperio-mobile', 'device_id': 8},
+        },
+      ];
     case '/api/patching/pve/hosts':
       return [
         {
@@ -154,7 +168,7 @@ Session _session({bool admin = true, bool provider = true}) {
   s.api = Api(s.server!, token: 'x', client: client);
   s.bootstrap = {
     'server': {
-      'capabilities': ['backup-jobs', if (multi) 'backup-multi-target'],
+      'capabilities': ['backup-jobs', if (multi) ...['backup-multi-target', 'backup-mobile']],
       'version': 'test',
     },
     'user': {'username': 'admin', 'is_admin': admin, 'role': admin ? 'admin' : 'viewer'},
@@ -527,6 +541,33 @@ void main() {
     expect(body['source'], containsPair('vmid', 101));
     expect(body['source'], containsPair('guest_type', 'lxc'));
     expect(body['source'], containsPair('node', 'n1'));
+  });
+
+  testWidgets('Anlegen: Handy, nur verschlüsselt', (t) async {
+    final body = await create(t, ['Handy oder Tablet', 'Papas Handy']);
+    expect(body['kind'], 'mdm_device');
+    expect(body['name'], 'Papas Handy');
+    expect(body['source'], {'device_id': 8, 'media': true});
+    expect(body['encrypt'], true);
+    expect(body['keep_last'], 2);
+  });
+
+  testWidgets('Verlauf: Handy vom Ort zurück auf den Server holen', (t) async {
+    _big(t);
+    multi = true;
+    await t.pumpWidget(SessionScope(session: _session(), child: MaterialApp(theme: RimTheme.dark(), home: const BackupRunsPage())));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Papas Handy → HiDrive'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Auf den Server zurückholen'));
+    await t.pumpAndSettle();
+    expect(find.text('Von hier stammt die Sicherung'), findsOneWidget);
+    expect(find.text('Arbeitshandy'), findsNothing); // Arbeitsprofil: dort gibt es keine Sicherungen
+    await t.tap(find.text('Papas Handy'));
+    await t.pumpAndSettle();
+    final sent = requests.singleWhere((r) => r.method == 'POST');
+    expect([sent.url.path, jsonDecode(sent.body)], ['/api/backups/runs/71/to-device', {'device_id': 8}]);
+    expect(find.textContaining('Wird geholt.'), findsOneWidget);
   });
 
   testWidgets('Anlegen: Quelle gibt es schon – vorhandenen öffnen', (t) async {
