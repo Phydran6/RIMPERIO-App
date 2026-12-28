@@ -1,11 +1,11 @@
 /*
- * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/Role.kt
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/sms/Role.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: Für das Zurückholen kurz die SMS-App des Handys sein: Teile ein- und ausschalten, Android fragen, zurückgeben. Eine SMS, die in dieser Zeit kommt, trägt die App in den Eingang ein.
  */
-package de.phytech.rimperio.sms
+package de.phytech.rimperio.mdm.sms
 
 import android.app.Activity
 import android.app.Service
@@ -45,8 +45,10 @@ object Role {
      */
     fun parts(context: Context, on: Boolean) {
         val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        val open = PARTS.filter { on(context, it) != on }
+        if (open.isEmpty()) return
         val keep = if (!on && held(context)) RECEIVER else ""
-        for (name in PARTS) if (name != keep && on(context, name) != on) context.packageManager.setComponentEnabledSetting(part(context, name), state, PackageManager.DONT_KILL_APP)
+        for (name in open) if (name != keep) context.packageManager.setComponentEnabledSetting(part(context, name), state, PackageManager.DONT_KILL_APP)
     }
 
     fun ask(activity: Activity, code: Int) {

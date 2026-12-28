@@ -1,9 +1,9 @@
 /*
- * Datei:        android-agent/src/shared/kotlin/de/phytech/rimperio/mdm/Pack.kt
+ * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Pack.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
- * Beschreibung: Gesicherte Stände lesen und schreiben (gepacktes JSON). Benutzen die Verwaltungs-App und die Zusatz-App für SMS.
+ * Version:      2026.12.28.22.05.00
+ * Beschreibung: Gesicherte Stände lesen und schreiben (gepacktes JSON).
  */
 package de.phytech.rimperio.mdm
 

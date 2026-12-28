@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.28.22.05.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -235,22 +235,19 @@ class Apps(private val context: Context, private val store: Store) {
     }
 
     /** Neue Fassung dieser App. Danach startet Android sie neu ([Restart]). */
-    fun updateSelf(agent: JSONObject?, byHand: Boolean = false) = renew(context.packageName, "agent.apk", agent, byHand)
-
-    /** Diese App oder ihre Zusatz-App ([Addon]) vom eigenen Server holen, wenn sie fehlt oder dort eine neuere liegt. */
-    fun renew(name: String, path: String, offer: JSONObject?, byHand: Boolean) {
-        if (offer == null || offer.optLong("version_code") <= (info(context, name)?.longVersionCode ?: 0)) return
+    fun updateSelf(agent: JSONObject?, byHand: Boolean = false) {
+        if (agent == null || agent.optLong("version_code") <= BuildInfo.code(context)) return
         if (!managed && !byHand) {
             // Klappt es nicht still, steht in der App ein Knopf dafür. Nicht alle 15 Minuten neu laden.
-            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(name, offer.optLong("version_code")) }.isFailure) return
+            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(context.packageName, agent.optLong("version_code")) }.isFailure) return
         }
-        val file = File(context.cacheDir, path)
+        val file = File(context.cacheDir, "agent.apk")
         try {
-            Api(store).download("/api/mdm/android/$path", file, offer.getString("sha256"))
-            store.log("$path: Fassung ${offer.optString("version")} wird installiert")
-            free(UserManager.DISALLOW_INSTALL_APPS) { install(name, file) }
+            Api(store).download("/api/mdm/android/agent.apk", file, agent.getString("sha256"))
+            store.log("Neue Fassung ${agent.optString("version")} wird installiert")
+            free(UserManager.DISALLOW_INSTALL_APPS) { install(context.packageName, file) }
         } catch (error: Exception) {
-            store.log("$path: ${error.message}")
+            store.log("Update der Verwaltung: ${error.message}")
             if (byHand) throw error
         } finally {
             file.delete()
