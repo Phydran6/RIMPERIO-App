@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/sms/SmsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Prüfungen zu SMS: was kommt heraus, nichts doppelt, und die SMS-App von vorher ist danach wieder dran.
  */
 package de.phytech.rimperio.mdm.sms
@@ -82,6 +82,7 @@ class SmsShelf : ContentProvider() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SmsTest {
+    @get:org.junit.Rule val pages = de.phytech.rimperio.mdm.ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val packages = shadowOf(context.packageManager)
     private val phone = Robolectric.setupContentProvider(SmsShelf::class.java, "sms")

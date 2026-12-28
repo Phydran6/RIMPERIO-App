@@ -43,6 +43,8 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **SMS liest diese App selbst, eine zweite App gibt es dafür nicht** (Wunsch des Besitzers: höchstens zwei Apps, RIMPERIO-MGMT und
   RIMPERIO-MDM). Der Preis: Apps, die `READ_SMS` oder `RECEIVE_SMS` anmelden, kann Google Play Protect beim Installieren aus Browser, Messenger
   oder Dateimanager sperren ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)).
+- **Das Handy bleibt kühl.** Die Sicherung läuft mit niedrigem Vorrang und macht Pause, solange der Akku 40 °C oder mehr hat oder Android
+  drosselt. Die Richtlinie wird nur neu angewendet, wenn sich an ihr etwas geändert hat; was ein Gerät ablehnt, versucht die App stündlich.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 
@@ -58,6 +60,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Adb.kt` | Debug-Schnittstelle des eigenen Handys: koppeln (SPAKE2), verbinden (TLS), Befehl ausführen |
 | `Family.kt` | Kindersicherung: Zeiten, Minuten und Apps nach dem Plan des Servers, auch ohne Netz |
 | `Backup.kt` | Apps sichern: vergleichen, hochladen, zurückholen; Ablauf einer ganzen Sicherung |
+| `Calm.kt` | schont das Handy bei langer Arbeit: niedriger Vorrang, Pause bei Wärme |
 | `Media.kt` | Bilder und Dateien: abgleichen, hochladen, Gelöschtes zurücklegen |
 | `Records.kt` | Kontakte, Kalender, Anrufliste, Hintergrundbild: Zustimmung je Art, Weg zum Server und zurück |
 | `Contacts.kt`, `Agenda.kt` | Kontakte und Kalender lesen und wieder eintragen, ohne Doppelte |
