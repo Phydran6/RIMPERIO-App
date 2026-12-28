@@ -2,7 +2,7 @@
 // Datei:        test/app_update_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.20.19.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: App-Update: Versionen lesen und vergleichen, Release von
 //               GitHub auswerten (APK, Prüfsumme, Versionscode), tägliche
@@ -26,21 +26,21 @@ Map<String, dynamic> _release(String tag, int code) => {
       'html_url': 'https://github.com/$appRepo/releases/tag/v$tag',
       'published_at': '2026-11-24T10:00:00Z',
       'body': 'Version **$tag** · Versionscode **$code**\n\n'
-          '- `RIMPERIO-$tag.apk` — direkt aufs Handy installieren\n'
-          '- `RIMPERIO-$tag-$code.aab` — für die Google Play Console\n\n\n'
+          '- `RIMPERIO-MGMT-$tag.apk` — direkt aufs Handy installieren\n'
+          '- `RIMPERIO-MGMT-$tag-$code.aab` — für die Google Play Console\n\n\n'
           "## What's Changed\n"
           '* App-Update per Knopfdruck by @someone in https://example.invalid/pull/3\n',
       'assets': [
         {
-          'name': 'RIMPERIO-$tag-$code.aab',
+          'name': 'RIMPERIO-MGMT-$tag-$code.aab',
           'size': 1,
           'browser_download_url': 'https://example.invalid/x.aab',
           'digest': 'sha256:aa',
         },
         {
-          'name': 'RIMPERIO-$tag.apk',
+          'name': 'RIMPERIO-MGMT-$tag.apk',
           'size': 72768480,
-          'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-$tag.apk',
+          'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-MGMT-$tag.apk',
           'digest': 'sha256:645a4f4cf90196929f661c84823c1507527825b41a5f49d7858d8e87309e1a14',
         },
       ],
@@ -113,7 +113,7 @@ void main() {
     final r = AppRelease.fromGitHub(_release('2026.11.24', 120));
     expect(r.version, '2026.11.24');
     expect(r.code, 120);
-    expect(r.apkName, 'RIMPERIO-2026.11.24.apk');
+    expect(r.apkName, 'RIMPERIO-MGMT-2026.11.24.apk');
     expect(r.apkSize, 72768480);
     expect(r.apkSha256, startsWith('645a4f'));
     expect(r.notes, isNot(contains('.aab')));
@@ -132,9 +132,9 @@ void main() {
         ...(j['assets'] as List),
         for (final abi in ['arm64-v8a', 'armeabi-v7a'])
           {
-            'name': 'RIMPERIO-$tag.$abi.apk',
+            'name': 'RIMPERIO-MGMT-$tag.$abi.apk',
             'size': abi == 'arm64-v8a' ? 21000000 : 19000000,
-            'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-$tag.$abi.apk',
+            'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-MGMT-$tag.$abi.apk',
             'digest': 'sha256:${abi == 'arm64-v8a' ? 'a64' : 'a32'}',
           },
         // Verwaltungs-App (MDM) und ihre Zusatz-App im selben Release - gehören nicht zu dieser App.
@@ -151,18 +151,18 @@ void main() {
     test('angezeigt wird die Universal-APK, geladen die passende', () {
       final r = AppRelease.fromGitHub(split('0.8.0', 300));
       expect(r.apks, hasLength(3));
-      expect(r.apkName, 'RIMPERIO-0.8.0.apk');
+      expect(r.apkName, 'RIMPERIO-MGMT-0.8.0.apk');
       final arm64 = r.forAbis(['arm64-v8a', 'armeabi-v7a', 'armeabi']);
-      expect(arm64.apkName, 'RIMPERIO-0.8.0.arm64-v8a.apk');
+      expect(arm64.apkName, 'RIMPERIO-MGMT-0.8.0.arm64-v8a.apk');
       expect(arm64.apkSize, 21000000);
       expect(arm64.apkSha256, 'a64');
       expect(arm64.code, 300);
-      expect(r.forAbis(['armeabi-v7a', 'armeabi']).apkName, 'RIMPERIO-0.8.0.armeabi-v7a.apk');
+      expect(r.forAbis(['armeabi-v7a', 'armeabi']).apkName, 'RIMPERIO-MGMT-0.8.0.armeabi-v7a.apk');
       // Kein passender Typ (Emulator x86_64) → Universal
-      expect(r.forAbis(['x86_64']).apkName, 'RIMPERIO-0.8.0.apk');
+      expect(r.forAbis(['x86_64']).apkName, 'RIMPERIO-MGMT-0.8.0.apk');
       // Gemerkter Stand behält alle APKs
       final back = AppRelease.fromJson(jsonDecode(jsonEncode(r.toJson())) as Map<String, dynamic>);
-      expect(back.forAbis(['arm64-v8a']).apkName, 'RIMPERIO-0.8.0.arm64-v8a.apk');
+      expect(back.forAbis(['arm64-v8a']).apkName, 'RIMPERIO-MGMT-0.8.0.arm64-v8a.apk');
     });
 
     test('was die Dateien sind, gehört nicht in die Notizen', () {
@@ -174,13 +174,13 @@ void main() {
 
     test('ältere Releases nur mit Universal-APK', () {
       final r = AppRelease.fromGitHub(_release('0.7.0', 200));
-      expect(r.forAbis(['arm64-v8a']).apkName, 'RIMPERIO-0.7.0.apk');
-      expect(const ApkAsset(name: 'RIMPERIO-1.0.0.apk', url: 'https://x').abi, isNull);
-      expect(const ApkAsset(name: 'RIMPERIO-1.0.0.x86_64.apk', url: 'https://x').abi, 'x86_64');
-      expect(const ApkAsset(name: 'RIMPERIO-1.0.0-arm64-v8a.apk', url: 'https://x').abi, 'arm64-v8a');
+      expect(r.forAbis(['arm64-v8a']).apkName, 'RIMPERIO-MGMT-0.7.0.apk');
+      expect(const ApkAsset(name: 'RIMPERIO-MGMT-1.0.0.apk', url: 'https://x').abi, isNull);
+      expect(const ApkAsset(name: 'RIMPERIO-MGMT-1.0.0.x86_64.apk', url: 'https://x').abi, 'x86_64');
+      expect(const ApkAsset(name: 'RIMPERIO-MGMT-1.0.0-arm64-v8a.apk', url: 'https://x').abi, 'arm64-v8a');
       // Universal-APK steht nach Namen vor denen je Prozessortyp
-      final names = ['RIMPERIO-1.0.0.x86_64.apk', 'RIMPERIO-1.0.0.arm64-v8a.apk', 'RIMPERIO-1.0.0.apk']..sort();
-      expect(names.first, 'RIMPERIO-1.0.0.apk');
+      final names = ['RIMPERIO-MGMT-1.0.0.x86_64.apk', 'RIMPERIO-MGMT-1.0.0.arm64-v8a.apk', 'RIMPERIO-MGMT-1.0.0.apk']..sort();
+      expect(names.first, 'RIMPERIO-MGMT-1.0.0.apk');
     });
   });
 

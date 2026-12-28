@@ -2,7 +2,7 @@
 // Datei:        lib/core/app_update.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.20.19.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: App-Update aus dem GitHub-Release — wie beim Server:
 //                 * einmal täglich automatisch (beim Öffnen der App und in
@@ -45,8 +45,8 @@ const appRepo = 'Phydran6/RIMPERIO-App';
 const appPackageId = 'de.phytech.rimperio_app';
 const playStoreInstaller = 'com.android.vending';
 
-/// Eine APK im Release: Universal (RIMPERIO-1.2.3.apk) oder für einen
-/// Prozessortyp (RIMPERIO-1.2.3.arm64-v8a.apk). Der Punkt vor dem Typ sorgt
+/// Eine APK im Release: Universal (RIMPERIO-MGMT-1.2.3.apk) oder für einen
+/// Prozessortyp (RIMPERIO-MGMT-1.2.3.arm64-v8a.apk). Der Punkt vor dem Typ sorgt
 /// dafür, dass die Universal-APK in der Liste vorne steht – ältere App-
 /// Ausgaben nehmen die erste APK.
 class ApkAsset {

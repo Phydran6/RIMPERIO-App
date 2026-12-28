@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.28.21.14.00
+# Version:      2026.12.28.22.55.00
 # Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
 #               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
@@ -24,8 +24,9 @@
 #               einem Push auf main, wenn sich seit dem letzten Release an
 #               der App etwas geändert hat (lib/, assets/, pubspec.yaml,
 #               scripts/setup_platforms.sh, scripts/self_update_permission.sh,
-#               scripts/android/, android-agent/). Reine Doku-/CI-Änderungen
-#               lösen keins aus. "Run workflow" auf main erzwingt eins.
+#               scripts/android/). Reine Doku-/CI-Änderungen lösen keins aus,
+#               Änderungen an android-agent/ auch nicht (eigene Releases, siehe
+#               unten). "Run workflow" auf main erzwingt eins.
 #
 #               Signatur: APK und AAB mit demselben Upload-Schlüssel (Secrets).
 #               Nur so lässt sich die APK über die vorige drüber installieren —
@@ -33,20 +34,24 @@
 #               Das AAB (Play Store) wird ohne REQUEST_INSTALL_PACKAGES gebaut,
 #               die APK mit.
 #
-#               APKs: RIMPERIO-<Name>.apk (Universal, für die Erstinstallation
-#               von Hand) und RIMPERIO-<Name>.<ABI>.apk je Prozessortyp – nur
+#               APKs: RIMPERIO-MGMT-<Name>.apk (Universal, für die Erstinstallation
+#               von Hand) und RIMPERIO-MGMT-<Name>.<ABI>.apk je Prozessortyp – nur
 #               etwa ein Drittel so groß; die lädt das App-Update. Alle mit
 #               demselben Versionscode (scripts/setup_platforms.sh). Die
 #               Universal-APK kommt zuerst ins Release: ältere App-Ausgaben
 #               nehmen die erste APK der Liste.
 #
-#               Verwaltungs-App für Android (MDM): android-agent/ ist ein
-#               eigenes Gradle-Projekt mit eigener Version (agent.properties),
-#               signiert mit demselben Schlüssel. Sie hängt als
-#               rimperio-mdm-<Version>.apk an jedem Release – RIMPERIO-Server
-#               holt sie sich dort und verteilt sie an die Geräte. Ihre Version
-#               steht auch im Text des Releases. Ebenso die Zusatz-App für SMS
-#               (android-agent/sms/) als rimperio-sms-<Version>.apk.
+#               RIMPERIO-MDM (Verwaltungs-App auf den Geräten): android-agent/
+#               ist ein eigenes Gradle-Projekt mit eigener Version
+#               (agent.properties), signiert mit demselben Schlüssel. Sie hat
+#               eigene Releases mdm-v<Version>, die Zusatz-App für SMS
+#               (android-agent/sms/) sms-v<Version>. Beide entstehen auf main,
+#               sobald es das Tag zur Version noch nicht gibt, und gelten nie
+#               als „neuestes Release“: Das fragt die App RIMPERIO-MGMT für ihr
+#               Update ab. RIMPERIO-Server sucht rimperio-mdm-<Version>.apk und
+#               rimperio-sms-<Version>.apk nur in den letzten Releases – darum
+#               hängen dieselben Dateien auch an jedem App-Release. Diese
+#               Dateinamen nicht ändern, ältere Server fänden sie sonst nicht.
 # ---------------------------------------------------------------------------
 name: CI
 
@@ -71,6 +76,7 @@ jobs:
       name: ${{ steps.v.outputs.name }}
       code: ${{ steps.v.outputs.code }}
       release: ${{ steps.v.outputs.release }}
+      agents: ${{ steps.v.outputs.agents }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -115,21 +121,31 @@ jobs:
               if [ -z "$last" ]; then
                 echo "Noch kein Release → Release."
                 release=true
-              elif git diff --quiet "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android android-agent; then
+              elif git diff --quiet "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android ':!assets/icon/mdm_*'; then
                 echo "Keine App-Änderung seit $last → kein Release."
               else
                 echo "App geändert seit $last:"
-                git diff --stat "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android android-agent
+                git diff --stat "$last" HEAD -- lib assets pubspec.yaml scripts/setup_platforms.sh scripts/self_update_permission.sh scripts/android ':!assets/icon/mdm_*'
                 release=true
               fi
             fi
           fi
 
-          echo "Version $name (Code $code), Release: $release"
+          # RIMPERIO-MDM und Zusatz-App für SMS: veröffentlichen, was es noch nicht gibt.
+          agents=""
+          if [ "$REF" = "refs/heads/main" ]; then
+            for pair in mdm:version sms:sms; do
+              v=$(sed -n "s/^${pair#*:}=//p" android-agent/agent.properties)
+              git rev-parse -q --verify "refs/tags/${pair%%:*}-v${v}" >/dev/null || agents="${agents:+$agents }${pair%%:*}"
+            done
+          fi
+
+          echo "Version $name (Code $code), Release: $release, dazu: ${agents:-nichts}"
           {
             echo "name=$name"
             echo "code=$code"
             echo "release=$release"
+            echo "agents=$agents"
           } >> "$GITHUB_OUTPUT"
 
   android:
@@ -195,17 +211,17 @@ jobs:
             echo "::error::REQUEST_INSTALL_PACKAGES darf nicht ins Play-Store-Bundle."; exit 1
           fi
           flutter build appbundle --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
-          cp build/app/outputs/bundle/release/app-release.aab "RIMPERIO-${BUILD_NAME}-${BUILD_NUMBER}.aab"
-          ls -lh RIMPERIO-*.aab
+          cp build/app/outputs/bundle/release/app-release.aab "RIMPERIO-MGMT-${BUILD_NAME}-${BUILD_NUMBER}.aab"
+          ls -lh RIMPERIO-MGMT-*.aab
           # Fingerabdruck ins Protokoll — muss zum Upload-Schlüssel in der
           # Play Console passen (Einstellungen → App-Integrität).
-          keytool -printcert -jarfile RIMPERIO-*.aab | grep -E 'SHA1|SHA256'
+          keytool -printcert -jarfile RIMPERIO-MGMT-*.aab | grep -E 'SHA1|SHA256'
 
       - uses: actions/upload-artifact@v7
         if: steps.key.outputs.signed == 'true'
         with:
           name: android-aab
-          path: RIMPERIO-*.aab
+          path: RIMPERIO-MGMT-*.aab
           retention-days: 30
 
       - name: Release-APKs bauen — mit Selbst-Update
@@ -213,31 +229,31 @@ jobs:
           bash scripts/self_update_permission.sh on
           # Universal (alle Prozessortypen) – für die Erstinstallation von Hand.
           flutter build apk --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
-          cp build/app/outputs/flutter-apk/app-release.apk "RIMPERIO-${BUILD_NAME}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "RIMPERIO-MGMT-${BUILD_NAME}.apk"
           # Je Prozessortyp – deutlich kleiner, die lädt das App-Update.
           flutter build apk --release --split-per-abi --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "RIMPERIO-${BUILD_NAME}.${abi}.apk"
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "RIMPERIO-MGMT-${BUILD_NAME}.${abi}.apk"
           done
-          ls -lh RIMPERIO-*.apk
+          ls -lh RIMPERIO-MGMT-*.apk
           # Berechtigung, Versionscode und Signatur ins Protokoll. Der
           # Fingerabdruck muss von Release zu Release gleich bleiben — sonst
           # lehnt Android das Update ab. Der Versionscode muss in allen APKs
           # gleich sein — die App vergleicht ihn mit dem des Releases.
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          for apk in RIMPERIO-*.apk; do
+          for apk in RIMPERIO-MGMT-*.apk; do
             "$BT/aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES \
               || { echo "::error::$apk ohne REQUEST_INSTALL_PACKAGES"; exit 1; }
             code=$("$BT/aapt2" dump badging "$apk" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -1)
             [ "$code" = "$BUILD_NUMBER" ] \
               || { echo "::error::$apk hat Versionscode $code statt $BUILD_NUMBER"; exit 1; }
           done
-          "$BT/apksigner" verify --print-certs "RIMPERIO-${BUILD_NAME}.apk" | grep -E 'DN|SHA-256'
+          "$BT/apksigner" verify --print-certs "RIMPERIO-MGMT-${BUILD_NAME}.apk" | grep -E 'DN|SHA-256'
 
       - uses: actions/upload-artifact@v7
         with:
           name: android-apk
-          path: RIMPERIO-*.apk
+          path: RIMPERIO-MGMT-*.apk
           retention-days: 30
 
       - name: Schlüssel entfernen
@@ -245,7 +261,7 @@ jobs:
         run: rm -f key.properties "$RUNNER_TEMP/upload-keystore.jks"
 
   agent:
-    name: Verwaltungs-App (MDM) — prüfen, testen, APK
+    name: RIMPERIO-MDM — prüfen, testen, APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -266,10 +282,12 @@ jobs:
       - name: Versionen angehoben?
         working-directory: android-agent
         run: |
-          last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          if [ -z "$last" ] || ! git cat-file -e "$last:android-agent/agent.properties" 2>/dev/null; then exit 0; fi
-          raised() {   # Name in agent.properties, dann alles, was in diese App eingeht
-            key=$1; shift
+          raised() {   # Tag, Name in agent.properties, dann alles, was in diese App eingeht
+            tag=$1; key=$2; shift 2
+            # Letztes eigenes Release; davor hing die App nur am Release der Haupt-App.
+            last=$(git tag -l "$tag-v*" | sort -V | tail -n1)
+            [ -n "$last" ] || last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+            if [ -z "$last" ] || ! git cat-file -e "$last:android-agent/agent.properties" 2>/dev/null; then return 0; fi
             git diff --quiet "$last" HEAD -- "$@" && return 0
             old=$(git show "$last:android-agent/agent.properties" | sed -n "s/^$key=//p")
             new=$(sed -n "s/^$key=//p" agent.properties)
@@ -277,8 +295,8 @@ jobs:
               echo "::error::android-agent geändert, aber in agent.properties steht noch $key=$new (Release $last: $old)."; exit 1
             fi
           }
-          raised version src/main src/shared build.gradle.kts
-          raised sms sms/src/main sms/build.gradle.kts sms/proguard.pro src/shared
+          raised mdm version src/main src/shared build.gradle.kts
+          raised sms sms sms/src/main sms/build.gradle.kts sms/proguard.pro src/shared
 
       - name: Upload-Schlüssel einrichten
         env:
@@ -361,19 +379,74 @@ jobs:
           --build-name "${{ needs.version.outputs.name }}"
           --build-number "${{ needs.version.outputs.code }}"
 
-  release:
-    name: GitHub-Release
-    if: needs.version.outputs.release == 'true'
-    needs: [version, android, agent]
+  agent-release:
+    name: GitHub-Release RIMPERIO-MDM
+    if: needs.version.outputs.agents != ''
+    needs: [version, agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: android-*
+          name: android-mdm
+          path: dist
+
+      - name: Veröffentlichen, was es noch nicht gibt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AGENTS: ${{ needs.version.outputs.agents }}
+          MDM: ${{ needs.agent.outputs.version }}
+          SMS: ${{ needs.agent.outputs.sms }}
+        run: |
+          for app in $AGENTS; do
+            case "$app" in
+              mdm) v=$MDM; title="RIMPERIO-MDM"
+                   text="App für verwaltete Android-Geräte. Der RIMPERIO-Server holt sie sich selbst und verteilt sie." ;;
+              sms) v=$SMS; title="RIMPERIO SMS"
+                   text="Zusatz-App zu RIMPERIO-MDM, damit Familien-Handys auch ihre SMS sichern können. Kommt ebenso vom Server." ;;
+            esac
+            # --latest=false: „Neuestes Release“ bleibt das der App, danach sucht deren Update.
+            gh release create "$app-v$v" "dist/rimperio-$app-$v.apk" --target "$GITHUB_SHA" --latest=false \
+              --title "$title v$v" --notes "$text"
+          done
+
+  release:
+    name: GitHub-Release
+    # Ohne neues RIMPERIO-MDM ist agent-release übersprungen – das zählt nicht als Fehler.
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' &&
+      needs.android.result == 'success' && needs.agent.result == 'success' &&
+      (needs.agent-release.result == 'success' || needs.agent-release.result == 'skipped')
+    needs: [version, android, agent, agent-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: android-a*   # android-aab, android-apk
           merge-multiple: true
           path: dist
+
+      # „Was ist neu“ ab dem vorigen Release der App. Von selbst nähme GitHub
+      # womöglich eins von RIMPERIO-MDM als Anfang.
+      - name: Änderungen seit dem vorigen App-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.version.outputs.name }}
+        run: |
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | grep '^v[0-9]' || true)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="v$NAME" \
+            -f target_commitish="$GITHUB_SHA" ${prev:+-f previous_tag_name="$prev"} --jq .body > changes.md
+          {
+            echo 'text<<ENDE_DER_NOTIZEN'
+            cat changes.md
+            echo
+            echo 'ENDE_DER_NOTIZEN'
+          } >> "$GITHUB_OUTPUT"
+        id: changes
 
       # Zuerst Universal-APK und AAB, danach die APKs je Prozessortyp: ältere
       # App-Ausgaben nehmen die erste APK des Releases.
@@ -381,28 +454,47 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.name }}
           target_commitish: ${{ github.sha }}
-          name: RIMPERIO-App v${{ needs.version.outputs.name }}
+          name: RIMPERIO-MGMT v${{ needs.version.outputs.name }}
           body: |
             Version **${{ needs.version.outputs.name }}** · Versionscode **${{ needs.version.outputs.code }}**
 
-            - `RIMPERIO-${{ needs.version.outputs.name }}.apk` — direkt aufs Handy installieren (passt auf jedes Gerät); danach aktualisiert sich die App per Knopfdruck (Mehr → App-Update)
-            - `RIMPERIO-${{ needs.version.outputs.name }}.arm64-v8a.apk` — kleiner, für fast alle aktuellen Handys (64-Bit-ARM); `.armeabi-v7a.apk` für ältere 32-Bit-Geräte, `.x86_64.apk` für Emulatoren. Das App-Update lädt die passende selbst
-            - `RIMPERIO-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.aab` — für die Google Play Console
-            - `rimperio-mdm-${{ needs.agent.outputs.version }}.apk` — Verwaltungs-App für Android-Geräte (MDM), Version **${{ needs.agent.outputs.version }}**; holt sich der RIMPERIO-Server selbst
+            - `RIMPERIO-MGMT-${{ needs.version.outputs.name }}.apk` — direkt aufs Handy installieren (passt auf jedes Gerät); danach aktualisiert sich die App per Knopfdruck (Mehr → App-Update)
+            - `RIMPERIO-MGMT-${{ needs.version.outputs.name }}.arm64-v8a.apk` — kleiner, für fast alle aktuellen Handys (64-Bit-ARM); `.armeabi-v7a.apk` für ältere 32-Bit-Geräte, `.x86_64.apk` für Emulatoren. Das App-Update lädt die passende selbst
+            - `RIMPERIO-MGMT-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.aab` — für die Google Play Console
+            - `rimperio-mdm-${{ needs.agent.outputs.version }}.apk` — RIMPERIO-MDM für verwaltete Android-Geräte, Version **${{ needs.agent.outputs.version }}**; holt sich der RIMPERIO-Server selbst
             - `rimperio-sms-${{ needs.agent.outputs.sms }}.apk` — Zusatz-App dazu, damit Familien-Handys auch ihre SMS sichern können, Version **${{ needs.agent.outputs.sms }}**; kommt ebenso vom Server
+
+            ${{ steps.changes.outputs.text }}
           files: |
-            dist/RIMPERIO-${{ needs.version.outputs.name }}.apk
+            dist/RIMPERIO-MGMT-${{ needs.version.outputs.name }}.apk
             dist/*.aab
-          generate_release_notes: true
+          make_latest: true
 
       - name: APKs je Prozessortyp anhängen
         env:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ needs.version.outputs.name }}
+          MDM: ${{ needs.agent.outputs.version }}
+          SMS: ${{ needs.agent.outputs.sms }}
         run: |
           gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber \
-            "dist/RIMPERIO-${NAME}.arm64-v8a.apk" \
-            "dist/RIMPERIO-${NAME}.armeabi-v7a.apk" \
-            "dist/RIMPERIO-${NAME}.x86_64.apk"
+            "dist/RIMPERIO-MGMT-${NAME}.arm64-v8a.apk" \
+            "dist/RIMPERIO-MGMT-${NAME}.armeabi-v7a.apk" \
+            "dist/RIMPERIO-MGMT-${NAME}.x86_64.apk"
           # Zuletzt: ältere App-Ausgaben nehmen im Zweifel die erste APK.
-          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber dist/rimperio-mdm-*.apk dist/rimperio-sms-*.apk
+          # Genau die Dateien aus den eigenen Releases, nicht neu gebaute – sonst
+          # hätte dieselbe Version zwei Prüfsummen und der Server lüde sie erneut.
+          for app in "mdm $MDM" "sms $SMS"; do
+            read -r a v <<< "$app"
+            gh release download "$a-v$v" --repo "$GITHUB_REPOSITORY" --pattern "rimperio-$a-$v.apk" --dir agent
+          done
+          gh release upload "v${NAME}" --repo "$GITHUB_REPOSITORY" --clobber agent/rimperio-mdm-*.apk agent/rimperio-sms-*.apk
+
+      # Zeigte „neuestes Release“ auf etwas anderes, fände keine App mehr ein Update.
+      - name: Ist dieses Release das neueste?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.version.outputs.name }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" = "v$NAME" ] || { echo "::error::Neuestes Release ist $latest statt v$NAME."; exit 1; }

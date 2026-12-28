@@ -2,7 +2,7 @@
  * Datei:        android-agent/sms/src/test/kotlin/de/phytech/rimperio/sms/SmsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Prüfungen der Zusatz-App: Wer darf hinein, was kommt heraus, nichts doppelt, und die SMS-App von vorher ist danach wieder dran.
  */
 package de.phytech.rimperio.sms
@@ -112,7 +112,7 @@ class SmsTest {
     private fun later(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
 
     private fun agent(key: String) {
-        install(Door.AGENT, "RIMPERIO Verwaltung", key)
+        install(Door.AGENT, "RIMPERIO-MDM", key)
         val main = ComponentName(Door.AGENT, "${Door.AGENT}.MainActivity")
         packages.addActivityIfNotPresent(main)
         packages.addIntentFilterForActivity(main, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })

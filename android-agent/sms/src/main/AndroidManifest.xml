@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Datei: android-agent/sms/src/main/AndroidManifest.xml · Projekt: RIMPERIO-App · Autor: Phydran6
-     Beschreibung: Zusatz-App „RIMPERIO SMS“: liest SMS und gibt sie nur an „RIMPERIO Verwaltung“ weiter. Kein Internet, kein Versand. -->
+     Beschreibung: Zusatz-App „RIMPERIO SMS“: liest SMS und gibt sie nur an „RIMPERIO-MDM“ weiter. Kein Internet, kein Versand. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -30,7 +30,7 @@
         android:theme="@style/App"
         tools:targetApi="36">
 
-        <!-- Einziger Zugang. Wer fragt, prüft Door.kt: nur „RIMPERIO Verwaltung“ mit derselben Unterschrift. -->
+        <!-- Einziger Zugang. Wer fragt, prüft Door.kt: nur „RIMPERIO-MDM“ mit derselben Unterschrift. -->
         <provider
             android:name="de.phytech.rimperio.sms.Door"
             android:authorities="de.phytech.rimperio.sms"

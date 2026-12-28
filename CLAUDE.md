@@ -17,6 +17,15 @@ gh api -X PUT repos/Phydran6/RIMPERIO-App/pulls/<NR>/merge -f merge_method=merge
 Bei jedem Pull Request und bei jedem Push auf `main`. Ein Branch ohne PR wird
 nicht automatisch geprüft (von Hand über „Run workflow“ möglich).
 
+## Zwei Apps
+
+- **RIMPERIO-MGMT** (`lib/`, Flutter): die App fürs eigene Handy. Tag `v<Version>`.
+- **RIMPERIO-MDM** (`android-agent/`, Kotlin): läuft auf verwalteten Geräten. Tags `mdm-v<Version>` und
+  `sms-v<Version>` (Zusatz-App), Versionen in `android-agent/agent.properties`.
+
+Nie ändern: Paketnamen (`de.phytech.rimperio_app`, `de.phytech.rimperio.mdm`, `de.phytech.rimperio.sms`),
+Signaturschlüssel, die Dateinamen `rimperio-mdm-*.apk` und `rimperio-sms-*.apk`. Sonst gibt es keine Updates mehr.
+
 ## Version
 
 `version:` in `pubspec.yaml` (MAJOR.MINOR.PATCH, ohne `+Code`). Neue Funktion:
