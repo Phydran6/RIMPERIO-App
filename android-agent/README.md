@@ -1,10 +1,10 @@
-# RIMPERIO Verwaltung
+# RIMPERIO-MDM
 
 Verwaltungs-App (Device Policy Controller) für Android-Geräte, die ein [RIMPERIO-Server](https://github.com/Phydran6/RIMPERIO-Server)
-verwaltet. Sie ist **nicht** die RIMPERIO-App fürs Handy des Administrators, sondern läuft auf den verwalteten Geräten.
+verwaltet. Sie ist **nicht** RIMPERIO-MGMT, die App fürs Handy des Administrators, sondern läuft auf den verwalteten Geräten.
 Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md).
 
-← [RIMPERIO-App](../README.md)
+← [RIMPERIO-MGMT](../README.md)
 
 ## Prinzip
 
@@ -25,8 +25,9 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   Debug-Schnittstelle. Ab Android 12 verbindet sich die App dafür mit „Debugging über WLAN“ des eigenen Handys – nur nachdem die
   Person zugestimmt, es selbst eingeschaltet und den angezeigten Code eingetragen hat. Danach schaltet sie das Debugging wieder aus
   und vergisst den Schlüssel. Die Verbindung verlässt das Handy nie.
-- **Volle Verwaltung ohne Zurücksetzen:** geht auf demselben Weg, wenn kein Konto und kein zweiter Benutzer im Weg ist. Hat sie
-  jemand am PC eingerichtet, gilt sie erst, wenn die Person in der App zustimmt.
+- **Volle Verwaltung ohne Zurücksetzen:** geht auf demselben Weg, und die Konten bleiben angemeldet. Android zählt nur Konten, deren
+  App aktiv ist; die App lässt diese Apps deshalb nach Rückfrage kurz ruhen (`pm disable-user`) und weckt sie danach. Ein Wecker auf dem
+  Handy tut das auch, wenn die Verbindung abreißt. Ein zweiter Bereich (Arbeitsprofil, Sicherer Ordner) muss vorher weg. Hat sie jemand am PC eingerichtet, gilt sie erst, wenn die Person in der App zustimmt.
 - **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
   geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die
@@ -114,16 +115,21 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 
 ## Version
 
-[Semantic Versioning](https://semver.org/lang/de/), unabhängig von der RIMPERIO-App: `version=MAJOR.MINOR.PATCH` in
+[Semantic Versioning](https://semver.org/lang/de/), unabhängig von RIMPERIO-MGMT: `version=MAJOR.MINOR.PATCH` in
 [`agent.properties`](agent.properties), für die Zusatz-App `sms=`. Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR.
 Bei jeder Änderung anheben, bei einer in `src/shared` beide – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab.
-Der Versionscode entsteht daraus (1.10.0 → 1010000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem
+Der Versionscode entsteht daraus (1.12.0 → 1012000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem
 Server beim Gerät.
+
+Auf `main` veröffentlicht die CI jede neue Version als eigenes Release: `mdm-v<Version>` und `sms-v<Version>`. RIMPERIO-MGMT bekommt
+dadurch kein Update. Dieselben Dateien hängen auch an jedem Release von RIMPERIO-MGMT, damit der Server sie immer findet. Die Namen
+`rimperio-mdm-….apk` und `rimperio-sms-….apk` bleiben, wie sie sind – daran erkennt sie der Server.
 
 ## Logo
 
-Symbol und Seitenkopf zeigen das RIMPERIO-Logo: `mipmap-xxxhdpi/ic_launcher_foreground.webp` (432 px, aus
-`../assets/icon/icon_foreground.png`) und `drawable-nodpi/logo.webp` (288 px, aus `../assets/icon/rimperio_logo.png`).
+Symbol und Seitenkopf zeigen das RIMPERIO-Logo in Grün mit einem Handy; das von RIMPERIO-MGMT ist blau mit Monitor. Erzeugt wird es mit
+`python3 ../scripts/logo/make_mdm_logo.py`: `mipmap-xxxhdpi/ic_launcher_foreground.webp` (432 px, aus
+`../assets/icon/mdm_icon_foreground.png`) und `drawable-nodpi/logo.webp` (288 px, aus `../assets/icon/mdm_logo.png`).
 Benachrichtigungen und einfarbige Symbole zeigen das Schild (`ic_agent.xml`), Android lässt dort nur eine Farbe zu.
 
 ## Freigabe durch Google
@@ -136,6 +142,6 @@ veröffentlicht: [Hinweise für Entwickler](https://developers.google.com/androi
 von einem registrierten Entwickler stammen. Sonst lassen sie sich nur noch mit einer Freischaltung am Handy oder per ADB installieren
 **und aktualisieren** – das träfe jedes Handy, das diese App von selbst aktualisiert. Zu tun, vorher und einmal:
 
-- Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` und `de.phytech.rimperio.sms` samt Signaturschlüssel eintragen, ebenso die
-  RIMPERIO-App als APK.
+- Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` und `de.phytech.rimperio.sms` samt Signaturschlüssel eintragen, ebenso
+  RIMPERIO-MGMT als APK.
 - Ohne Play-Konsole: Konto in der Android Developer Console. Kostenlos und ohne Ausweis für höchstens 50 Geräte, sonst einmalig 25 $.

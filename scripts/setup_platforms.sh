@@ -3,7 +3,7 @@
 # Datei:        scripts/setup_platforms.sh
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.15.23.30.00
+# Version:      2026.12.28.21.00.00
 #
 # Beschreibung: Erzeugt die Plattform-Ordner (android/, ios/) und richtet sie
 #               für RIMPERIO ein: App-Name, Berechtigungen (Internet, Kamera
@@ -32,7 +32,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-APP_NAME="RIMPERIO"
+APP_NAME="RIMPERIO-MGMT"
 
 # sed -i ist unter GNU und BSD/macOS verschieden — so geht es auf beiden.
 sedi() { sed -i.bak "$@" && rm -f "${@: -1}.bak"; }
@@ -109,7 +109,7 @@ if ! grep -q 'android:name=".SsoCallbackActivity"' "$MANIFEST"; then
             android:excludeFromRecents="true"\
             android:taskAffinity=""\
             android:theme="@android:style/Theme.Translucent.NoTitleBar">\
-            <intent-filter android:label="RIMPERIO">\
+            <intent-filter android:label="RIMPERIO-MGMT">\
                 <action android:name="android.intent.action.VIEW"/>\
                 <category android:name="android.intent.category.DEFAULT"/>\
                 <category android:name="android.intent.category.BROWSABLE"/>\

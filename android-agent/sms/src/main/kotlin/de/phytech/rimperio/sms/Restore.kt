@@ -2,8 +2,8 @@
  * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/Restore.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
- * Beschreibung: Zurückholen: Den Stand bringt „RIMPERIO Verwaltung“ (Door.kt), los geht es erst, wenn die Person auf „Zurückholen“ tippt (SmsActivity.kt).
+ * Version:      2026.12.28.21.00.00
+ * Beschreibung: Zurückholen: Den Stand bringt „RIMPERIO-MDM“ (Door.kt), los geht es erst, wenn die Person auf „Zurückholen“ tippt (SmsActivity.kt).
  */
 package de.phytech.rimperio.sms
 

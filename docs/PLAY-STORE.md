@@ -6,7 +6,7 @@ automatischen Build bis zu den Antworten in der Play Console.
 | | |
 |:--|:--|
 | **Paketname** | `de.phytech.rimperio_app` (nach dem ersten Upload nicht mehr änderbar) |
-| **App-Name** | RIMPERIO |
+| **App-Name** | RIMPERIO-MGMT |
 | **Datenschutzerklärung** | <https://github.com/Phydran6/RIMPERIO-App/blob/main/docs/DATENSCHUTZ.md> |
 | **Store-Grafiken** | [`store/`](../store/) – Beschreibung in [`store/README.md`](../store/README.md) |
 
@@ -134,8 +134,8 @@ Das Release (Tag `v<Version>`) enthält:
 
 | Datei | Wofür |
 |:--|:--|
-| `RIMPERIO-<Version>-<Code>.aab` | Play Console |
-| `RIMPERIO-<Version>.apk` | direkt aufs Handy installieren (Upload-Schlüssel, mit Selbst-Update) |
+| `RIMPERIO-MGMT-<Version>-<Code>.aab` | Play Console |
+| `RIMPERIO-MGMT-<Version>.apk` | direkt aufs Handy installieren (Upload-Schlüssel, mit Selbst-Update) |
 
 Im Protokoll des Schritts *Play-Store-Bundle (AAB) bauen* steht der
 Fingerabdruck der AAB – er muss zum Upload-Schlüssel in der Play Console
@@ -162,7 +162,7 @@ Der Versionscode muss höher sein als der zuletzt hochgeladene.
 
 ## 3. Hochladen
 
-[Play Console](https://play.google.com/console) → RIMPERIO →
+[Play Console](https://play.google.com/console) → RIMPERIO-MGMT →
 *Testen und veröffentlichen* → z. B. *Interner Test* → *Neuen Release
 erstellen* → `.aab` hochladen.
 
@@ -173,7 +173,7 @@ erstellen* → `.aab` hochladen.
 
 ```
 <de-DE>
-Erste Testversion von RIMPERIO.
+Erste Testversion von RIMPERIO-MGMT.
 </de-DE>
 ```
 
@@ -183,7 +183,7 @@ Erste Testversion von RIMPERIO.
 
 ### Texte
 
-**App-Name:** `RIMPERIO`
+**App-Name:** `RIMPERIO-MGMT`
 
 **Kurzbeschreibung** (max. 80 Zeichen):
 
@@ -191,7 +191,7 @@ Erste Testversion von RIMPERIO.
 
 **Vollständige Beschreibung:**
 
-> RIMPERIO ist die App zu deinem selbst gehosteten RIMPERIO-Server – Fernüberwachung und Verwaltung deiner Windows- und Linux-Geräte, jederzeit dabei.
+> RIMPERIO-MGMT ist die App zu deinem selbst gehosteten RIMPERIO-Server – Fernüberwachung und Verwaltung deiner Windows- und Linux-Geräte, jederzeit dabei.
 >
 > • Übersicht: Zustand aller Geräte auf einen Blick
 > • Geräte: Details, Status und Erreichbarkeit

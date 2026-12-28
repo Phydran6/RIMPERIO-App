@@ -95,7 +95,7 @@ class _MorePageState extends State<MorePage> {
     if (on && !granted) granted = await Notifications.requestPermission();
     if (on && !granted) {
       if (mounted) {
-        showInfo(context, 'Benachrichtigungen sind für RIMPERIO in den Systemeinstellungen blockiert.');
+        showInfo(context, 'Benachrichtigungen sind für RIMPERIO-MGMT in den Systemeinstellungen blockiert.');
       }
       return;
     }
