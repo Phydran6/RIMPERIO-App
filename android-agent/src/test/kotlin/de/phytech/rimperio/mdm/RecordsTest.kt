@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/RecordsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Prüfungen der Sicherung von Kontakten, Kalender, Anrufliste, SMS und Hintergrundbild: nichts doppelt, nichts ohne Zustimmung, und der Umzug.
  */
 package de.phytech.rimperio.mdm
@@ -157,6 +157,7 @@ class Removes : ShadowPackageInstaller() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecordsTest {
+    @get:org.junit.Rule val pages = ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val store = Store(context)
     private val shelves = listOf(ContactsContract.AUTHORITY, CalendarContract.AUTHORITY, CallLog.AUTHORITY).associateWith { Robolectric.setupContentProvider(Shelf::class.java, it) }
