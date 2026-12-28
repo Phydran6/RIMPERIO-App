@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.11.00.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -76,7 +76,7 @@ class Restart : BroadcastReceiver() {
     }
 }
 
-/** Android 10 und neuer fragt: ganzes Gerät oder nur ein Arbeitsprofil? */
+/** Android 10 und neuer fragt: ganzes Gerät oder nur ein Arbeitsprofil? Geht das Gewünschte nicht, bricht die Einrichtung ab. */
 class ProvisioningModeActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -84,9 +84,9 @@ class ProvisioningModeActivity : Activity() {
         val allowed = intent.getIntegerArrayListExtra("android.app.extra.PROVISIONING_ALLOWED_PROVISIONING_MODES")
         val wanted = if (extras?.getString("mode") == "work") DevicePolicyManager.PROVISIONING_MODE_MANAGED_PROFILE
             else DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE
-        val mode = if (allowed.isNullOrEmpty() || wanted in allowed) wanted else allowed.first()
-        setResult(RESULT_OK, Intent().putExtra(DevicePolicyManager.EXTRA_PROVISIONING_MODE, mode)
+        if (allowed.isNullOrEmpty() || wanted in allowed) setResult(RESULT_OK, Intent().putExtra(DevicePolicyManager.EXTRA_PROVISIONING_MODE, wanted)
             .putExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE, extras))
+        else setResult(RESULT_CANCELED)             // nie ersatzweise ein Arbeitsprofil
         finish()
     }
 }

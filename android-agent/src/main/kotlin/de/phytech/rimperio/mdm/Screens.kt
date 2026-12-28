@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.00.48.00
+ * Version:      2026.12.28.11.00.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -84,6 +84,7 @@ open class MainActivity : Activity() {
             told = ""
             if (!Setup.remember(store, it)) store.error = "Der Link ist unvollständig. Bitte noch einmal aus der Einladung öffnen."
         }
+        if (intent.data == Setup.REMOVE && inProfile()) confirmLeave()          // Bitte aus dem privaten Bereich; entscheiden muss die Person
         if (intent.getBooleanExtra("setup", false) && store.code.isNotEmpty() && managing) enroll()
         intent.getStringExtra("message")?.let {
             AlertDialog.Builder(this).setTitle(intent.getStringExtra("title")).setMessage(it).setPositiveButton("OK", null).show()
@@ -114,7 +115,11 @@ open class MainActivity : Activity() {
                 text("Firmen-Apps tragen einen kleinen Koffer im Symbol.")
                 button("Arbeitsprofil öffnen") { enter() }
             }
-            if (store.error.isEmpty()) return
+            if (store.error.isEmpty()) return page.card {
+                heading("Einladung für die Familie?")
+                text("Dafür braucht es kein Arbeitsprofil: Den Link aus der neuen Einladung öffnen oder hier einfügen. Die App meldet das Handy im privaten Bereich an und hilft danach, das Arbeitsprofil zu entfernen.")
+                button("Link einfügen", main = false) { askLink() }
+            }.let { }
         }
         problem(page, "Das hat nicht geklappt")
         if (notice.isNotEmpty()) page.card(R.color.good) { text(notice, R.color.ink) }
@@ -152,6 +157,7 @@ open class MainActivity : Activity() {
 
     private fun invitation(page: Page) {
         val host = Uri.parse(store.server).host.orEmpty()
+        val way = Setup.way(store)
         page.head("Gerät anmelden", if (store.org.isEmpty()) host else "${store.org} · $host")
         problem(page, "Das hat nicht geklappt")
         when {
@@ -167,7 +173,7 @@ open class MainActivity : Activity() {
                 discard(page)
             }
             // Erst der Server weiß, ob die Einladung ein Arbeitsprofil will.
-            store.channel.isEmpty() -> {
+            way == Setup.Way.ASK -> {
                 tell("app", if (Setup.hasProfile(this)) "Auf dem Gerät gibt es schon ein Arbeitsprofil." else "")
                 if (unreachable) page.card(R.color.bad) {
                     heading("Der Server ist nicht zu erreichen")
@@ -175,8 +181,16 @@ open class MainActivity : Activity() {
                     button("Noch einmal prüfen") { told = ""; unreachable = false; show() }
                 } else page.card { heading("Einladung wird geprüft"); busy() }
             }
-            store.channel == "app" -> plain(page)
-            store.channel == "owner" -> page.card(R.color.warn) {
+            way == Setup.Way.PLAIN -> plain(page)
+            way == Setup.Way.OUTDATED -> page.card(R.color.warn) {
+                tell("blocked", OUTDATED)
+                heading("Der Server braucht erst ein Update")
+                text(OUTDATED, R.color.ink)
+                text("Die Einladung bleibt gemerkt.")
+                button("Noch einmal prüfen") { told = ""; Setup.again(store); show() }
+                button("Anderen Link einfügen", main = false) { askLink() }
+            }
+            way == Setup.Way.OWNER -> page.card(R.color.warn) {
                 heading("Diese Einladung geht hier nicht")
                 text("Sie ist für ein vollständig verwaltetes Gerät. Das richtet man beim ersten Einschalten mit dem QR-Code ein.", R.color.ink)
                 button("Anderen Link einfügen", main = false) { askLink() }
@@ -207,12 +221,36 @@ open class MainActivity : Activity() {
             point("2", "Danach zeigt die App, welche Freigaben sie braucht. Sie entscheiden bei jeder einzeln.")
             button(if (store.error.isEmpty()) "Jetzt anmelden" else "Noch einmal versuchen") { enroll() }
         }
-        if (Setup.hasProfile(this)) page.card(R.color.warn) {
-            heading("Altes Arbeitsprofil")
-            text("Auf dem Gerät liegt noch ein Arbeitsprofil von früher. Es wird nicht gebraucht. Dort lässt es sich mit „Arbeitsprofil entfernen“ löschen.", R.color.ink)
-            button("Arbeitsprofil öffnen", main = false) { switchTo() }
-        }
+        leftover(page)
         sees(page)
+    }
+
+    /** Im privaten Bereich: Von einem früheren Versuch liegt noch ein Arbeitsprofil dieser App auf dem Handy. */
+    private fun leftover(page: Page) {
+        if (!Setup.hasProfile(this)) return
+        page.card(R.color.warn) {
+            heading("Altes Arbeitsprofil")
+            text("Auf dem Handy liegt noch ein Arbeitsprofil dieser App. ${if (store.enrolled) "Es wird nicht mehr gebraucht." else "Nach dem Anmelden wird es nicht mehr gebraucht."} " +
+                "Gelöscht wird nur, was darin liegt. Gehört es zu einer Firma, bitte behalten.", R.color.ink)
+            button("Arbeitsprofil entfernen", main = false) {
+                if (!runCatching { Setup.pass(this@MainActivity, Setup.REMOVE) }.getOrDefault(false)) switchTo()
+            }
+        }
+    }
+
+    /** Im Arbeitsprofil: Der Server ist jetzt für die Familie da und braucht es nicht mehr. */
+    private fun obsolete(page: Page) {
+        if (!inProfile() || !store.policy.optBoolean("obsolete")) return
+        page.card(R.color.warn) {
+            heading("Dieses Arbeitsprofil braucht es nicht mehr")
+            text("In der Familie läuft RIMPERIO im privaten Bereich. Beim Umzug meldet sich das Handy dort an, danach verschwindet das Arbeitsprofil mit den Apps darin. Private Apps und Daten bleiben, wie sie sind.", R.color.ink)
+            button("Jetzt umziehen") {
+                background {
+                    val left = runCatching { Setup.move(this@MainActivity) }.getOrElse { store.log("Umzug: $it"); Engine.explain(it) }
+                    if (left.isNotEmpty()) runOnUiThread { if (!isDestroyed) say("Ein Schritt von Hand", left) }
+                }
+            }
+        }
     }
 
     /** Noch kein eigenes Arbeitsprofil: einrichten – oder sagen, was im Weg ist. */
@@ -254,8 +292,7 @@ open class MainActivity : Activity() {
         thread {
             val error = runCatching { Setup.report(applicationContext, step, text) }.exceptionOrNull()?.also { store.log("Stand melden: ${it.message}") }
             val refused = (error as? Refused)?.takeIf { it.status == 403 }
-            // Sehr alte Server kennen die Adresse nicht. Sie kennen auch nur Arbeitsprofile.
-            if ((error as? Refused)?.status == 404 && store.code == code) store.channel = "work"
+            if ((error as? Refused)?.status == 404 && store.code == code) Setup.outdated(store)
             runOnUiThread {
                 if (isDestroyed || working || store.code != code) return@runOnUiThread
                 if (refused != null) { store.code = ""; store.error = refused.message.orEmpty() }
@@ -354,7 +391,8 @@ open class MainActivity : Activity() {
         val whole = dpm.isDeviceOwnerApp(packageName)
         page.head(store.org.ifEmpty { "RIMPERIO Verwaltung" }, if (whole) "Vollständig verwaltetes Gerät" else if (managing) "Arbeitsprofil auf Ihrem Gerät" else "Verwaltet, ohne Arbeitsprofil")
         family(page)
-        if (!managing) { waiting(page); grants(page) }
+        obsolete(page)
+        if (!managing) { leftover(page); waiting(page); grants(page) }
         val contact = store.lastContact
         val report = store.report
         val problems = report.keyList().count { report.optString(it).isNotEmpty() }
@@ -622,6 +660,11 @@ open class MainActivity : Activity() {
                     Leaving.leave(applicationContext)
                 }
             }.show()
+    }
+
+    private companion object {
+        const val OUTDATED = "Der RIMPERIO-Server sagt nicht, ob dieses Handy zur Familie oder zu einer Firma gehört. Ohne diese Angabe legt die App kein " +
+            "Arbeitsprofil an. Bitte den Server auf 0.84.0 oder neuer bringen."
     }
 }
 

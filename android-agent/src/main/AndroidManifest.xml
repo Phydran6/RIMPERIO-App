@@ -99,11 +99,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rimperio-mdm" android:host="enroll" />
             </intent-filter>
-            <!-- Offene Einladung aus dem privaten Bereich, siehe Setup.enter -->
+            <!-- Zwischen privatem Bereich und Arbeitsprofil: offene Einladung oder „bitte entfernen“, siehe Setup.pass -->
             <intent-filter>
                 <action android:name="de.phytech.rimperio.mdm.CONTINUE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="rimperio-mdm" android:host="enroll" />
+                <data android:scheme="rimperio-mdm" android:host="leave" />
             </intent-filter>
         </activity>
         <activity

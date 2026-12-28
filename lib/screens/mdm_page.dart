@@ -2,23 +2,21 @@
 // Datei:        lib/screens/mdm_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.20.00.00
+// Version:      2026.12.28.12.00.00
 //
 // Beschreibung: Mobilgeräte (MDM) — Liste mit Suche und Verstößen, Gerät mit
 //               Zustand, Regeln, Richtlinien, Apps, Verlauf und Fernbefehlen
-//               (sperren, Verloren-Modus, zurücksetzen …), Freigaben und
-//               Einladungen mit QR-Code. Family: Familiengeräte und Kindersicherung
+//               (sperren, Verloren-Modus, zurücksetzen …), Freigaben; Name und
+//               Person ändern. Family: Familiengeräte und Kindersicherung
 //               getrennt, dazu App-Sicherungen (ab Server 0.70.0). Quelle: /api/mdm
-//               (ab Server 0.65.0, Fähigkeit „mdm“). Richtlinien und Einrichtung stehen in der
-//               Weboberfläche.
+//               (ab Server 0.65.0, Fähigkeit „mdm“). Einladen: mdm_invite_page.dart.
+//               Richtlinien und Einrichtung stehen in der Weboberfläche.
 // ---------------------------------------------------------------------------
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'mdm_invite_page.dart';
 
 /// Im Thema sind Knöpfe so breit wie die Seite – hier stehen sie neben anderen.
 final _small = FilledButton.styleFrom(minimumSize: const Size(0, 40));
@@ -44,6 +42,7 @@ IconData _icon(Map d) => d['platform'] == 'ipados' ? Icons.tablet_mac_rounded : 
 String _size(num? v) => v == null || v < 1e6 ? '< 1 MB' : v < 1e9 ? '${(v / 1e6).round()} MB' : '${(v / 1e9).toStringAsFixed(1)} GB';
 
 typedef _Rows = List<Map<String, dynamic>>;
+typedef _Overview = ({_Rows devices, _Rows approvals, _Rows invites, String mode});
 
 class MdmPage extends StatefulWidget {
   const MdmPage({super.key});
@@ -56,7 +55,7 @@ class MdmPage extends StatefulWidget {
 }
 
 class _MdmPageState extends State<MdmPage> {
-  final _view = GlobalKey<AsyncViewState<(_Rows, _Rows, String)>>();
+  final _view = GlobalKey<AsyncViewState<_Overview>>();
   String _query = '';
   bool _onlyBad = false;
 
@@ -71,27 +70,29 @@ class _MdmPageState extends State<MdmPage> {
       floatingActionButton: s.isAdmin
           ? FloatingActionButton.extended(
               onPressed: () async {
-                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MdmInvitePage()));
+                await MdmInvitePage.open(context);
                 _view.currentState?.reload();
               },
               icon: const Icon(Icons.add_rounded),
               label: const Text('Gerät hinzufügen'))
           : null,
-      body: AsyncView<(_Rows, _Rows, String)>(
+      body: AsyncView<_Overview>(
         key: _view,
         load: () async {
+          Future<_Rows> list(bool wanted, String path, [Map<String, String>? query]) async =>
+              wanted ? ((await api.getRaw(path, query)) as List).cast<Map<String, dynamic>>() : <Map<String, dynamic>>[];
           final got = await Future.wait([
-            api.getRaw('/api/mdm/devices', {'status': 'enrolled'}),
-            if (s.isAdmin) api.getRaw('/api/mdm/approvals'),
+            list(true, '/api/mdm/devices', {'status': 'enrolled'}),
+            list(s.isAdmin, '/api/mdm/approvals'),
+            list(s.isAdmin && s.hasCapability('mdm-invite'), '/api/mdm/enrollments'),
           ]);
           final org = s.hasCapability('mdm-areas') ? await api.getJson('/api/mdm/org') : const <String, dynamic>{};
-          return ((got[0] as List).cast<Map<String, dynamic>>(), s.isAdmin ? (got[1] as List).cast<Map<String, dynamic>>() : <Map<String, dynamic>>[],
-              '${(org['settings'] as Map?)?['mode'] ?? ''}');
+          return (devices: got[0], approvals: got[1], invites: got[2].where(inviteOpen).toList(), mode: '${(org['settings'] as Map?)?['mode'] ?? ''}');
         },
         builder: (context, data, reload) {
-          final bad = data.$1.where((d) => d['compliance'] == 'violation').length;
+          final bad = data.devices.where((d) => d['compliance'] == 'violation').length;
           final q = _query.toLowerCase();
-          final shown = data.$1
+          final shown = data.devices
               .where((d) => !_onlyBad || d['compliance'] == 'violation')
               .where((d) => _child == null || (d['child'] != null) == _child)
               .where((d) => '${d['display_name']} ${d['user_name']} ${d['serial']} ${d['model']}'.toLowerCase().contains(q))
@@ -99,12 +100,22 @@ class _MdmPageState extends State<MdmPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
-              for (final c in data.$2) _Approval(c, onDone: reload),
-              if (data.$1.isEmpty)
+              for (final c in data.approvals) _Approval(c, onDone: reload),
+              if (data.invites.isNotEmpty)
+                ListTile(
+                    leading: const Icon(Icons.outgoing_mail),
+                    title: Text(data.invites.length == 1 ? 'Eine offene Einladung' : '${data.invites.length} offene Einladungen'),
+                    subtitle: Text('${data.invites.first['user_name'] ?? ''}: ${(data.invites.first['progress'] as Map?)?['label'] ?? ''}'.replaceFirst(RegExp('^: '), '')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await MdmInvitePage.open(context);
+                      await reload();
+                    }),
+              if (data.devices.isEmpty)
                 const EmptyState(
                     icon: Icons.phonelink_setup_rounded,
                     title: 'Noch kein Mobilgerät',
-                    text: 'Zuerst in der Weboberfläche einrichten: Mobilgeräte → Einrichtung.')
+                    text: 'Mit „Gerät hinzufügen“ das erste Handy oder Tablet einladen.')
               else ...[
                 TextField(
                     decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Name, Person oder Seriennummer'),
@@ -118,7 +129,7 @@ class _MdmPageState extends State<MdmPage> {
                               label: Text(bad == 1 ? 'Ein Verstoß' : '$bad Verstöße'),
                               selected: _onlyBad,
                               onSelected: (v) => setState(() => _onlyBad = v)))),
-                if (data.$3 == 'home')
+                if (data.mode == 'home')
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Wrap(spacing: 8, children: [
@@ -126,7 +137,7 @@ class _MdmPageState extends State<MdmPage> {
                         ChoiceChip(label: Text(label), selected: _child == value, onSelected: (_) => setState(() => _child = value)),
                     ]),
                   )
-                else if (data.$3 == 'company')
+                else if (data.mode == 'company')
                   Padding(padding: const EdgeInsets.only(top: 8), child: Text('Betriebsart: Enterprise', style: Theme.of(context).textTheme.bodySmall)),
                 const SizedBox(height: 8),
               ],
@@ -211,6 +222,7 @@ class MdmDevicePage extends StatelessWidget {
           final total = d['storage_total'] as num?, free = d['storage_free'] as num?;
           final facts = {
             'Person': d['user_name'],
+            'E-Mail': d['user_email'],
             'System': _system(d),
             'Sicherheitsstand': d['security_patch'],
             'Modell': d['model'],
@@ -226,7 +238,10 @@ class MdmDevicePage extends StatelessWidget {
               ListTile(
                   leading: Icon(_icon(d), size: 32),
                   title: Text('${d['display_name']}', style: Theme.of(context).textTheme.titleLarge),
-                  subtitle: Text('${d['status_label']}')),
+                  subtitle: Text('${d['status_label']}'),
+                  trailing: context.session.isAdmin
+                      ? IconButton(tooltip: 'Name und Person ändern', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(context, d, reload))
+                      : null),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Wrap(spacing: 6, runSpacing: 6, children: [
@@ -236,6 +251,28 @@ class MdmDevicePage extends StatelessWidget {
                   if (d['quarantine'] == true) const Pill('in Quarantäne', color: _amber),
                 ]),
               ),
+              if ('${d['convert'] ?? ''}'.isNotEmpty)
+                Card(
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Altes Arbeitsprofil', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 6),
+                      Text('${d['convert']}'),
+                      if (context.session.isAdmin) ...[
+                        const SizedBox(height: 12),
+                        FilledButton(
+                            style: _small,
+                            onPressed: () async {
+                              await MdmInvitePage.open(context, replaces: d);
+                              await reload();
+                            },
+                            child: const Text('Jetzt umstellen')),
+                      ],
+                    ]),
+                  ),
+                ),
               if ('${d['push_error'] ?? ''}'.isNotEmpty)
                 ListTile(leading: const Icon(Icons.warning_amber_rounded), title: const Text('Lässt sich nicht wecken'), subtitle: Text('${d['push_error']}')),
               for (final r in failed)
@@ -283,6 +320,19 @@ class MdmDevicePage extends StatelessWidget {
         },
       ),
     );
+  }
+
+  Future<void> _edit(BuildContext context, Map<String, dynamic> d, Future<void> Function() reload) async {
+    final api = context.session.api!;
+    final values = await showDialog<Map<String, String>>(
+        context: context, builder: (_) => _EditDialog(d, name: d['platform'] == 'android' && context.session.hasCapability('mdm-invite')));
+    if (values == null) return;
+    try {
+      await api.putJson('/api/mdm/devices/$id', values);
+      await reload();
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
   }
 
   static Future<void> _push(BuildContext context, String title, String path, List<Widget> Function(Object?) rows) =>
@@ -354,6 +404,55 @@ String _state(String v) => switch (v) {
       'canceled' => 'abgebrochen',
       _ => v,
     };
+
+/// Name des Geräts (nur Android – ein iPhone heißt, wie es am Gerät steht), Person, E-Mail, Notiz.
+class _EditDialog extends StatefulWidget {
+  final Map<String, dynamic> device;
+  final bool name;
+  const _EditDialog(this.device, {required this.name});
+  @override
+  State<_EditDialog> createState() => _EditDialogState();
+}
+
+class _EditDialogState extends State<_EditDialog> {
+  late final _fields = {
+    for (final (key, label) in [if (widget.name) ('name', 'Name des Geräts'), ('user_name', 'Person'), ('user_email', 'E-Mail'), ('note', 'Notiz')])
+      key: (label, TextEditingController(text: '${widget.device[key] ?? ''}')),
+  };
+
+  @override
+  void dispose() {
+    for (final f in _fields.values) {
+      f.$2.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Gerät bearbeiten'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final f in _fields.entries)
+              Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: TextField(
+                      controller: f.value.$2,
+                      keyboardType: f.key == 'user_email' ? TextInputType.emailAddress : null,
+                      minLines: 1,
+                      maxLines: f.key == 'note' ? 4 : 1,
+                      decoration: InputDecoration(labelText: f.value.$1))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+          FilledButton(
+              style: _small,
+              onPressed: () => Navigator.pop(context, {for (final f in _fields.entries) f.key: f.value.$2.text.trim()}),
+              child: const Text('Speichern')),
+        ],
+      );
+}
 
 /// Fragt die Angaben eines Befehls ab – die Felder nennt der Server.
 class _CommandDialog extends StatefulWidget {
@@ -527,150 +626,6 @@ class _RestoreDialogState extends State<_RestoreDialog> {
             onPressed: _parts['app']! || _parts['permissions']! || _parts['files']! ? () => Navigator.pop(context, _parts) : null,
             child: const Text('Wiederherstellen')),
       ],
-    );
-  }
-}
-
-/// Einladung anlegen; das neue Gerät liest den QR-Code vom Bildschirm ab.
-class MdmInvitePage extends StatefulWidget {
-  const MdmInvitePage({super.key});
-  @override
-  State<MdmInvitePage> createState() => _MdmInvitePageState();
-}
-
-class _MdmInvitePageState extends State<MdmInvitePage> {
-  static const _kinds = {
-    'apple': ('iPhone oder iPad', 'apple', 'device', 'company'),
-    'apple-own': ('Privates iPhone oder iPad', 'apple', 'device', 'personal'),
-    'android': ('Android, neu oder zurückgesetzt', 'android', 'owner', 'company'),
-    'android-own': ('Privates Android, Daten getrennt', 'android', 'work', 'personal'),
-    'android-app': ('Android, in Benutzung (ohne Arbeitsprofil)', 'android', 'app', 'personal'),
-  };
-  bool _home = false;
-
-  /// Ohne Arbeitsprofil erst ab Server 0.82.0. In der Familie ersetzt es das Arbeitsprofil:
-  /// Dort soll das eigene Handy so bleiben, wie es ist.
-  Iterable<MapEntry<String, (String, String, String, String)>> get _offered {
-    final plain = context.session.hasCapability('mdm-android-app');
-    return _kinds.entries.where((k) => switch (k.key) {
-          'android-app' => plain,
-          'android-own' => !(plain && _home),
-          _ => true,
-        });
-  }
-
-  String _kind = 'apple';
-  _Rows _children = const [];
-  int? _child;
-  final _name = TextEditingController();
-  bool _busy = false;
-  Map<String, dynamic>? _done;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadChildren());
-  }
-
-  /// Family: Das Gerät lässt sich gleich einem Kind zuordnen.
-  Future<void> _loadChildren() async {
-    final s = context.session;
-    if (!s.hasCapability('mdm-areas') || !s.hasCapability('family')) return;
-    try {
-      final got = await s.api!.getJson('/api/family');
-      if (!mounted || got['mode'] != 'home') return;
-      setState(() {
-        _home = true;
-        _children = (got['children'] as List).cast<Map<String, dynamic>>();
-        if (!_offered.any((k) => k.key == _kind)) _kind = 'android-app';
-      });
-    } catch (_) {
-      // Ohne Auswahl geht es auch: Das Gerät lässt sich später verbinden.
-    }
-  }
-
-  bool get _forChild => _children.isNotEmpty && const ['apple', 'android'].contains(_kind);
-
-  Future<void> _create() async {
-    setState(() => _busy = true);
-    final (_, platform, channel, owner) = _kinds[_kind]!;
-    final ownership = channel == 'app' && _home ? 'company' : owner;
-    try {
-      final got = await context.session.api!.postJson('/api/mdm/enrollments',
-          {'platform': platform, 'channel': channel, 'ownership': ownership, 'user_name': _name.text.trim(), if (_forChild && _child != null) 'child_id': _child});
-      if (mounted) setState(() => _done = got);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = _done;
-    final provisioning = d?['provisioning_qr'] as String?;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Gerät hinzufügen')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        if (d == null) ...[
-          RadioGroup<String>(
-            groupValue: _kind,
-            onChanged: (v) => setState(() => _kind = v!),
-            child: Column(children: [for (final k in _offered) RadioListTile(value: k.key, title: Text(k.value.$1))]),
-          ),
-          const SizedBox(height: 8),
-          if (_forChild) ...[
-            DropdownButtonFormField<int?>(
-                initialValue: _child,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Für wen?'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Familiengerät, ohne Kindersicherung')),
-                  for (final c in _children) DropdownMenuItem(value: c['id'] as int, child: Text('${c['name']} – mit Kindersicherung')),
-                ],
-                onChanged: (v) => setState(() => _child = v)),
-            const SizedBox(height: 12),
-          ],
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name der Person (freiwillig)')),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: _busy ? null : _create, child: const Text('Einladung anlegen')),
-        ] else ...[
-          Text(
-              provisioning != null
-                  ? 'Am neuen oder zurückgesetzten Gerät sechsmal auf „Willkommen“ tippen und diesen Code lesen.'
-                  : _kinds[_kind]!.$3 == 'app'
-                  ? 'Diesen Code mit der Kamera des Handys lesen, die App RIMPERIO MDM installieren und dort auf „Jetzt anmelden“ tippen. '
-                        'Es entsteht kein Arbeitsprofil, das Handy bleibt, wie es ist.'
-                  : 'Diesen Code mit der Kamera des Geräts lesen – oder den Link dort öffnen.',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-                color: Colors.white,
-                padding: const EdgeInsets.all(8),
-                child: Image.memory(base64Decode((provisioning ?? '${d['qr']}').split(',').last),
-                    width: 300, height: 300, filterQuality: FilterQuality.none, semanticLabel: 'QR-Code zum Anmelden')),
-          ),
-          const SizedBox(height: 16),
-          SelectableText('${d['url']}'),
-          TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: '${d['url']}'));
-                showInfo(context, 'Link kopiert.');
-              },
-              icon: const Icon(Icons.copy_rounded),
-              label: const Text('Link kopieren')),
-          Text('Der Code gilt sieben Tage und für ein Gerät.', style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 16),
-          OutlinedButton(onPressed: () => setState(() => _done = null), child: const Text('Weiteres Gerät')),
-        ],
-      ]),
     );
   }
 }

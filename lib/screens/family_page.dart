@@ -2,19 +2,20 @@
 // Datei:        lib/screens/family_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.22.30.00
+// Version:      2026.12.28.12.00.00
 //
 // Beschreibung: Familie (Kindersicherung) — Kinder mit Stand von heute, Pause,
 //               mehr Zeit, Lernzeit, freigeben, Wünsche entscheiden, Zeiten,
 //               Apps und Internet einstellen, Bildschirmzeit. Quelle:
-//               /api/family (ab Server 0.67.0, Fähigkeit „family“). Geräte
-//               verbindet ein Admin in der Weboberfläche.
+//               /api/family (ab Server 0.67.0, Fähigkeit „family“). Handys und
+//               Tablets lädt ein Admin hier ein, PCs verbindet die Weboberfläche.
 // ---------------------------------------------------------------------------
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'mdm_invite_page.dart';
 
 /// Im Thema sind Knöpfe so breit wie die Seite – hier stehen mehrere nebeneinander.
 final _small = FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14));
@@ -439,8 +440,16 @@ class _FamilyChildPageState extends State<FamilyChildPage> {
                     (v) => _save({'web': v}, reload)),
                 const SectionHeader('Geräte'),
                 if ((c['devices'] as List).isEmpty)
-                  const ListTile(title: Text('Noch kein Gerät'), subtitle: Text('Verbinden in der Weboberfläche: Mobilgeräte → Kindersicherung.')),
+                  const ListTile(title: Text('Noch kein Gerät'), subtitle: Text('PCs verbindet die Weboberfläche: Mobilgeräte → Kindersicherung.')),
                 for (final g in (c['devices'] as List).cast<Map>()) _device(g),
+                if (context.session.isAdmin && context.session.hasCapability('mdm'))
+                  ListTile(
+                      leading: const Icon(Icons.add_rounded),
+                      title: const Text('Handy oder Tablet hinzufügen'),
+                      onTap: () async {
+                        await MdmInvitePage.open(context, child: widget.id);
+                        await reload();
+                      }),
               ]),
             );
           },
