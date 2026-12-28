@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.27.20.00.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -235,19 +235,22 @@ class Apps(private val context: Context, private val store: Store) {
     }
 
     /** Neue Fassung dieser App. Danach startet Android sie neu ([Restart]). */
-    fun updateSelf(agent: JSONObject?, byHand: Boolean = false) {
-        if (agent == null || agent.optLong("version_code") <= BuildInfo.code(context)) return
+    fun updateSelf(agent: JSONObject?, byHand: Boolean = false) = renew(context.packageName, "agent.apk", agent, byHand)
+
+    /** Diese App oder ihre Zusatz-App ([Addon]) vom eigenen Server holen, wenn sie fehlt oder dort eine neuere liegt. */
+    fun renew(name: String, path: String, offer: JSONObject?, byHand: Boolean) {
+        if (offer == null || offer.optLong("version_code") <= (info(context, name)?.longVersionCode ?: 0)) return
         if (!managed && !byHand) {
             // Klappt es nicht still, steht in der App ein Knopf dafür. Nicht alle 15 Minuten neu laden.
-            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(context.packageName, agent.optLong("version_code")) }.isFailure) return
+            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(name, offer.optLong("version_code")) }.isFailure) return
         }
-        val file = File(context.cacheDir, "agent.apk")
+        val file = File(context.cacheDir, path)
         try {
-            Api(store).download("/api/mdm/android/agent.apk", file, agent.getString("sha256"))
-            store.log("Neue Fassung ${agent.optString("version")} wird installiert")
-            free(UserManager.DISALLOW_INSTALL_APPS) { install(context.packageName, file) }
+            Api(store).download("/api/mdm/android/$path", file, offer.getString("sha256"))
+            store.log("$path: Fassung ${offer.optString("version")} wird installiert")
+            free(UserManager.DISALLOW_INSTALL_APPS) { install(name, file) }
         } catch (error: Exception) {
-            store.log("Update der Verwaltung: ${error.message}")
+            store.log("$path: ${error.message}")
             if (byHand) throw error
         } finally {
             file.delete()
@@ -309,16 +312,22 @@ class Apps(private val context: Context, private val store: Store) {
 
         fun store(name: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$name")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        fun explain(status: Int, message: String?): String = when (status) {
-            PackageInstaller.STATUS_FAILURE_STORAGE -> "Zu wenig Speicherplatz"
-            PackageInstaller.STATUS_FAILURE_CONFLICT -> "Eine andere Fassung mit fremder Signatur ist installiert"
-            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Die App passt nicht zu diesem Gerät"
-            PackageInstaller.STATUS_FAILURE_INVALID -> "Die App-Datei ist ungültig"
-            PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android hat die Installation blockiert"
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät – bitte dort RIMPERIO Verwaltung öffnen"
-            PackageInstaller.STATUS_FAILURE_ABORTED -> "Am Gerät abgebrochen"
-            else -> "Installation fehlgeschlagen"
-        } + if (message.isNullOrBlank()) "" else " ($message)"
+        const val PROTECT = "Google Play Protect lässt die Installation nicht zu"
+
+        fun explain(status: Int, message: String?): String {
+            val text = when (status) {
+                PackageInstaller.STATUS_FAILURE_STORAGE -> "Zu wenig Speicherplatz"
+                PackageInstaller.STATUS_FAILURE_CONFLICT -> "Eine andere Fassung mit fremder Signatur ist installiert"
+                PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Die App passt nicht zu diesem Gerät"
+                PackageInstaller.STATUS_FAILURE_INVALID -> "Die App-Datei ist ungültig"
+                PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android hat die Installation blockiert"
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät – bitte dort RIMPERIO Verwaltung öffnen"
+                // Auch das Nein der App-Prüfung meldet Android als „abgebrochen“.
+                PackageInstaller.STATUS_FAILURE_ABORTED -> return if ("VERIFICATION" in message.orEmpty()) PROTECT else "Am Gerät abgebrochen"
+                else -> "Installation fehlgeschlagen"
+            }
+            return if (message.isNullOrBlank()) text else "$text ($message)"
+        }
 
         /** Vorgaben für Apps: JSON in die Form bringen, die Android dafür kennt. */
         fun bundle(values: JSONObject): Bundle {

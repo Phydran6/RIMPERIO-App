@@ -2,7 +2,7 @@
 // Datei:        test/app_update_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.15.00.00
+// Version:      2026.12.28.20.19.00
 //
 // Beschreibung: App-Update: Versionen lesen und vergleichen, Release von
 //               GitHub auswerten (APK, Prüfsumme, Versionscode), tägliche
@@ -137,12 +137,13 @@ void main() {
             'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/RIMPERIO-$tag.$abi.apk',
             'digest': 'sha256:${abi == 'arm64-v8a' ? 'a64' : 'a32'}',
           },
-        // Verwaltungs-App (MDM) im selben Release - gehört nicht zu dieser App.
-        {
-          'name': 'rimperio-mdm-1.0.0.apk',
-          'size': 1000000,
-          'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/rimperio-mdm-1.0.0.apk',
-        },
+        // Verwaltungs-App (MDM) und ihre Zusatz-App im selben Release - gehören nicht zu dieser App.
+        for (final name in ['rimperio-mdm-1.0.0.apk', 'rimperio-sms-1.0.0.apk'])
+          {
+            'name': name,
+            'size': 1000000,
+            'browser_download_url': 'https://github.com/$appRepo/releases/download/v$tag/$name',
+          },
       ];
       return j;
     }
@@ -162,6 +163,13 @@ void main() {
       // Gemerkter Stand behält alle APKs
       final back = AppRelease.fromJson(jsonDecode(jsonEncode(r.toJson())) as Map<String, dynamic>);
       expect(back.forAbis(['arm64-v8a']).apkName, 'RIMPERIO-0.8.0.arm64-v8a.apk');
+    });
+
+    test('was die Dateien sind, gehört nicht in die Notizen', () {
+      expect(
+          cleanNotes('Version **0.8.0**\n\n- `RIMPERIO-0.8.0.apk` — direkt aufs Handy\n- `rimperio-mdm-1.0.0.apk` — Verwaltungs-App\n'
+              '- `rimperio-sms-1.0.0.apk` — Zusatz-App\n\n* Neu: `SMS` sichern'),
+          '• Neu: SMS sichern');
     });
 
     test('ältere Releases nur mit Universal-APK', () {

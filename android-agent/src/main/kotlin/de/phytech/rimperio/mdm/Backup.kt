@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.01.00
+ * Version:      2026.12.28.20.19.00
  * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -112,7 +112,12 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         val fresh = mutableListOf<String>()
         val out = JSONObject()
         for (record in rules?.optJSONArray("data").strings().mapNotNull { Record.of(it) }) {
-            if (record.obstacle().isEmpty() && saves.state(record.key) != Saves.OK) continue
+            val obstacle = record.obstacle(context)
+            if (obstacle.isNotEmpty()) {            // kein Fehler: Hier gibt es das nicht. Der Server zeigt, warum.
+                out.put(record.key, JSONObject().put("count", 0).put("error", obstacle))
+                continue
+            }
+            if (saves.state(record.key) != Saves.OK) continue
             val row = JSONObject()
             try {
                 val found = Records(context, store).save(record)
@@ -129,9 +134,9 @@ class Backup(private val context: Context, private val store: Store = Store(cont
 
     private fun failure(name: String, title: String, text: String) = JSONObject().put("package", name).put("name", title).put("text", text.take(300))
 
-    /** Was die Person installiert hat. Vorinstalliertes bringt das Gerät selbst wieder mit. */
+    /** Was die Person installiert hat. Vorinstalliertes bringt das Gerät selbst wieder mit, die eigenen Apps kommen von der Verwaltung. */
     private fun candidates(): List<PackageInfo> = manager.getInstalledPackages(PackageManager.GET_PERMISSIONS)
-        .filter { !Apps.system(it) && it.packageName != context.packageName && it.applicationInfo?.sourceDir != null }
+        .filter { !Apps.system(it) && it.packageName !in listOf(context.packageName, Addon.NAME) && it.applicationInfo?.sourceDir != null }
 
     private fun label(app: PackageInfo) = app.applicationInfo?.loadLabel(manager)?.toString().orEmpty().ifEmpty { app.packageName }.take(200)
 
