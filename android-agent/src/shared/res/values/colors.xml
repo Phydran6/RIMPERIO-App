@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Grund hinter dem Logo, wie in pubspec.yaml (adaptive_icon_background) -->
-    <color name="icon">#030B1A</color>
+    <!-- Grund hinter dem Logo, gerechnet von scripts/logo/make_mdm_logo.py -->
+    <color name="icon">#022110</color>
     <!-- Oberfläche, hell. Dunkel: values-night -->
     <color name="page">#F4F5F8</color>
     <color name="card">#FFFFFF</color>

@@ -2,7 +2,7 @@
  * Datei:        android-agent/sms/src/main/kotlin/de/phytech/rimperio/sms/SmsActivity.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Die einzige Seite dieser App: SMS zum Sichern freigeben, und auf Wunsch einen gesicherten Stand eintragen.
  */
 package de.phytech.rimperio.sms
@@ -87,7 +87,7 @@ class SmsActivity : Activity() {
 
     /** Sind die SMS eingetragen, bekommt die App von vorher ihre Aufgabe gleich zurück. */
     private fun next() {
-        // RIMPERIO Verwaltung hat nach der Erlaubnis gefragt: Jetzt ist sie da, also zurück.
+        // RIMPERIO-MDM hat nach der Erlaubnis gefragt: Jetzt ist sie da, also zurück.
         if (allowed && intent.getBooleanExtra("allow", false)) return finish()
         if (!Restore.running && Role.parts(this) && Role.held(this)) {
             val before = Restore.before(this)
@@ -116,16 +116,16 @@ class SmsActivity : Activity() {
 
     private fun alone(page: Page) {
         page.head("RIMPERIO SMS", "Zusatz-App zum Sichern von SMS")
-        page.card { text("Diese App gehört zu „RIMPERIO Verwaltung“ und tut allein nichts. Ohne sie kann sie weg.", R.color.ink) }
+        page.card { text("Diese App gehört zu „RIMPERIO-MDM“ und tut allein nichts. Ohne sie kann sie weg.", R.color.ink) }
         page.button("Diese App entfernen", main = false) { startActivity(Intent(Intent.ACTION_DELETE, self())) }
     }
 
     private fun ask(page: Page) {
-        page.head("SMS mitsichern?", "Zusatz-App von RIMPERIO Verwaltung")
+        page.head("SMS mitsichern?", "Zusatz-App von RIMPERIO-MDM")
         page.card {
             text("Damit SMS in die Sicherung kommen, braucht diese App die Erlaubnis, sie zu lesen.", R.color.ink)
             point("✓", "Gesichert werden SMS aus Eingang und Gesendet: Nummer, Text und Zeit.", R.color.good)
-            point("✓", "Sie gehen nur an „RIMPERIO Verwaltung“ auf diesem Handy und von dort auf den RIMPERIO-Server Ihrer Familie. Dort liegen sie verschlüsselt, zu sehen ist nur ihre Anzahl.", R.color.good)
+            point("✓", "Sie gehen nur an „RIMPERIO-MDM“ auf diesem Handy und von dort auf den RIMPERIO-Server Ihrer Familie. Dort liegen sie verschlüsselt, zu sehen ist nur ihre Anzahl.", R.color.good)
             point("–", "Diese App hat keinen Zugang zum Internet und kann keine SMS verschicken. Android fragt trotzdem nach „senden und ansehen“, weil beides zusammengehört.", R.color.soft)
             point("–", "Nicht dabei: Bilder in Nachrichten (MMS) und Chats wie WhatsApp.", R.color.soft)
         }
@@ -141,12 +141,12 @@ class SmsActivity : Activity() {
     }
 
     private fun fine(page: Page) {
-        page.head("RIMPERIO SMS", "Zusatz-App von RIMPERIO Verwaltung")
+        page.head("RIMPERIO SMS", "Zusatz-App von RIMPERIO-MDM")
         page.card(R.color.good) {
             point("✓", "SMS sind für die Sicherung freigegeben.", R.color.good)
-            text("Ausschalten: in „RIMPERIO Verwaltung“ unter „Sicherung“.")
+            text("Ausschalten: in „RIMPERIO-MDM“ unter „Sicherung“.")
         }
-        page.button("RIMPERIO Verwaltung öffnen", main = false) { packageManager.getLaunchIntentForPackage(Door.AGENT)?.let { startActivity(it) }; finish() }
+        page.button("RIMPERIO-MDM öffnen", main = false) { packageManager.getLaunchIntentForPackage(Door.AGENT)?.let { startActivity(it) }; finish() }
     }
 
     private fun ready(page: Page) {
@@ -188,7 +188,7 @@ class SmsActivity : Activity() {
         val before = Restore.before(this)
         page.head("Fertig", "SMS: ${Restore.result}")
         if (returning) page.card {
-            text("Android setzt jetzt Ihre SMS-App wieder ein. Das dauert ein paar Sekunden. Danach geht es in „RIMPERIO Verwaltung“ weiter.", R.color.ink)
+            text("Android setzt jetzt Ihre SMS-App wieder ein. Das dauert ein paar Sekunden. Danach geht es in „RIMPERIO-MDM“ weiter.", R.color.ink)
             busy()
         } else if (before.isNotEmpty() && Role.holder(this) != before) page.card(R.color.warn) {
             heading("Ihre SMS-App ist gerade eine andere")

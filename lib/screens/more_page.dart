@@ -2,7 +2,7 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.27.14.45.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
@@ -94,7 +94,7 @@ class _MorePageState extends State<MorePage> {
     if (on && !granted) granted = await Notifications.requestPermission();
     if (on && !granted) {
       if (mounted) {
-        showInfo(context, 'Benachrichtigungen sind für RIMPERIO in den Systemeinstellungen blockiert.');
+        showInfo(context, 'Benachrichtigungen sind für RIMPERIO-MGMT in den Systemeinstellungen blockiert.');
       }
       return;
     }

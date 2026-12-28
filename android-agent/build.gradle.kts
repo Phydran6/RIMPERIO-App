@@ -2,8 +2,8 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
- * Beschreibung: Bau der Verwaltungs-App (Zusatz-App für SMS: sms/build.gradle.kts). Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie die RIMPERIO-App (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
+ * Version:      2026.12.28.21.00.00
+ * Beschreibung: Bau der Verwaltungs-App (Zusatz-App für SMS: sms/build.gradle.kts). Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie RIMPERIO-MGMT (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
 
