@@ -2,7 +2,7 @@
 // Datei:        test/mdm_backup_test.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Sicherungen der Handys gegen einen simulierten Server: „Alles
 //               sichern“ und einzelne Schalter, Zustand je Handy, jetzt
@@ -149,7 +149,7 @@ Object? _route(http.Request r) {
         'reason': '', 'same_person': same, 'manual': true, 'apps': {'count': 1, 'size': 50000000}, 'files': {'count': 1, 'size': 2400000}, 'running': order,
         'data': [
           {..._version(40, 'contacts', 'ein Kontakt', 1), 'possible': same},
-          if (!same) {..._version(42, 'sms', '318 SMS', 1), 'label': 'SMS', 'possible': false, 'reason': 'Braucht „RIMPERIO-MDM“ ab 1.11.0.'},
+          if (!same) {..._version(42, 'sms', '318 SMS', 1), 'label': 'SMS', 'possible': false, 'reason': 'Braucht „MDM RIMPERIO“ ab 1.11.0.'},
           {..._version(41, 'settings', '41 Einstellungen', 1), 'label': 'Einstellungen', 'possible': true},
         ],
       };
@@ -376,7 +376,7 @@ void main() {
     final contacts = t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Kontakte'));
     expect((contacts.value, contacts.onChanged), (false, null));
     expect(find.textContaining('Nur auf ein Handy derselben Person.'), findsOneWidget);
-    expect(find.text('Braucht „RIMPERIO-MDM“ ab 1.11.0.'), findsOneWidget);     // den Grund nennt der Server
+    expect(find.text('Braucht „MDM RIMPERIO“ ab 1.11.0.'), findsOneWidget);     // den Grund nennt der Server
     expect(t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Einstellungen')).value, isTrue);
   });
 

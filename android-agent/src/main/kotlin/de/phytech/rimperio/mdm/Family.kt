@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Family.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Kindersicherung: Plan durchsetzen, Bildschirmzeit zählen, neue Apps zurückhalten – auch ohne Netz.
  */
 package de.phytech.rimperio.mdm
@@ -279,7 +279,7 @@ object Family {
     private fun warn(context: Context, now: Verdict) {
         val rest = listOfNotNull(now.left, if (now.until > 0) ((now.until - Instant.now().epochSecond + 59) / 60).toInt() else null).minOrNull() ?: return
         val step = if (rest <= 5) 5 else if (rest <= 10) 10 else 0
-        if (step != 0 && (warned == 0 || step < warned)) Notify.family(context, "Noch $rest Minuten", "Danach ist Schluss. In „RIMPERIO-MDM“ kannst du nach mehr Zeit fragen.")
+        if (step != 0 && (warned == 0 || step < warned)) Notify.family(context, "Noch $rest Minuten", "Danach ist Schluss. In „MDM RIMPERIO“ kannst du nach mehr Zeit fragen.")
         warned = step
     }
 

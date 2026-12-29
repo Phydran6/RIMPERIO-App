@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_controls_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.23.20.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Einstellungen eines Android-Handys aus der Ferne: sehen, ändern,
 //               festhalten, auf andere Handys übertragen; was dafür am Handy
@@ -412,7 +412,7 @@ class MdmUnlockHelp extends StatelessWidget {
             child: Text('Einmal am Handy, danach nie wieder. Nichts wird gelöscht, und es ist kein Eingriff ins System. Die Person am Handy stimmt vorher zu.'),
           ),
           if (access['on_phone'] == true) ...[
-            step(1, 'Am Handy die App „RIMPERIO-MDM“ öffnen.'),
+            step(1, 'Am Handy die App „MDM RIMPERIO“ öffnen.'),
             step(2, '„Alle Einstellungen freischalten“ antippen und zustimmen.'),
             step(3, 'Den Schritten folgen. Das Handy muss dafür im WLAN sein, und es dauert ungefähr zwei Minuten.'),
           ] else
@@ -429,14 +429,14 @@ class MdmUnlockHelp extends StatelessWidget {
                 'Das Handy wird dafür nicht zurückgesetzt. Ihre Konten bleiben angemeldet. Ein Arbeitsprofil oder „Sicherer Ordner“ muss aber vorher weg.'),
           ),
           if (access['on_phone'] == true) ...[
-            step(1, 'Am Handy in „RIMPERIO-MDM“ auf „${level == 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten'}“ tippen.'),
+            step(1, 'Am Handy in „MDM RIMPERIO“ auf „${level == 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten'}“ tippen.'),
             step(2, '„Volle Verwaltung gleich mit einrichten“ ankreuzen und zustimmen.'),
             step(3, 'Die App pausiert kurz die Apps, zu denen Konten gehören, und weckt sie danach wieder.'),
           ],
         ],
         if (missing.isNotEmpty) ...[
           head('Am Handy noch erlauben'),
-          const Padding(padding: EdgeInsets.only(top: 6), child: Text('In „RIMPERIO-MDM“ unter „Freigaben“ einschalten:')),
+          const Padding(padding: EdgeInsets.only(top: 6), child: Text('In „MDM RIMPERIO“ unter „Freigaben“ einschalten:')),
           for (final g in missing)
             ListTile(contentPadding: EdgeInsets.zero, dense: true, leading: const Icon(Icons.circle_outlined, size: 18), title: Text('${g['title']}'), subtitle: Text('${g['text']}')),
         ],

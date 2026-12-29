@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -213,7 +213,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         if (app && current != null && Apps.system(current) && newer) throw Problem("Diese App gehört zum Gerät und lässt sich nicht zurücksetzen")
         if (!app && current == null) throw Problem("Die App ist nicht installiert")
         val data = found.optJSONObject("data").takeIf { files }
-        if (data != null && !access()) throw Problem("Für die Dateien fehlt der Dateizugriff. Am Gerät in RIMPERIO-MDM einschalten")
+        if (data != null && !access()) throw Problem("Für die Dateien fehlt der Dateizugriff. Am Gerät in MDM RIMPERIO einschalten")
 
         val folder = File(context.cacheDir, "zurueck").apply { deleteRecursively(); mkdirs() }
         try {

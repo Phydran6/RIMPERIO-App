@@ -2,7 +2,7 @@
 // Datei:        lib/main.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Einstieg. Je nach Sitzungszustand: Einrichtung → Anmeldung →
 //               Sperrbildschirm (Biometrie) → App. Beim Zurückkehren nach
@@ -68,7 +68,7 @@ class _RimperioAppState extends State<RimperioApp> with WidgetsBindingObserver {
     return SessionScope(
       session: widget.session,
       child: MaterialApp(
-        title: 'RIMPERIO-MGMT',
+        title: 'MGMT RIMPERIO',
         debugShowCheckedModeBanner: false,
         theme: RimTheme.dark(),
         locale: const Locale('de'),

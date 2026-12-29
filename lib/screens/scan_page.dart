@@ -2,7 +2,7 @@
 // Datei:        lib/screens/scan_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: QR-Code-Anmeldung. Kamera auf den Code aus der Weboberfläche
 //               halten → Server übernehmen und Einmal-Token gegen eine
@@ -189,7 +189,7 @@ class _CameraError extends StatelessWidget {
           const SizedBox(height: 16),
           Text(
             denied
-                ? 'Kein Zugriff auf die Kamera. Bitte in den Systemeinstellungen für RIMPERIO-MGMT erlauben.'
+                ? 'Kein Zugriff auf die Kamera. Bitte in den Systemeinstellungen für MGMT RIMPERIO erlauben.'
                 : 'Kamera nicht verfügbar (${error.errorCode.name}).',
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70),

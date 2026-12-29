@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Screens.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Oberfläche der Verwaltungs-App: einrichten, Stand sehen, Apps holen, Apps und Bilder wiederherstellen, Verwaltung beenden.
  */
 package de.phytech.rimperio.mdm
@@ -117,7 +117,7 @@ open class MainActivity : Activity() {
     }
 
     private fun welcome(page: Page) {
-        page.head("RIMPERIO-MDM", if (managing) "Noch nicht angemeldet" else "Verbindet dieses Gerät mit Ihrer Firma oder Familie")
+        page.head("MDM RIMPERIO", if (managing) "Noch nicht angemeldet" else "Verbindet dieses Gerät mit Ihrer Firma oder Familie")
         if (Setup.hasProfile(this)) {
             page.card(R.color.good) {
                 heading("Das Arbeitsprofil ist da")
@@ -332,7 +332,7 @@ open class MainActivity : Activity() {
 
     private fun failedSwitch(error: Throwable) {
         store.log("Wechsel ins Arbeitsprofil: $error")
-        AlertDialog.Builder(this).setTitle("Das geht gerade nicht").setMessage("Bitte die App „RIMPERIO-MDM“ mit dem Koffer im Symbol öffnen. " +
+        AlertDialog.Builder(this).setTitle("Das geht gerade nicht").setMessage("Bitte die App „MDM RIMPERIO“ mit dem Koffer im Symbol öffnen. " +
             "Ist das Arbeitsprofil pausiert, zuerst wieder einschalten.").setPositiveButton("OK", null).show()
     }
 
@@ -403,7 +403,7 @@ open class MainActivity : Activity() {
     // --- Angemeldet -----------------------------------------------------------------------------
     private fun status(page: Page) {
         val whole = Setup.owner(this)
-        page.head(store.org.ifEmpty { "RIMPERIO-MDM" }, if (whole) "Vollständig verwaltetes Gerät" else if (managing) "Arbeitsprofil auf Ihrem Gerät" else "Verwaltet, ohne Arbeitsprofil")
+        page.head(store.org.ifEmpty { "MDM RIMPERIO" }, if (whole) "Vollständig verwaltetes Gerät" else if (managing) "Arbeitsprofil auf Ihrem Gerät" else "Verwaltet, ohne Arbeitsprofil")
         family(page)
         obsolete(page)
         consent(page)
@@ -447,7 +447,7 @@ open class MainActivity : Activity() {
         if (waiting.isEmpty() && agent == null) return
         page.card(R.color.warn) {
             heading("Wartet auf Sie")
-            if (agent != null) task("RIMPERIO-MDM ${agent.optString("version")}", "Neue Fassung dieser App", "Aktualisieren") {
+            if (agent != null) task("MDM RIMPERIO ${agent.optString("version")}", "Neue Fassung dieser App", "Aktualisieren") {
                 Apps(applicationContext, store).updateSelf(agent, byHand = true)
             }
             for (entry in waiting) {
@@ -551,7 +551,7 @@ open class MainActivity : Activity() {
                 text(grant.title, R.color.ink, 16f, 16).typeface = Box.MEDIUM
                 text(grant.why, size = 14f, top = 2)
                 button("Einschalten", main = false) {
-                    runCatching { grant.open(this@MainActivity) }.onFailure { say("Das geht hier nicht", "Bitte in den Einstellungen des Geräts bei „RIMPERIO-MDM“ einschalten.") }
+                    runCatching { grant.open(this@MainActivity) }.onFailure { say("Das geht hier nicht", "Bitte in den Einstellungen des Geräts bei „MDM RIMPERIO“ einschalten.") }
                 }
             }
             for (grant in given) point("✓", grant.title, R.color.good)

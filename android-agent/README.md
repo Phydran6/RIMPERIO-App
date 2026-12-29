@@ -1,10 +1,10 @@
-# RIMPERIO-MDM
+# MDM RIMPERIO
 
 Verwaltungs-App (Device Policy Controller) für Android-Geräte, die ein [RIMPERIO-Server](https://github.com/Phydran6/RIMPERIO-Server)
-verwaltet. Sie ist **nicht** RIMPERIO-MGMT, die App fürs Handy des Administrators, sondern läuft auf den verwalteten Geräten.
+verwaltet. Sie ist **nicht** MGMT RIMPERIO, die App fürs Handy des Administrators, sondern läuft auf den verwalteten Geräten.
 Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md).
 
-← [RIMPERIO-MGMT](../README.md)
+← [MGMT RIMPERIO](../README.md)
 
 ## Prinzip
 
@@ -45,7 +45,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **SMS sichert die normale Fassung nicht.** Mit `READ_SMS` und `RECEIVE_SMS` kann Google Play Protect die Installation aus Browser, Messenger
   oder Dateimanager sperren ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)); so geschehen bei 1.14.0. Der Code
   bleibt für eine spätere Fassung im Play Store: `./gradlew -Psms assembleRelease` nimmt `src/sms/AndroidManifest.xml` dazu. Im Release ist er nie
-  eingeschaltet, die CI prüft das. Eine zweite App gibt es dafür nicht (Wunsch des Besitzers: höchstens RIMPERIO-MGMT und RIMPERIO-MDM).
+  eingeschaltet, die CI prüft das. Eine zweite App gibt es dafür nicht (Wunsch des Besitzers: höchstens MGMT RIMPERIO und MDM RIMPERIO).
 - **Das Handy bleibt kühl.** Die Sicherung läuft mit niedrigem Vorrang und macht Pause, solange der Akku 40 °C oder mehr hat oder Android
   drosselt. Die Richtlinie wird nur neu angewendet, wenn sich an ihr etwas geändert hat; was ein Gerät ablehnt, versucht die App stündlich.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
@@ -115,19 +115,19 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 
 ## Version
 
-[Semantic Versioning](https://semver.org/lang/de/), unabhängig von RIMPERIO-MGMT: `version=MAJOR.MINOR.PATCH` in
+[Semantic Versioning](https://semver.org/lang/de/), unabhängig von MGMT RIMPERIO: `version=MAJOR.MINOR.PATCH` in
 [`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR.
 Bei jeder Änderung anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab.
 Der Versionscode entsteht daraus (1.12.0 → 1012000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem
 Server beim Gerät.
 
-Auf `main` veröffentlicht die CI jede neue Version als eigenes Release: `mdm-v<Version>` und `sms-v<Version>`. RIMPERIO-MGMT bekommt
-dadurch kein Update. Dieselben Dateien hängen auch an jedem Release von RIMPERIO-MGMT, damit der Server sie immer findet. Die Namen
+Auf `main` veröffentlicht die CI jede neue Version als eigenes Release: `mdm-v<Version>` und `sms-v<Version>`. MGMT RIMPERIO bekommt
+dadurch kein Update. Dieselben Dateien hängen auch an jedem Release von MGMT RIMPERIO, damit der Server sie immer findet. Die Namen
 `rimperio-mdm-….apk` und `rimperio-sms-….apk` bleiben, wie sie sind – daran erkennt sie der Server.
 
 ## Logo
 
-Symbol und Seitenkopf zeigen das RIMPERIO-Logo in Grün mit einem Handy; das von RIMPERIO-MGMT ist blau mit Monitor. Erzeugt wird es mit
+Symbol und Seitenkopf zeigen das RIMPERIO-Logo in Grün mit einem Handy; das von MGMT RIMPERIO ist blau mit Monitor. Erzeugt wird es mit
 `python3 ../scripts/logo/make_mdm_logo.py`: `mipmap-xxxhdpi/ic_launcher_foreground.webp` (432 px, aus
 `../assets/icon/mdm_icon_foreground.png`) und `drawable-nodpi/logo.webp` (288 px, aus `../assets/icon/mdm_logo.png`).
 Benachrichtigungen und einfarbige Symbole zeigen das Schild (`ic_agent.xml`), Android lässt dort nur eine Farbe zu.
@@ -143,5 +143,5 @@ von einem registrierten Entwickler stammen. Sonst lassen sie sich nur noch mit e
 **und aktualisieren** – das träfe jedes Handy, das diese App von selbst aktualisiert. Zu tun, vorher und einmal:
 
 - Mit Play-Konsole: dort zusätzlich `de.phytech.rimperio.mdm` samt Signaturschlüssel eintragen, ebenso
-  RIMPERIO-MGMT als APK.
+  MGMT RIMPERIO als APK.
 - Ohne Play-Konsole: Konto in der Android Developer Console. Kostenlos und ohne Ausweis für höchstens 50 Geräte, sonst einmalig 25 $.

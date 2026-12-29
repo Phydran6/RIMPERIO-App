@@ -12,7 +12,7 @@ dann mergen. Gemergt wird über die API:
 gh api -X PUT repos/Phydran6/RIMPERIO-App/pulls/<NR>/merge -f merge_method=merge
 ```
 
-Der Prod-Server des Besitzers nimmt RIMPERIO-MDM nur mit dessen Unterschrift
+Der Prod-Server des Besitzers nimmt MDM RIMPERIO nur mit dessen Unterschrift
 (RIMPERIO-Server: `docs/security/release-signing.md`). Claude unterschreibt nie
 und fügt keine `release-manifest.txt.sig` an Releases an.
 
@@ -23,8 +23,8 @@ nicht automatisch geprüft (von Hand über „Run workflow“ möglich).
 
 ## Zwei Apps
 
-- **RIMPERIO-MGMT** (`lib/`, Flutter): die App fürs eigene Handy. Tag `v<Version>`.
-- **RIMPERIO-MDM** (`android-agent/`, Kotlin): läuft auf verwalteten Geräten. Tag `mdm-v<Version>`,
+- **MGMT RIMPERIO** (`lib/`, Flutter): die App fürs eigene Handy. Tag `v<Version>`.
+- **MDM RIMPERIO** (`android-agent/`, Kotlin): läuft auf verwalteten Geräten. Tag `mdm-v<Version>`,
   Version in `android-agent/agent.properties`.
 
 Wunsch des Besitzers: **höchstens diese zwei Apps.** Neue Funktionen kommen in eine der beiden, nie in eine

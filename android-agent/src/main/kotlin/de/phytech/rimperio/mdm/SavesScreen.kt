@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/SavesScreen.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Seiten zur Sicherung (nur Family): was gesichert werden darf, eigene Stände zurückholen, alles auf ein neues Handy holen.
  */
 package de.phytech.rimperio.mdm
@@ -182,7 +182,7 @@ class SavesActivity : Activity() {
     private fun lacking(keys: List<String>) = keys.flatMap { Record.of(it)?.permissions.orEmpty() }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
     private fun files() {
-        AlertDialog.Builder(this).setTitle("Dateizugriff einschalten").setMessage("Auf der nächsten Seite „RIMPERIO-MDM“ den Zugriff auf alle Dateien erlauben und dann zurückgehen.")
+        AlertDialog.Builder(this).setTitle("Dateizugriff einschalten").setMessage("Auf der nächsten Seite „MDM RIMPERIO“ den Zugriff auf alle Dateien erlauben und dann zurückgehen.")
             .setNegativeButton("Abbrechen") { _, _ -> step() }.setPositiveButton("Weiter") { _, _ -> Access.files(this) }.setOnCancelListener { step() }.show()
     }
 

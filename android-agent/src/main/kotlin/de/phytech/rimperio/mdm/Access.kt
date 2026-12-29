@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Access.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Freigaben für Geräte ohne Arbeitsprofil: was die App dort braucht und wo die Person es einschaltet.
  */
 package de.phytech.rimperio.mdm
@@ -79,7 +79,7 @@ object Access {
                 it.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, self))
             },
             if (Setup.owner(context)) null
-            else Grant(TITLES.getValue("dnd"), "Das Handy stumm oder wieder laut stellen, auch wenn es verlegt ist. In der Liste „RIMPERIO-MDM“ einschalten.", quiet(context)) {
+            else Grant(TITLES.getValue("dnd"), "Das Handy stumm oder wieder laut stellen, auch wenn es verlegt ist. In der Liste „MDM RIMPERIO“ einschalten.", quiet(context)) {
                 it.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             },
             if (nearby(context) || Controls.steps(store).none { it.getString("key") == "bluetooth" }) null
@@ -100,7 +100,7 @@ object Access {
                 it.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, self))
             },
             Grant("Bildschirm sperren", "Für ein verlorenes Handy. Löschen kann die Verwaltung damit nichts. Lehnt Android ab: Einstellungen → Apps → " +
-                "RIMPERIO-MDM → ⋮ → „Eingeschränkte Einstellungen zulassen“.", lock(context)) {
+                "MDM RIMPERIO → ⋮ → „Eingeschränkte Einstellungen zulassen“.", lock(context)) {
                 it.startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, Locker.component(context))
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Damit lässt sich der Bildschirm aus der Ferne sperren."))
             },
