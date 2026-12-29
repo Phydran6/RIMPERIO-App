@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/UnlockTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.29.18.10.00
  * Beschreibung: Prüfungen der Freischaltung am Handy: Koppeln, Verbinden, Rechte erteilen, volle Verwaltung, Aufräumen – gegen ein nachgebautes Handy.
  */
 package de.phytech.rimperio.mdm
@@ -210,6 +210,8 @@ class UnlockTest {
     // --- Der ganze Ablauf ---------------------------------------------------------------------------------------
     private var accounts = ""
     private var users = ""
+    /** Dieses Handy lässt einen Bereich nicht per Befehl entfernen (etwa ein Hersteller-geschützter Sicherer Ordner). */
+    private var keepsArea = false
     /** Apps, die gerade ruhen. [stubborn]: Dieses Handy lässt sich davon nicht beeindrucken. */
     private val asleep: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     private var stubborn = false
@@ -226,6 +228,7 @@ class UnlockTest {
             command.startsWith("pm grant") -> { shadowOf(context as Application).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS); 0 to "" }
             command == "dumpsys account" -> 0 to accounts
             command == "pm list users" -> 0 to "Users:\n\tUserInfo{0:Eigentümer:c13} running$users"
+            command.startsWith("pm remove-user") -> if (keepsArea) 255 to "Error: couldn't remove user" else { users = ""; 0 to "Success: removed user" }
             command.startsWith("pm disable-user") -> { asleep += command.substringAfterLast(' '); 0 to "" }
             command.startsWith("pm enable") -> { asleep -= command.substringAfterLast(' '); 0 to "" }
             command.startsWith("pm list packages -d") -> 0 to asleep.joinToString("\n") { "package:$it" }
@@ -357,6 +360,35 @@ class UnlockTest {
         assertTrue(Unlock.hurdles.single().startsWith("Arbeitsprofil „Philipp“"))
         assertFalse(fake.commands.any { it.startsWith("pm disable") })
         page().let { page -> assertTrue(page.has("Ein weiterer Bereich ist im Weg")); page.draw("15a-bereich") }
+    }
+
+    @Test fun removesTheAreaItselfOnRequest() {
+        val fake = phone()
+        users = "\n\tUserInfo{150:Sicherer Ordner:10061030} running"
+        paired(full = true)
+        until("Bereich im Weg") { Unlock.stage == Unlock.Stage.BLOCKED && Unlock.way == Unlock.Way.AREAS }
+        assertFalse("Erst auf Wunsch wird etwas entfernt", fake.commands.any { it.startsWith("pm remove-user") })
+        Unlock.resume(context, clear = true)
+        until("volle Verwaltung") { Unlock.stage == Unlock.Stage.DONE }
+        assertTrue("Den Bereich selbst entfernt", fake.commands.contains("pm remove-user 150"))
+        assertTrue(Setup.owner(context))
+        assertEquals("owner", store.kind)
+    }
+
+    @Test fun whenTheAreaWillNotGoByCommand() {
+        phone()
+        keepsArea = true
+        users = "\n\tUserInfo{150:Sicherer Ordner:10061030} running"
+        paired(full = true)
+        until("Bereich im Weg") { Unlock.stage == Unlock.Stage.BLOCKED }
+        Unlock.resume(context, clear = true)
+        until("von Hand") { Unlock.stage == Unlock.Stage.BLOCKED && "nicht selbst entfernen" in Unlock.text }
+        assertEquals(Unlock.Way.AREAS, Unlock.way)
+        page().let { page -> assertTrue(page.has("Sicherer Ordner")); page.draw("15c-bereich-bleibt") }
+        keepsArea = false                                   // Die Person hat ihn nun von Hand entfernt
+        Unlock.resume(context, clear = true)
+        until("volle Verwaltung") { Unlock.stage == Unlock.Stage.DONE }
+        assertTrue(Setup.owner(context))
     }
 
     @Test fun neverPausesWhatThePhoneNeeds() {

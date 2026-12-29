@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/UnlockScreen.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.30.00
+ * Version:      2026.12.29.18.10.00
  * Beschreibung: Seite „Alle Einstellungen freischalten“: erst zustimmen, dann Schritt für Schritt durch Androids Einstellungen.
  */
 package de.phytech.rimperio.mdm
@@ -196,11 +196,12 @@ class UnlockActivity : Activity() {
         when (Unlock.way) {
             Unlock.Way.AREAS -> page.card(R.color.warn) {
                 heading("Ein weiterer Bereich ist im Weg")
-                text("Android erlaubt die volle Verwaltung nur, wenn es auf dem Handy keinen zweiten Bereich gibt. Das lässt sich nicht umgehen. Ihre normalen Konten und Apps bleiben, wie sie sind.", R.color.ink)
+                text("Android richtet die volle Verwaltung nur ein, wenn es auf dem Handy keinen zweiten Bereich gibt. Ihre normalen Konten und Apps bleiben, wie sie sind.", R.color.ink)
                 for (hurdle in Unlock.hurdles) point("•", hurdle, R.color.warn)
                 text("Achtung: Was in diesem Bereich liegt, geht beim Entfernen verloren. Bitte vorher sichern. Ein Arbeitsprofil gehört meist dem Arbeitgeber – dort vorher nachfragen.", R.color.ink, top = 14)
-                button("Einstellungen öffnen") { go(Intent(Settings.ACTION_SETTINGS)) }
-                button("Weiter, ist entfernt") { Unlock.resume(this@UnlockActivity) }
+                button("Bereich jetzt entfernen und einrichten") { Unlock.resume(this@UnlockActivity, clear = true) }
+                button("Lieber selbst entfernen: Einstellungen öffnen", main = false) { go(Intent(Settings.ACTION_SETTINGS)) }
+                button("Ist schon entfernt, weiter", main = false) { Unlock.resume(this@UnlockActivity) }
             }
             Unlock.Way.PAUSE -> page.card(R.color.warn) {
                 heading("Ihre Konten bleiben")
