@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Setup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Der Weg bis zur Anmeldung: Einladung merken, Arbeitsprofil sichtbar machen und wiederfinden, Hindernisse benennen, Stand melden.
  */
 package de.phytech.rimperio.mdm
@@ -170,7 +170,7 @@ object Setup {
         runCatching { dpm(context).addCrossProfileIntentFilter(Admin.component(context), passing(), DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT) }
         if (pass(context, Uri.parse(out.getString("link")))) return ""
         clip(context, out.getString("url"))
-        return if (neighbour(context) != null) "Der Link ist kopiert. Bitte die App „RIMPERIO-MDM“ ohne Koffer im Symbol öffnen und dort „Link einfügen“ antippen."
+        return if (neighbour(context) != null) "Der Link ist kopiert. Bitte die App „MDM RIMPERIO“ ohne Koffer im Symbol öffnen und dort „Link einfügen“ antippen."
             else "Der Link ist kopiert. Bitte im privaten Bereich im Browser einfügen und den Schritten auf der Seite folgen."
     }
 

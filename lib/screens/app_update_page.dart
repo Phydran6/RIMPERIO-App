@@ -2,7 +2,7 @@
 // Datei:        lib/screens/app_update_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Mehr → App-Update. Installierte und neueste Version
 //               (GitHub-Release), „Jetzt prüfen“, tägliche Prüfung an/aus und
@@ -105,7 +105,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
       final ok = await confirmDialog(
         context,
         'Installieren erlauben',
-        'Android lässt RIMPERIO-MGMT noch keine Updates installieren. In den Einstellungen '
+        'Android lässt MGMT RIMPERIO noch keine Updates installieren. In den Einstellungen '
             '„Dieser Quelle vertrauen“ bzw. „Aus dieser Quelle zulassen“ einschalten, '
             'dann zurück zur App – das Update startet danach hier.',
         action: 'Einstellungen öffnen',

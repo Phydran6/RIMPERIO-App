@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/sms/SmsActivity.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Seite zum Zurückholen von SMS: fragen, eintragen, und die SMS-App von vorher wieder einsetzen.
  */
 package de.phytech.rimperio.mdm.sms
@@ -102,7 +102,7 @@ class SmsActivity : Activity() {
         page.head("SMS zurückholen", if (total == 1) "Eine SMS steht bereit" else "$total SMS stehen bereit")
         page.card {
             text("Dazu kommt nur, was auf dem Handy fehlt. Gelöscht wird nichts.", R.color.ink)
-            point("1", "Android fragt nach der SMS-App. Dort „RIMPERIO-MDM“ antippen und bestätigen: Nur die SMS-App darf SMS eintragen.")
+            point("1", "Android fragt nach der SMS-App. Dort „MDM RIMPERIO“ antippen und bestätigen: Nur die SMS-App darf SMS eintragen.")
             point("2", "Die SMS werden eingetragen. Bitte so lange warten.")
             point("3", "Danach ist ${if (now.isEmpty() || now == packageName) "Ihre gewohnte SMS-App" else "„${Role.label(this@SmsActivity, now)}“"} wieder dran. Klappt das nicht von selbst, steht hinterher da, was zu tun ist.")
             text("RIMPERIO kann sich dabei kurz schließen. Dann bitte einfach wieder öffnen, es geht von selbst weiter.")

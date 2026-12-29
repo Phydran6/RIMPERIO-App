@@ -6,7 +6,7 @@ automatischen Build bis zu den Antworten in der Play Console.
 | | |
 |:--|:--|
 | **Paketname** | `de.phytech.rimperio_app` (nach dem ersten Upload nicht mehr änderbar) |
-| **App-Name** | RIMPERIO-MGMT |
+| **App-Name** | MGMT RIMPERIO |
 | **Datenschutzerklärung** | <https://github.com/Phydran6/RIMPERIO-App/blob/main/docs/DATENSCHUTZ.md> |
 | **Store-Grafiken** | [`store/`](../store/) – Beschreibung in [`store/README.md`](../store/README.md) |
 
@@ -162,7 +162,7 @@ Der Versionscode muss höher sein als der zuletzt hochgeladene.
 
 ## 3. Hochladen
 
-[Play Console](https://play.google.com/console) → RIMPERIO-MGMT →
+[Play Console](https://play.google.com/console) → MGMT RIMPERIO →
 *Testen und veröffentlichen* → z. B. *Interner Test* → *Neuen Release
 erstellen* → `.aab` hochladen.
 
@@ -173,7 +173,7 @@ erstellen* → `.aab` hochladen.
 
 ```
 <de-DE>
-Erste Testversion von RIMPERIO-MGMT.
+Erste Testversion von MGMT RIMPERIO.
 </de-DE>
 ```
 
@@ -183,7 +183,7 @@ Erste Testversion von RIMPERIO-MGMT.
 
 ### Texte
 
-**App-Name:** `RIMPERIO-MGMT`
+**App-Name:** `MGMT RIMPERIO`
 
 **Kurzbeschreibung** (max. 80 Zeichen):
 
@@ -191,7 +191,7 @@ Erste Testversion von RIMPERIO-MGMT.
 
 **Vollständige Beschreibung:**
 
-> RIMPERIO-MGMT ist die App zu deinem selbst gehosteten RIMPERIO-Server – Fernüberwachung und Verwaltung deiner Windows- und Linux-Geräte, jederzeit dabei.
+> MGMT RIMPERIO ist die App zu deinem selbst gehosteten RIMPERIO-Server – Fernüberwachung und Verwaltung deiner Windows- und Linux-Geräte, jederzeit dabei.
 >
 > • Übersicht: Zustand aller Geräte auf einen Blick
 > • Geräte: Details, Status und Erreichbarkeit

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Records.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Kontakte, Kalender, Anrufliste, SMS und Hintergrundbild sichern und zurückholen (nur Family): Zustimmung der Person, Weg zum Server, Anrufliste, Hintergrundbild.
  */
 package de.phytech.rimperio.mdm
@@ -150,7 +150,7 @@ class Records(private val context: Context, private val store: Store = Store(con
         val record = Record.of(item.getString("kind")) ?: throw Problem("Diese Fassung der Verwaltungs-App kennt das noch nicht")
         record.obstacle(context).takeIf { it.isNotEmpty() }?.let { throw Problem(it) }
         if (!record.ready(context) || !asked && Saves(context, store).state(record.key) == Saves.OFF)
-            throw Problem("${record.label}: Am Handy fehlt die Erlaubnis. Dort in RIMPERIO-MDM unter „Sicherung“ einschalten")
+            throw Problem("${record.label}: Am Handy fehlt die Erlaubnis. Dort in MDM RIMPERIO unter „Sicherung“ einschalten")
         val file = File(context.cacheDir, "stand-$id")
         try {
             Api(store).download("$PATH/$id/content", file, item.getString("sha256"))

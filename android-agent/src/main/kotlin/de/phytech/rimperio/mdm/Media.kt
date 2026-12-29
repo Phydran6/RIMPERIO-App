@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Media.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Bilder, Videos und andere Dateien (nur Family, nur wenn eingeschaltet und erlaubt): zum Server sichern, Gelöschtes zurückholen.
  */
 package de.phytech.rimperio.mdm
@@ -73,7 +73,7 @@ class Media(private val context: Context, private val store: Store = Store(conte
     // --- Zurückholen -----------------------------------------------------------------------
     /** Legt jede Datei an ihren alten Platz. Nichts wird überschrieben. Eine, die scheitert, hält die anderen nicht auf. */
     fun restore(ids: List<Int>): String {
-        if (!readable()) throw Problem("Dafür fehlt der Dateizugriff. Am Gerät in RIMPERIO-MDM einschalten")
+        if (!readable()) throw Problem("Dafür fehlt der Dateizugriff. Am Gerät in MDM RIMPERIO einschalten")
         var done = 0
         var there = 0
         val trouble = mutableListOf<String>()

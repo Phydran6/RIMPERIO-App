@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/RecordsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Prüfungen der Sicherung von Kontakten, Kalender, Anrufliste, SMS und Hintergrundbild: nichts doppelt, nichts ohne Zustimmung, und der Umzug.
  */
 package de.phytech.rimperio.mdm
@@ -642,7 +642,7 @@ class RecordsTest {
         val fake = enrolled(smsRules)
         assertTrue(saves.wanted().isEmpty() && saves.missing().isEmpty())
         Backup(context).run(all = false)
-        assertEquals("""{"sms":{"count":0,"error":"Diese Fassung von RIMPERIO-MDM sichert keine SMS"}}""", report(fake).getJSONObject("data").toString())
+        assertEquals("""{"sms":{"count":0,"error":"Diese Fassung von MDM RIMPERIO sichert keine SMS"}}""", report(fake).getJSONObject("data").toString())
         assertFalse(main().has("SMS"))
     }
 

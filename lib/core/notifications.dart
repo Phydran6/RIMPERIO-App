@@ -2,7 +2,7 @@
 // Datei:        lib/core/notifications.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Benachrichtigungen. Der Server kennt keinen Push-Dienst — die
 //               App fragt deshalb neue Meldungen ab, mit dem Geräteschlüssel
@@ -246,14 +246,14 @@ class Notifications {
     await init();
     await _plugin.show(
       id: _updateNotificationId,
-      title: 'RIMPERIO-MGMT ${r.version} ist da',
+      title: 'MGMT RIMPERIO ${r.version} ist da',
       body: 'Tippen und per Knopfdruck installieren.',
       payload: appUpdatePayload,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           _updateChannelId,
           'App-Updates',
-          channelDescription: 'Neue Version von RIMPERIO-MGMT auf GitHub',
+          channelDescription: 'Neue Version von MGMT RIMPERIO auf GitHub',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
         ),
@@ -266,7 +266,7 @@ class Notifications {
   /// Server (mit Geräteschlüssel). Gibt eine Meldung für die Oberfläche zurück.
   static Future<String> test() async {
     await init();
-    if (!await permitted()) return 'Benachrichtigungen sind für RIMPERIO-MGMT in den Systemeinstellungen blockiert.';
+    if (!await permitted()) return 'Benachrichtigungen sind für MGMT RIMPERIO in den Systemeinstellungen blockiert.';
     await _show({
       'id': DateTime.now().millisecondsSinceEpoch ~/ 1000 % 100000,
       'title': 'RIMPERIO: Test',

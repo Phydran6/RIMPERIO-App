@@ -1,6 +1,6 @@
 # Datenschutzerklärung
 
-**RIMPERIO-MGMT** (Android/iOS-App) · Stand: 24. November 2026
+**MGMT RIMPERIO** (Android/iOS-App) · Stand: 24. November 2026
 
 Diese Erklärung beschreibt, welche Daten die App verarbeitet. Sie ist kurz,
 weil die App mit niemandem außer **deinem eigenen Server** spricht – und, um
@@ -11,7 +11,7 @@ nach einer neuen App-Version zu sehen, mit **GitHub** (abschaltbar, siehe
 
 ## Kurzfassung
 
-RIMPERIO-MGMT ist die App zu einem **selbst gehosteten** RIMPERIO-Server. Die App
+MGMT RIMPERIO ist die App zu einem **selbst gehosteten** RIMPERIO-Server. Die App
 verbindet sich ausschließlich mit der Server-Adresse, die du selbst einträgst
 (oder per QR-Code aus deiner Weboberfläche übernimmst). **Wir – der Entwickler
 der App – betreiben keinen Server, bekommen keine Daten und sehen nichts davon.**

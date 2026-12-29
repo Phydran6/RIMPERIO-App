@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_invite_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.21.00.00
+// Version:      2026.12.29.19.40.00
 //
 // Beschreibung: Gerät hinzufügen — Einladung anlegen, per E-Mail schicken, als
 //               QR-Code zeigen oder über eine andere App teilen; sehen, wie weit
@@ -204,7 +204,7 @@ class _MdmInvitePageState extends State<MdmInvitePage> {
     return [
       if (widget.replaces != null)
         _Hint('„${widget.replaces!['display_name']}“ meldet sich mit der neuen Einladung im privaten Bereich an. Danach verschwindet das alte '
-            'Arbeitsprofil von selbst. Private Apps und Daten bleiben, wie sie sind.\n\nSchneller geht es am Handy: dort die App „RIMPERIO-MDM'
+            'Arbeitsprofil von selbst. Private Apps und Daten bleiben, wie sie sind.\n\nSchneller geht es am Handy: dort die App „MDM RIMPERIO'
             '“ mit dem kleinen Koffer im Symbol öffnen und „Jetzt umziehen“ antippen.')
       else
         RadioGroup<String>(
@@ -397,7 +397,7 @@ class _MdmInviteResultState extends State<MdmInviteResult> {
   String get _how => switch (_d['channel']) {
         'owner' => 'Am neuen oder zurückgesetzten Handy auf dem ersten Bild sechsmal auf dieselbe Stelle tippen und dann diesen Code lesen. '
             'Er steht auch auf der Seite hinter dem Link.',
-        'app' => 'Diesen Code mit der Kamera des Handys lesen oder den Link dort öffnen. Dann „RIMPERIO-MDM“ installieren und „Jetzt '
+        'app' => 'Diesen Code mit der Kamera des Handys lesen oder den Link dort öffnen. Dann „MDM RIMPERIO“ installieren und „Jetzt '
             'anmelden“ antippen. Es entsteht kein Arbeitsprofil, das Handy bleibt, wie es ist.',
         'work' => 'Diesen Code mit der Kamera des Handys lesen oder den Link dort öffnen. Die App richtet einen getrennten Bereich für die Firma ein.',
         _ => 'Diesen Code mit der Kamera des iPhones oder iPads lesen – oder den Link dort in Safari öffnen.',

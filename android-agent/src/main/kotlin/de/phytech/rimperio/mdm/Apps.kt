@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -318,7 +318,7 @@ class Apps(private val context: Context, private val store: Store) {
                 PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Die App passt nicht zu diesem Gerät"
                 PackageInstaller.STATUS_FAILURE_INVALID -> "Die App-Datei ist ungültig"
                 PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android hat die Installation blockiert"
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät – bitte dort RIMPERIO-MDM öffnen"
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> "Android verlangt eine Bestätigung am Gerät – bitte dort MDM RIMPERIO öffnen"
                 // Auch das Nein der App-Prüfung meldet Android als „abgebrochen“.
                 PackageInstaller.STATUS_FAILURE_ABORTED -> return if ("VERIFICATION" in message.orEmpty()) PROTECT else "Am Gerät abgebrochen"
                 else -> "Installation fehlgeschlagen"

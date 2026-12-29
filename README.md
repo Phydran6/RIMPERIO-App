@@ -2,7 +2,7 @@
 
 <img src="assets/icon/rimperio_logo.png" alt="RIMPERIO" width="160">
 
-# RIMPERIO-MGMT
+# MGMT RIMPERIO
 
 **Die eigene RIMPERIO-Instanz am Handy**
 
@@ -11,8 +11,8 @@ Eine native **Flutter**-App für deinen
 Eine Codebasis für **Android und iOS**.
 
 <table><tr>
-<td align="center"><img src="assets/icon/rimperio_logo.png" alt="" width="72"><br><b>RIMPERIO-MGMT</b><br>fürs eigene Handy: alles sehen und steuern</td>
-<td align="center"><img src="assets/icon/mdm_logo.png" alt="" width="72"><br><b><a href="android-agent/README.md">RIMPERIO-MDM</a></b><br>für Android-Geräte, die der Server verwaltet</td>
+<td align="center"><img src="assets/icon/rimperio_logo.png" alt="" width="72"><br><b>MGMT RIMPERIO</b><br>fürs eigene Handy: alles sehen und steuern</td>
+<td align="center"><img src="assets/icon/mdm_logo.png" alt="" width="72"><br><b><a href="android-agent/README.md">MDM RIMPERIO</a></b><br>für Android-Geräte, die der Server verwaltet</td>
 </tr></table>
 
 [![CI](https://github.com/Phydran6/RIMPERIO-App/actions/workflows/ci.yml/badge.svg)](https://github.com/Phydran6/RIMPERIO-App/actions/workflows/ci.yml)
@@ -121,7 +121,7 @@ Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
   Releases entstehen **vollautomatisch**: Bei jedem Push auf `main`, der etwas an der
   App ändert (`lib/`, `assets/`, `pubspec.yaml`, `scripts/setup_platforms.sh`, `scripts/android/`, `scripts/self_update_permission.sh`),
   vergibt die CI Version und Versionscode selbst und legt das Release an. Reine
-  Doku-/CI-Änderungen lösen keins aus, Änderungen an RIMPERIO-MDM auch nicht; *Actions → CI → Run workflow* erzwingt eins.
+  Doku-/CI-Änderungen lösen keins aus, Änderungen an MDM RIMPERIO auch nicht; *Actions → CI → Run workflow* erzwingt eins.
 
   | | Herkunft | Beispiel |
   |---|---|---|
@@ -130,7 +130,7 @@ Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
 
   Fehlerbehebungen brauchen nichts in `pubspec.yaml`. Für eine neue Funktion `MINOR` anheben
   (`version: 0.2.0+1`), für Inkompatibles `MAJOR`. Der `+Code` gilt nur für lokale Builds.
-- **RIMPERIO-MDM** hat eigene Releases (`mdm-v<Version>`). Herunterladen muss man
+- **MDM RIMPERIO** hat eigene Releases (`mdm-v<Version>`). Herunterladen muss man
   sie nicht: Der Server holt und verteilt sie. Dieselbe Datei hängt auch an jedem Release der App.
 - **Jeder Stand:** jeder [CI-Lauf](https://github.com/Phydran6/RIMPERIO-App/actions/workflows/ci.yml)
   hat 30 Tage lang die Artefakte `android-apk` und `android-aab` (Anmeldung bei GitHub nötig).
@@ -206,7 +206,7 @@ alle Größen für Android und iOS gerechnet (Einstellungen in
 | [`icon_foreground.png`](assets/icon/icon_foreground.png) | Android 8+ (adaptiv): Logo in der Sicherheitszone, Hintergrund `#030B1A` — die Wortmarke bleibt in jeder Launcher-Form ganz |
 | [`rimperio_logo.png`](assets/icon/rimperio_logo.png) | Logo mit Goldrahmen, transparente Ecken — für dieses README und die Store-Grafiken; in der App als `rimperio_logo.webp` (gleiches Bild, ein Zehntel der Größe) |
 
-Das Logo von RIMPERIO-MDM (grün, mit Handy statt Monitor) entsteht daraus mit
+Das Logo von MDM RIMPERIO (grün, mit Handy statt Monitor) entsteht daraus mit
 [`scripts/logo/make_mdm_logo.py`](scripts/logo/make_mdm_logo.py): `mdm_logo.png`, `mdm_icon_foreground.png` und die
 Bilder in `android-agent/`.
 
@@ -241,7 +241,7 @@ Neues Logo? Die drei Dateien ersetzen, `dart run flutter_launcher_icons` und das
 | [`scripts/android/AppUpdater.kt`](scripts/android/AppUpdater.kt) | App-Update im System: DownloadManager, Prüfsumme, PackageInstaller, Benachrichtigungen – läuft auch bei geschlossener App zu Ende |
 | [`scripts/android/SsoCallbackActivity.kt`](scripts/android/SsoCallbackActivity.kt) | Rückweg der Microsoft-Anmeldung (`de.phytech.rimperio://sso`), auch wenn die App zwischendurch beendet war |
 | [`scripts/android/TunnelService.kt`](scripts/android/TunnelService.kt) | Vordergrunddienst, der die App wach hält, solange der RDP-Tunnel offen ist |
-| [`android-agent/`](android-agent/README.md) | RIMPERIO-MDM, die App auf verwalteten Android-Geräten – eigenes Gradle-Projekt mit eigenen Releases (`rimperio-mdm-<Version>.apk`); der Server verteilt sie. |
+| [`android-agent/`](android-agent/README.md) | MDM RIMPERIO, die App auf verwalteten Android-Geräten – eigenes Gradle-Projekt mit eigenen Releases (`rimperio-mdm-<Version>.apk`); der Server verteilt sie. |
 | [`scripts/self_update_permission.sh`](scripts/self_update_permission.sh) | Selbst-Update-Berechtigung an (APK) / aus (Play-Store-AAB) |
 | [`scripts/create_upload_key.sh`](scripts/create_upload_key.sh) | Upload-Schlüssel + `key.properties` für den Play Store |
 | [`scripts/store/`](scripts/store/) | erzeugt die Store-Grafiken, macht persönliche Daten in Screenshots unkenntlich |

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Sms.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.29.19.40.00
  * Beschreibung: SMS sichern und zurückholen (nur Family), und die frühere Zusatz-App „RIMPERIO SMS“ wieder loswerden.
  */
 package de.phytech.rimperio.mdm
@@ -32,7 +32,7 @@ object Sms : Record("sms", "SMS", "Textnachrichten aus Eingang und Gesendet, ohn
     /** Nur Fassungen mit „-Psms“ haben die Rechte dafür (build.gradle.kts). */
     override fun obstacle(context: Context) = when {
         !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "Dieses Gerät hat keine SMS"
-        !BuildConfig.SMS -> "Diese Fassung von RIMPERIO-MDM sichert keine SMS"
+        !BuildConfig.SMS -> "Diese Fassung von MDM RIMPERIO sichert keine SMS"
         else -> ""
     }
 
