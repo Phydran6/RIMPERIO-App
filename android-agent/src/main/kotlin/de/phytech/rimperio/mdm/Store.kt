@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Store.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.21.00.00
  * Beschreibung: Was sich die App merkt: Server, Geräteschlüssel, Soll-Zustand, Protokoll.
  */
 package de.phytech.rimperio.mdm
@@ -18,8 +18,14 @@ import java.time.Instant
 class Store(val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
-    private fun text(key: String) = prefs.getString(key, "") ?: ""
-    private fun put(key: String, value: String) = prefs.edit().putString(key, value).commit()
+    /** Android schreibt eine Datei immer ganz neu. Was sich alle paar Sekunden ändert, liegt darum nicht neben dem großen Soll-Zustand. */
+    private val busy: SharedPreferences = context.getSharedPreferences("agent_busy", Context.MODE_PRIVATE)
+
+    private fun text(key: String): String = (if (key in BUSY) busy.getString(key, null) else null) ?: prefs.getString(key, "") ?: ""
+    private fun put(key: String, value: String) {
+        if (text(key) == value) return                      // steht schon so da
+        (if (key in BUSY) busy else prefs).edit().putString(key, value).commit()
+    }
 
     var server: String get() = text("server"); set(v) { put("server", v) }
     var code: String get() = text("code"); set(v) { put("code", v) }
@@ -46,8 +52,14 @@ class Store(val context: Context) {
 
     val enrolled: Boolean get() = token.isNotEmpty()
 
-    /** Soll-Zustand, wie ihn der Server zuletzt geschickt hat. */
-    var policy: JSONObject get() = json("policy"); set(v) { put("policy", v.toString()) }
+    /** Soll-Zustand, wie ihn der Server zuletzt geschickt hat. Nur zum Lesen: Alle teilen sich dasselbe Objekt, bis ein neuer kommt. */
+    var policy: JSONObject
+        get() {
+            val now = text("policy")
+            parsed?.let { (text, value) -> if (text == now) return value }
+            return json("policy").also { parsed = now to it }
+        }
+        set(v) { put("policy", v.toString()) }
     /** Rückmeldung dazu: Teil -> "" (geklappt) oder Fehlertext. */
     var report: JSONObject get() = json("report"); set(v) { put("report", v.toString()) }
     /** Was wirklich gesetzt ist – damit es sich später wieder entfernen lässt. */
@@ -68,7 +80,7 @@ class Store(val context: Context) {
     fun putJson(key: String, value: JSONObject) { put(key, value.toString()) }
     private fun list(key: String): JSONArray = runCatching { JSONArray(text(key)) }.getOrDefault(JSONArray())
 
-    fun clear() { prefs.edit().clear().commit() }
+    fun clear() { prefs.edit().clear().commit(); busy.edit().clear().commit() }
 
     // --- Protokoll: für „Protokoll des Agents holen“ --------------------------------------
     private val file get() = File(context.filesDir, "agent.log")
@@ -84,7 +96,11 @@ class Store(val context: Context) {
 
     fun logText(): String = synchronized(LOCK) { if (file.exists()) file.readText().takeLast(50_000) else "" }
 
-    private companion object { val LOCK = Any() }
+    private companion object {
+        val LOCK = Any()
+        val BUSY = setOf("family_use", "family_state")
+        @Volatile var parsed: Pair<String, JSONObject>? = null
+    }
 }
 
 // --- Kleine Helfer für JSON ---------------------------------------------------------------

@@ -100,7 +100,15 @@ object Engine {
                     store.policy = fresh
                     again = fresh.optString("again")
                 }
-                if (fresh != null || unfinished(store) && it == 0 || Certs.anyDue(store.applied)) apply(context, store)
+                when {
+                    fresh != null || Certs.anyDue(store.applied) -> apply(context, store, Certs.anyDue(store.applied) || again.isNotEmpty() || core(store.policy) != store.json(CORE).optString("sum"))
+                    it == 0 && refused(store) -> apply(context, store)
+                    it == 0 && waiting(store) -> {
+                        val before = store.appStates.toString()
+                        apps(context, store)
+                        if (store.appStates.toString() != before) apply(context, store)         // etwa ein VPN, dessen App jetzt da ist
+                    }
+                }
                 if (after.isNotEmpty()) {
                     // Erst Bescheid geben, dann handeln: Danach ist die App oder das ganze Gerät weg.
                     report(store)
@@ -136,16 +144,38 @@ object Engine {
         return true
     }
 
-    /** Hat beim letzten Mal etwas nicht geklappt? Dann bei jeder Meldung noch einmal versuchen. */
-    private fun unfinished(store: Store): Boolean = store.report.let { report -> report.keyList().any { report.optString(it).isNotEmpty() } } ||
-        store.appStates.let { states -> states.keyList().any { states.getJSONObject(it).optString("state") in setOf("prompting", "installing", "failed") } }
+    private const val CORE = "applied_core"
+    private const val RETRY = 60 * 60_000L
+    /** Diese Teile des Soll-Zustands gehen die Richtlinie nichts an. Die Minuten der Kindersicherung etwa ändern sich dauernd. */
+    private val ASIDE = setOf("token", "again", "tls_ca", "family", "controls", "app_backup", "transfer", "agent", "sms", "obsolete")
 
-    fun apply(context: Context, store: Store = Store(context)) = lock.withLock {
+    /** Prüfsumme über alles, was [Apps] und [Policy] umsetzen. */
+    internal fun core(policy: JSONObject): String =
+        Backup.digest(policy.keyList().filter { it !in ASIDE }.sorted().joinToString("\n") { "$it ${policy.get(it)}" })
+
+    /**
+     * Ging beim letzten Mal ein Teil der Richtlinie nicht? Dann stündlich noch einmal: Was ein Gerät nicht kann, kann es auch in zehn
+     * Minuten nicht, und jeder Versuch stellt alles neu ein. „Jetzt abgleichen“ gilt sofort.
+     */
+    private fun refused(store: Store): Boolean = store.report.let { report -> report.keyList().any { report.optString(it).isNotEmpty() } } &&
+        System.currentTimeMillis() - store.json(CORE).optLong("at") !in 0..RETRY
+
+    /** Apps, die noch nicht so sind wie gewünscht: bei jeder Meldung nachsehen. */
+    private fun waiting(store: Store): Boolean = store.appStates.let { states -> states.keyList().any { states.getJSONObject(it).optString("state") in setOf("prompting", "installing", "failed") } }
+
+    private fun apps(context: Context, store: Store) =
+        Apps(context, store).apply(store.policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
+
+    /** [whole] = false: An Apps und Richtlinie hat sich nichts geändert, nur drum herum. */
+    fun apply(context: Context, store: Store = Store(context), whole: Boolean = true) = lock.withLock {
         val policy = store.policy
         if (policy.optString("again").let { it.isNotEmpty() && it != store.json("tries").optString("again") })
             store.putJson("tries", JSONObject().put("again", policy.optString("again")))
-        Apps(context, store).apply(policy.optJSONArray("apps").objects()) { runCatching { report(store) } }
-        store.report = Policy(context, store).apply(policy)
+        if (whole) {
+            apps(context, store)
+            store.report = Policy(context, store).apply(policy)
+            store.putJson(CORE, JSONObject().put("sum", core(policy)).put("at", System.currentTimeMillis()))
+        }
         steer(context, store)
         Loop.plan()
         Stay.plan(context)

@@ -159,6 +159,7 @@ class Removes : ShadowPackageInstaller() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RecordsTest {
+    @get:org.junit.Rule val pages = ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val store = Store(context)
     private val shelves = listOf(ContactsContract.AUTHORITY, CalendarContract.AUTHORITY, CallLog.AUTHORITY).associateWith { Robolectric.setupContentProvider(Shelf::class.java, it) }

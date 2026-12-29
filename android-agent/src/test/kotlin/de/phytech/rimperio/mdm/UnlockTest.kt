@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/UnlockTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.30.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Prüfungen der Freischaltung am Handy: Koppeln, Verbinden, Rechte erteilen, volle Verwaltung, Aufräumen – gegen ein nachgebautes Handy.
  */
 package de.phytech.rimperio.mdm
@@ -64,6 +64,7 @@ import kotlin.concurrent.thread
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UnlockTest {
+    @get:org.junit.Rule val pages = ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val store = Store(context)

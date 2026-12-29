@@ -84,6 +84,7 @@ class SmsShelf : ContentProvider() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SmsTest {
+    @get:org.junit.Rule val pages = de.phytech.rimperio.mdm.ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val packages = shadowOf(context.packageManager)
     private val phone = Robolectric.setupContentProvider(SmsShelf::class.java, "sms")

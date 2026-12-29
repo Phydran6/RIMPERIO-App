@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/SetupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Prüfungen der Einrichtung: Link lesen, Fehler beim Anmelden, weitermachen, Hindernisse – und jede Seite einmal zeichnen (build/seiten).
  */
 package de.phytech.rimperio.mdm
@@ -58,6 +58,7 @@ class WorkPolicy : ShadowDevicePolicyManager() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SetupTest {
+    @get:org.junit.Rule val pages = ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val dpm = context.getSystemService(DevicePolicyManager::class.java)
     private val store = Store(context)

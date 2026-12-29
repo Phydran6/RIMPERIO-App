@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/BackupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.20.19.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Prüfungen der Sicherung von Apps, Bildern und Dateien: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
  */
 package de.phytech.rimperio.mdm
@@ -61,6 +61,7 @@ class Files : ShadowEnvironment() {
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackupTest {
+    @get:org.junit.Rule val pages = ClosePages()
     private val context: Context = RuntimeEnvironment.getApplication()
     private val store = Store(context)
     private var server: FakeServer? = null

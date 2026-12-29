@@ -33,6 +33,7 @@ class Media(private val context: Context, private val store: Store = Store(conte
         var broken = 0
         for ((path, file) in list(folders, base, covered())) {
             if (known[path] == file.length() to file.lastModified()) continue
+            Calm.cool(context)
             try {
                 send(path, file)
                 saved++
