@@ -12,6 +12,10 @@ dann mergen. Gemergt wird über die API:
 gh api -X PUT repos/Phydran6/RIMPERIO-App/pulls/<NR>/merge -f merge_method=merge
 ```
 
+Der Prod-Server des Besitzers nimmt RIMPERIO-MDM nur mit dessen Unterschrift
+(RIMPERIO-Server: `docs/security/release-signing.md`). Claude unterschreibt nie
+und fügt keine `release-manifest.txt.sig` an Releases an.
+
 ## Wann die CI läuft
 
 Bei jedem Pull Request und bei jedem Push auf `main`. Ein Branch ohne PR wird
