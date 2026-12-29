@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Datei: android-agent/src/sms/AndroidManifest.xml · Projekt: RIMPERIO-App · Autor: Phydran6
+     Beschreibung: Nur mit „-Psms“ dabei: Rechte und Teile für die Sicherung von SMS. Mit diesen Rechten sperrt Google Play Protect
+     die Installation aus dem Browser, darum hat die normale Fassung sie nicht. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Nur für die Minute, in der die App beim Zurückholen die SMS-App des Handys ist: Kommt dann eine SMS, trägt sie sie in den Eingang ein. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+
+    <application>
+        <activity android:name=".sms.SmsActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:exported="false" android:launchMode="singleTop" />
+        <!-- Eintragen darf SMS nur die SMS-App des Handys, und die muss das Folgende mitbringen. Eingeschaltet ist es nur, solange zurückgeholt wird (sms/Role.kt). -->
+        <activity-alias android:name=".sms.Compose" android:enabled="false" android:exported="true" android:targetActivity=".sms.SmsActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </activity-alias>
+        <receiver android:name=".sms.Incoming" android:enabled="false" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".sms.Pushed" android:enabled="false" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".sms.Quick" android:enabled="false" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

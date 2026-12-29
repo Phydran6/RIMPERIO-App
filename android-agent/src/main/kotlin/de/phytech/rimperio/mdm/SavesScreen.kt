@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/SavesScreen.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Seiten zur Sicherung (nur Family): was gesichert werden darf, eigene Stände zurückholen, alles auf ein neues Handy holen.
  */
 package de.phytech.rimperio.mdm
@@ -120,7 +120,7 @@ class SavesActivity : Activity() {
         }
         for (key in saves.wanted()) item(page, saves, key)
         spare(page)
-        page.text("Kontakte, Termine, Anrufe und SMS zeigt RIMPERIO niemandem an, nur ihre Anzahl. Auf dem Server liegen sie verschlüsselt. Nimmt die Verwaltung sie in eine Kopie an " +
+        page.text("Kontakte, Termine${if (BuildConfig.SMS) ", Anrufe und SMS" else " und Anrufe"} zeigt RIMPERIO niemandem an, nur ihre Anzahl. Auf dem Server liegen sie verschlüsselt. Nimmt die Verwaltung sie in eine Kopie an " +
             "einem anderen Ort mit, kann sie dort lesen, wer das Kennwort dazu hat.", size = 13f, top = 20)
         page.button("Zurück", main = false) { finish() }
     }

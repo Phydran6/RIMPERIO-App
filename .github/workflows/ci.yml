@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.28.23.10.00
+# Version:      2026.12.28.23.55.00
 # Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
 #               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
@@ -307,7 +307,10 @@ jobs:
 
       - name: Prüfen, testen, bauen
         working-directory: android-agent
-        run: ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease
+        # Erst die Prüfungen der Fassung mit SMS (-Psms), dann das Release: ohne SMS, sonst sperrt Google Play Protect die Installation.
+        run: |
+          ./gradlew --no-daemon -Psms testReleaseUnitTest --tests '*SmsTest' --tests '*RecordsTest'
+          ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease
 
       - name: APK benennen, Signatur ins Protokoll
         id: apk
@@ -317,6 +320,8 @@ jobs:
           cp android-agent/build/outputs/apk/release/*-release.apk "rimperio-mdm-${version}.apk"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/apksigner" verify --print-certs "rimperio-mdm-${version}.apk" | grep -E 'DN|SHA-256'
+          rights="$("$BT/aapt2" dump permissions "rimperio-mdm-${version}.apk")"
+          if grep -E '_SMS' <<<"$rights"; then echo "::error::Die APK hat Rechte für SMS – Google Play Protect sperrt sie dann."; exit 1; fi
 
       - uses: actions/upload-artifact@v7
         with:

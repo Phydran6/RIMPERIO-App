@@ -57,6 +57,8 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -588,6 +590,7 @@ class RecordsTest {
 
     /** SMS sind eine Art wie jede andere: einschalten, Android fragt, fertig. Eine zweite App gibt es dafür nicht. */
     @Test fun smsNeedNoSecondApp() {
+        assumeTrue("nur mit -Psms", BuildConfig.SMS)
         val fake = enrolled(smsRules)
         packages.setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
         assertTrue("Ein Tablet ohne SIM hat keine SMS", saves.wanted().isEmpty())
@@ -631,6 +634,18 @@ class RecordsTest {
         until { !Addon.here(context) }
     }
 
+    /** Die normale Fassung: keine Rechte für SMS, keine Nachfrage, und der Server erfährt den Grund. */
+    @Test fun theNormalEditionLeavesSmsAlone() {
+        assumeFalse("nur ohne -Psms", BuildConfig.SMS)
+        val asked = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions!!.toList()
+        assertTrue(asked.none { it.endsWith("_SMS") })
+        val fake = enrolled(smsRules)
+        assertTrue(saves.wanted().isEmpty() && saves.missing().isEmpty())
+        Backup(context).run(all = false)
+        assertEquals("""{"sms":{"count":0,"error":"Diese Fassung von RIMPERIO-MDM sichert keine SMS"}}""", report(fake).getJSONObject("data").toString())
+        assertFalse(main().has("SMS"))
+    }
+
     /** Ein Tablet: Der Server erfährt, dass es hier keine SMS gibt. Am Gerät ist das keine Warnung wert. */
     @Test fun tabletsHaveNoSms() {
         val fake = enrolled(smsRules)
@@ -643,6 +658,7 @@ class RecordsTest {
 
     /** Sichert das Handy, während die Seite im Hintergrund liegt, stehen die neuen Stände danach da. */
     @Test fun pageShowsWhatWasSavedMeanwhile() {
+        assumeTrue("nur mit -Psms", BuildConfig.SMS)
         enrolled(smsRules)
         sms(1); sms(2)
         grant(Sms)
@@ -785,6 +801,7 @@ class RecordsTest {
 
     /** Die Person lehnt die SMS erst ab, beim zweiten Mal klappt es. Nur das Fehlende kommt noch einmal. */
     @Test fun whatIsMissingCanBeTriedAgain() {
+        assumeTrue("nur mit -Psms", BuildConfig.SMS)
         val fake = movingSms()
         val page: Activity = Robolectric.buildActivity(TransferActivity::class.java).setup().get()
         until { page.has("Jetzt zurückholen") }
@@ -805,6 +822,7 @@ class RecordsTest {
 
     /** Nach den SMS beendet Android die App. Öffnet es die Seite danach wieder, läuft der Umzug ohne Zutun zu Ende. */
     @Test fun goesOnByItselfAfterTheSms() {
+        assumeTrue("nur mit -Psms", BuildConfig.SMS)
         val fake = movingSms()
         Sms.pause = 50
         Transfer.start(context, Transfer.plan(store))

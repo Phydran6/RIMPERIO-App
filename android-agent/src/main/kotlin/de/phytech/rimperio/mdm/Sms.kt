@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Sms.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: SMS sichern und zurückholen (nur Family), und die frühere Zusatz-App „RIMPERIO SMS“ wieder loswerden.
  */
 package de.phytech.rimperio.mdm
@@ -29,7 +29,12 @@ object Sms : Record("sms", "SMS", "Textnachrichten aus Eingang und Gesendet, ohn
     @Volatile var pause = 500L
     @Volatile var patience = 120_000L
 
-    override fun obstacle(context: Context) = if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) "" else "Dieses Gerät hat keine SMS"
+    /** Nur Fassungen mit „-Psms“ haben die Rechte dafür (build.gradle.kts). */
+    override fun obstacle(context: Context) = when {
+        !context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "Dieses Gerät hat keine SMS"
+        !BuildConfig.SMS -> "Diese Fassung von RIMPERIO-MDM sichert keine SMS"
+        else -> ""
+    }
 
     /** Zum Zurückholen fragt Android auf der Seite dafür. */
     override fun ready(context: Context) = true
@@ -68,7 +73,7 @@ object Sms : Record("sms", "SMS", "Textnachrichten aus Eingang und Gesendet, ohn
     }
 }
 
-/** Version 1.11.0 hat SMS über eine zweite App gelesen. Die braucht es nicht mehr. */
+/** Version 1.11.0 bis 1.13.0 hat SMS über eine zweite App gelesen. Die braucht es nicht mehr. */
 object Addon {
     const val NAME = "de.phytech.rimperio.sms"
 
@@ -82,7 +87,7 @@ object Addon {
     fun card(page: Page, context: Context, remove: () -> Unit) {
         if (here(context)) page.card(R.color.warn) {
             heading("„RIMPERIO SMS“ kann weg")
-            text("SMS sichert jetzt diese App selbst. Die zweite App wird nicht mehr gebraucht.", R.color.ink)
+            text("Die zweite App wird nicht mehr gebraucht. Schon gesicherte SMS bleiben auf dem Server.", R.color.ink)
             button("„RIMPERIO SMS“ entfernen", work = remove)
         }
     }

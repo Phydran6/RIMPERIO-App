@@ -30,6 +30,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
 import de.phytech.rimperio.mdm.App
+import de.phytech.rimperio.mdm.BuildConfig
 import de.phytech.rimperio.mdm.SavesActivity
 import de.phytech.rimperio.mdm.Sms
 import de.phytech.rimperio.mdm.pack
@@ -40,6 +41,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +91,7 @@ class SmsTest {
     private val file = File(context.cacheDir, "stand")
 
     @Before fun phone() {
+        assumeTrue("nur mit -Psms", BuildConfig.SMS)
         install(MESSAGES, "Nachrichten")
         role(MESSAGES)
         Restore.page = null

@@ -34,15 +34,16 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   App den *Nutzungsdatenzugriff* – den schaltet man am Gerät in der App ein. Zeiten und Pause gehen ohne.
 - **Sicherungen** (nur Family, [Bedienung](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/mdm/README.md#sicherungen-family)):
   einmal am Tag im WLAN am Ladekabel, nur was sich geändert hat – Apps mit Rechten und abgelegten Dateien, Bilder und auf Wunsch alle
-  Dateien, Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild. Das Innenleben einer App gibt Android nicht heraus.
+  Dateien, Kontakte, Kalender, Anrufliste, Hintergrundbild. Das Innenleben einer App gibt Android nicht heraus.
 - **Gesichert wird nur, was die Person erlaubt.** Einschalten kann es nur die Verwaltung, erlauben nur die Person (*Ansehen und
   entscheiden*), auch auf vollständig verwalteten Geräten. Rechte erteilt sich die App dafür nie selbst, Android fragt nach. Ausschalten und
   Löschen auf dem Server geht jederzeit, auf einem Kindergerät nur in der Verwaltung.
 - **Beim Zurückholen kommt nur dazu, was fehlt.** Erst wird alles geladen und geprüft, dann etwas geändert. Kontakte, Termine und Anrufe, die es
   schon gibt, bleiben; Dateien bekommen bei gleichem Namen einen Zusatz.
-- **SMS liest diese App selbst, eine zweite App gibt es dafür nicht** (Wunsch des Besitzers: höchstens zwei Apps, RIMPERIO-MGMT und
-  RIMPERIO-MDM). Der Preis: Apps, die `READ_SMS` oder `RECEIVE_SMS` anmelden, kann Google Play Protect beim Installieren aus Browser, Messenger
-  oder Dateimanager sperren ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)).
+- **SMS sichert die normale Fassung nicht.** Mit `READ_SMS` und `RECEIVE_SMS` kann Google Play Protect die Installation aus Browser, Messenger
+  oder Dateimanager sperren ([Hinweise](https://developers.google.com/android/play-protect/warning-dev-guidance)); so geschehen bei 1.14.0. Der Code
+  bleibt für eine spätere Fassung im Play Store: `./gradlew -Psms assembleRelease` nimmt `src/sms/AndroidManifest.xml` dazu. Im Release ist er nie
+  eingeschaltet, die CI prüft das. Eine zweite App gibt es dafür nicht (Wunsch des Besitzers: höchstens RIMPERIO-MGMT und RIMPERIO-MDM).
 - **Das Handy bleibt kühl.** Die Sicherung läuft mit niedrigem Vorrang und macht Pause, solange der Akku 40 °C oder mehr hat oder Android
   drosselt. Die Richtlinie wird nur neu angewendet, wenn sich an ihr etwas geändert hat; was ein Gerät ablehnt, versucht die App stündlich.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
@@ -78,6 +79,8 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Ui.kt`, `Pack.kt` | Bausteine der Seiten, Dateiformat der Stände |
 
 ## SMS
+
+Nur in Fassungen, die mit `-Psms` gebaut sind (siehe [Prinzip](#prinzip)); im Release ist das alles aus.
 
 - **Sichern** wie Kontakte: zustimmen, Android fragt, fertig. `RECEIVE_SMS` braucht die App nur für die Minute, in der sie beim Zurückholen die
   SMS-App des Handys ist: Kommt dann eine SMS, landet sie im Eingang. Verschickt wird nie etwas.

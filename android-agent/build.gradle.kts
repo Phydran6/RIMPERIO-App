@@ -2,7 +2,7 @@
  * Datei:        android-agent/build.gradle.kts
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.28.23.55.00
  * Beschreibung: Bau der Verwaltungs-App. Version kommt aus agent.properties. Signiert wird mit demselben Schlüssel wie RIMPERIO-MGMT (../key.properties) – er darf sich nie ändern, sonst nehmen verwaltete Geräte kein Update mehr an.
  */
 import java.util.Properties
@@ -26,6 +26,9 @@ fun version(name: String): Pair<String, Int> {
 }
 val main = version("version")
 
+/** „-Psms“: Fassung, die auch SMS sichert. Mit ihren Rechten sperrt Google Play Protect die Installation aus dem Browser, darum nie im Release. */
+val sms = providers.gradleProperty("sms").isPresent
+
 android {
     namespace = "de.phytech.rimperio.mdm"
     compileSdk = 36
@@ -36,6 +39,7 @@ android {
         targetSdk = 36
         versionName = main.first
         versionCode = main.second
+        buildConfigField("boolean", "SMS", "$sms")
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("upload") {
@@ -45,6 +49,8 @@ android {
             keyPassword = signing.getProperty("keyPassword")
         }
     }
+    buildFeatures.buildConfig = true
+    if (sms) listOf("debug", "release").forEach { sourceSets.getByName(it).manifest.srcFile("src/sms/AndroidManifest.xml") }
     buildTypes {
         release {
             isMinifyEnabled = false
