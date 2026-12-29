@@ -27,7 +27,9 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   und vergisst den Schlüssel. Die Verbindung verlässt das Handy nie.
 - **Volle Verwaltung ohne Zurücksetzen:** geht auf demselben Weg, und die Konten bleiben angemeldet. Android zählt nur Konten, deren
   App aktiv ist; die App lässt diese Apps deshalb nach Rückfrage kurz ruhen (`pm disable-user`) und weckt sie danach. Ein Wecker auf dem
-  Handy tut das auch, wenn die Verbindung abreißt. Ein zweiter Bereich (Arbeitsprofil, Sicherer Ordner) muss vorher weg. Hat sie jemand am PC eingerichtet, gilt sie erst, wenn die Person in der App zustimmt.
+  Handy tut das auch, wenn die Verbindung abreißt. Ein zweiter Bereich (Arbeitsprofil, Sicherer Ordner) steht der vollen Verwaltung im Weg; auf
+  Wunsch entfernt die App ihn über dieselbe Verbindung selbst (`pm remove-user`) – nach ausdrücklicher Bestätigung, weil sein Inhalt dabei verloren
+  geht. Was ein Hersteller nur von Hand löschen lässt, bleibt der Person überlassen. Hat sie jemand am PC eingerichtet, gilt sie erst, wenn die Person in der App zustimmt.
 - **Nichts bleibt halb fertig liegen.** Das Arbeitsprofil wird sichtbar, bevor sich die App anmeldet. Scheitert die Anmeldung,
   geht es dort weiter – von Hand, nach einem Neustart oder nach einem Update der App.
 - **Kindersicherung** ([Familie](https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/family/README.md)): Für Zeiten je App braucht die

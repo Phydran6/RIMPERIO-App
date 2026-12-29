@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Unlock.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.30.00
- * Beschreibung: Freischaltung am Handy selbst: Rechte für alle Einstellungen und, wenn gewünscht, die volle Verwaltung – ohne PC, ohne Zurücksetzen, ohne Konten abzumelden.
+ * Version:      2026.12.29.18.10.00
+ * Beschreibung: Freischaltung am Handy selbst: Rechte für alle Einstellungen und, wenn gewünscht, die volle Verwaltung – ohne PC, ohne Zurücksetzen, ohne Konten abzumelden. Bereiche im Weg (Sicherer Ordner u. a.) entfernt die App auf Wunsch selbst.
  */
 package de.phytech.rimperio.mdm
 
@@ -150,10 +150,10 @@ object Unlock {
         throw Problem("Kein Kopplungsfenster gefunden. Bitte das Fenster mit dem Code offen lassen.")
     }
 
-    /** Weiter. [pause]: Die Person ist einverstanden, dass die Apps mit Konten kurz ruhen. */
-    fun resume(context: Context, pause: Boolean = false) {
+    /** Weiter. [pause]: Die Apps mit Konten dürfen kurz ruhen. [clear]: RIMPERIO darf die Bereiche im Weg selbst entfernen. */
+    fun resume(context: Context, pause: Boolean = false, clear: Boolean = false) {
         val app = context.applicationContext
-        Store(app).let { store -> store.putJson("unlock", memory(store).put("pause", pause)) }
+        Store(app).let { store -> store.putJson("unlock", memory(store).put("pause", pause).put("clear", clear)) }
         stage = Stage.WORK
         if (finder == null) search(app)
         Stay.plan(app)
@@ -221,8 +221,10 @@ object Unlock {
         val first = appoint(app, adb, 0)
         if (owner(app)) { Setup.promote(app); return true }
         if (!Hurdles.accountsLeft(first) && !Hurdles.usersLeft(first)) { Store(app).log("dpm: ${first.take(300)}"); throw Problem(Hurdles.explain(first)) }
-        val areas = Hurdles.users(adb.attempt("pm list users").second)
-        if (areas.isNotEmpty()) return blocked(app, Way.AREAS, areas, "Vor der vollen Verwaltung muss ein weiterer Bereich vom Handy. Tippen, um zu sehen, welcher.")
+        val areas = Hurdles.areas(adb.attempt("pm list users").second)
+        if (areas.isNotEmpty() && !clear(app)) return blocked(app, Way.AREAS, areas.map { it.text },
+            "Vor der vollen Verwaltung muss ein weiterer Bereich vom Handy. Tippen, um zu sehen, welcher.")
+        if (areas.isNotEmpty() && !drop(app, adb, areas)) return false
         val holders = Hurdles.holders(adb.attempt("dumpsys account").second)
         val agreed = memory(Store(app)).optBoolean("pause")
         if (holders.isNotEmpty() && !agreed)
@@ -245,12 +247,33 @@ object Unlock {
         return true
     }
 
-    private fun blocked(app: Context, now: Way, found: List<String>, said: String): Boolean {
+    private fun blocked(app: Context, now: Way, found: List<String>, said: String, note: String? = null): Boolean {
         hurdles = found
         way = now
-        text = Pause.warning(app).orEmpty()
+        text = note ?: Pause.warning(app).orEmpty()
         stage = Stage.BLOCKED
         Notify.unlock(app, "Noch ein Schritt", said, ask = false)
+        return false
+    }
+
+    /** Hat die Person auf „Bereich jetzt entfernen“ getippt? Gilt nur einmal, damit es nicht von selbst wieder löscht. */
+    private fun clear(app: Context): Boolean {
+        val store = Store(app)
+        if (!memory(store).optBoolean("clear")) return false
+        store.putJson("unlock", memory(store).put("clear", false))
+        return true
+    }
+
+    /**
+     * Entfernt die Bereiche selbst über die Debug-Verbindung, statt sie die Person von Hand löschen zu lassen. Was danach noch da ist –
+     * etwa ein Sicherer Ordner, den der Hersteller schützt – bleibt der Person überlassen. true = der Weg ist frei.
+     */
+    private fun drop(app: Context, adb: Adb, areas: List<Hurdles.Area>): Boolean {
+        for (area in areas) adb.attempt("pm remove-user ${area.id}").let { (code, said) -> if (code != 0) Store(app).log("Bereich ${area.id} bleibt: ${said.take(200)}") }
+        val left = Hurdles.areas(adb.attempt("pm list users").second)
+        if (left.isEmpty()) return true
+        blocked(app, Way.AREAS, left.map { it.text }, "Dieser Bereich muss von Hand weg. Tippen, um zu sehen, welcher.",
+            note = "Diesen Bereich konnte RIMPERIO nicht selbst entfernen – das lässt der Hersteller nur von Hand zu. Bitte wie beschrieben entfernen und dann weitermachen.")
         return false
     }
 
@@ -452,8 +475,11 @@ object Hurdles {
         if (names.isEmpty()) title else "$title: ${names.joinToString(", ")}"
     }.sortedBy { it.lowercase() }
 
-    /** Aus `pm list users`: „UserInfo{10:Work profile:1030} running“ – mit dem Weg, wie man den Bereich loswird. */
-    fun users(text: String): List<String> = Regex("UserInfo\\{(\\d+):(.*?):([0-9a-fA-F]+)\\}").findAll(text).filter { it.groupValues[1] != "0" }.map {
+    /** Ein weiterer Bereich am Handy: seine Benutzer-Nummer [id] und der Text für die Person. */
+    class Area(val id: Int, val text: String)
+
+    /** Aus `pm list users`: „UserInfo{10:Work profile:1030} running“ – mit Benutzer-Nummer und dem Weg, wie man den Bereich loswird. */
+    fun areas(text: String): List<Area> = Regex("UserInfo\\{(\\d+):(.*?):([0-9a-fA-F]+)\\}").findAll(text).filter { it.groupValues[1] != "0" }.map {
         val (number, name, flags) = it.destructured
         val (kind, how) = when {
             number.toInt() in 150..160 -> "Sicherer Ordner" to "Sicheren Ordner öffnen → ⋮ → Einstellungen → Weitere Einstellungen → Deinstallieren"
@@ -461,8 +487,11 @@ object Hurdles {
             flags.toLong(16) and MANAGED != 0L -> "Arbeitsprofil" to "Einstellungen → Konten und Sicherung → Konten verwalten → Arbeit → Arbeitsprofil deinstallieren"
             else -> "Weiterer Benutzer oder Bereich" to "Einstellungen → nach „Benutzer“ oder „Vertrauliches Profil“ suchen → löschen"
         }
-        (if (name.isBlank() || name == kind) kind else "$kind „$name“") + ". Entfernen: $how"
+        Area(number.toInt(), (if (name.isBlank() || name == kind) kind else "$kind „$name“") + ". Entfernen: $how")
     }.toList()
+
+    /** Nur die Texte, wie die Person sie liest. */
+    fun users(text: String): List<String> = areas(text).map { it.text }
 
     /** UserInfo.FLAG_MANAGED_PROFILE */
     private const val MANAGED = 0x20L
