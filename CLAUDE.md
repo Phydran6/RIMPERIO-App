@@ -20,6 +20,11 @@ und fügt keine `release-manifest.txt.sig` an Releases an.
 
 Bei jedem Pull Request und bei jedem Push auf `main`. Ein Branch ohne PR wird
 nicht automatisch geprüft (von Hand über „Run workflow“ möglich).
+Der iOS-Probebau läuft nur im Pull Request und von Hand, nicht beim Push auf
+`main`.
+
+Eine Aufgabe ist erst fertig, wenn nach dem Merge auch der Lauf auf `main` grün
+ist und das Release da ist. Vorher die Sitzung nicht archivieren.
 
 ## Zwei Apps
 
