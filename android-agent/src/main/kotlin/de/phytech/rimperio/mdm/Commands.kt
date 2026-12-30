@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Commands.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.19.40.00
+ * Version:      2026.12.29.22.30.00
  * Beschreibung: Befehle des Servers: sperren, Code, Verloren-Modus, Standort, Nachricht, Zurücksetzen.
  */
 package de.phytech.rimperio.mdm
@@ -47,7 +47,10 @@ class Commands(private val context: Context, private val store: Store) {
         when (kind) {
             "lock" -> {
                 val text = listOf(values.optString("message"), values.optString("phone")).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (owner && text.isNotEmpty()) dpm.setDeviceOwnerLockScreenInfo(admin, text)
+                if (owner && text.isNotEmpty()) {
+                    dpm.setDeviceOwnerLockScreenInfo(admin, text)
+                    store.putJson(Loop.LOCK_TEXT, JSONObject().put("on", true))
+                }
                 if (!managed && !dpm.isAdminActive(Locker.component(context)))
                     throw Problem("Am Gerät fehlt die Freigabe „Bildschirm sperren“ – bitte in MDM RIMPERIO einschalten")
                 (if (owner || !managed) dpm else dpm.getParentProfileInstance(admin)).lockNow()
