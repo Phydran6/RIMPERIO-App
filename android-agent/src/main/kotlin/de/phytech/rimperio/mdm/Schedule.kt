@@ -2,8 +2,8 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
- * Beschreibung: Wann sich das Gerät meldet: offene Verbindung für sofortige Befehle, dazu alle 15 Minuten als Rückfall. Dazu Kindersicherung und festgehaltene Einstellungen.
+ * Version:      2026.12.29.22.30.00
+ * Beschreibung: Wann sich das Gerät meldet: kurz alle 15 Minuten. Dauerhaft läuft die App nur, wenn eine Vorgabe es verlangt (offene Verbindung, Kindersicherung, festgehaltene Einstellungen).
  */
 package de.phytech.rimperio.mdm
 
@@ -18,6 +18,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
 import android.net.ConnectivityManager
@@ -28,6 +29,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import org.json.JSONObject
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -41,8 +43,14 @@ object Schedule {
         val job = JobInfo.Builder(JOB, ComponentName(context, SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15 * 60_000L).build()
         context.getSystemService(JobScheduler::class.java).schedule(job)
-        Loop.kick()
+        services(context)
+    }
+
+    /** Dauerhaft laufende Dienste nur, solange es etwas zu bewachen gibt. Sonst beendet Android die App zwischen zwei Meldungen. */
+    fun services(context: Context) {
+        Live.plan(context)
         Stay.plan(context)
+        Loop.kick()
     }
 
     /** „Beenden erzwingen“ und manche Akku-Sparfunktion verwerfen alles Geplante. Beim nächsten Öffnen der App steht es wieder. */
@@ -68,7 +76,7 @@ class SyncJob : JobService() {
         thread {
             // Hält der Dienst die Verbindung und war gerade erst dran, gibt es nichts Neues zu sagen.
             val done = Loop.fresh(applicationContext) || runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
-            Stay.plan(applicationContext)
+            Schedule.services(applicationContext)
             jobFinished(params, !done)
         }
         return true
@@ -95,6 +103,7 @@ class BackupJob : JobService() {
  * lässt: [Live] auf verwalteten Geräten, sonst [Stay].
  *
  * [thrifty]: Die Verbindung hält nur, solange jemand das Handy benutzt, es lädt oder im WLAN ist. Sonst meldet es sich alle 15 Minuten.
+ * Auf Kindergeräten sagt der Server `awake`: dann nur bei eingeschaltetem Bildschirm, vorher gibt es nichts zu sperren.
  */
 class Loop(private val service: Service, private val thrifty: Boolean) {
     @Volatile private var running = false
@@ -203,8 +212,12 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
         }
     }
 
-    private fun affordable() = !thrifty || service.getSystemService(PowerManager::class.java).isInteractive ||
-        service.getSystemService(BatteryManager::class.java).isCharging || !service.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    internal fun affordable(): Boolean {
+        val store = Store(service)
+        if (service.getSystemService(PowerManager::class.java).isInteractive) return true
+        if (!store.lost.optBoolean("on") && store.policy.optJSONObject("report")?.optBoolean("awake") == true) return false
+        return !thrifty || service.getSystemService(BatteryManager::class.java).isCharging || !service.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    }
 
     @Synchronized private fun begin() {
         count()
@@ -258,12 +271,17 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
         val dpm = service.getSystemService(android.app.admin.DevicePolicyManager::class.java)
         if (!Setup.owner(service) || Store(service).lost.optBoolean("on")) return
         dpm.setDeviceOwnerLockScreenInfo(Admin.component(service), Store(service).policy.optJSONObject("device")?.optString("lock_text")?.ifEmpty { null })
+        if (!Store(service).json(LOCK_TEXT).has("on")) return
+        Store(service).putJson(LOCK_TEXT, JSONObject())
+        Schedule.services(service)                  // darauf hat [Live] womöglich nur gewartet
     }
 
     companion object {
         /** So oft innerhalb von [RECENT] ms stellt die App Verstelltes sofort zurück. */
         private const val OFTEN = 10
         private const val RECENT = 10 * 60_000L
+        /** Merker: Der Text auf dem Sperrbildschirm kommt von einem Befehl und muss nach dem Entsperren weg. */
+        const val LOCK_TEXT = "lock_text"
         @Volatile private var instance: Loop? = null
         /**
          * Sekunden Pause, wenn der Server [quick] Mal hintereinander sofort geantwortet hat statt zu warten. Ein paar Befehle nacheinander
@@ -274,16 +292,33 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
         fun kick() { instance?.begin() }
         /** Neuer Plan: sofort prüfen, nicht erst beim nächsten Schritt. */
         fun plan() { instance?.let { it.begin(); it.clock.release() } }
-        fun instant(store: Store) = store.enrolled && store.policy.optJSONObject("report")?.optBoolean("instant", true) != false
+        fun instant(store: Store) = store.enrolled &&
+            (store.lost.optBoolean("on") || store.policy.optJSONObject("report")?.optBoolean("instant", true) != false)
     }
 }
 
-/** Diesen Dienst hält Android selbst am Leben, solange die App das Gerät oder Profil verwaltet. */
+/**
+ * Diesen Dienst hält Android selbst am Leben, solange die App das Gerät oder Profil verwaltet – und er eingeschaltet ist. Gibt es nichts
+ * zu bewachen, schaltet ihn [plan] aus, und Android lädt die App nur noch für die Meldung alle 15 Minuten.
+ */
 class Live : DeviceAdminService() {
     private val loop by lazy { Loop(this, thrifty = false) }
 
     override fun onCreate() { super.onCreate(); loop.start() }
     override fun onDestroy() { loop.stop(); super.onDestroy() }
+
+    companion object {
+        fun wanted(store: Store): Boolean = store.enrolled && (Loop.instant(store) || Family.plan(store) != null || Controls.holding(store) ||
+            store.policy.has("app_rules") || store.json(Loop.LOCK_TEXT).has("on"))
+
+        fun plan(context: Context) {
+            if (!Setup.manages(context)) return
+            val name = ComponentName(context, Live::class.java)
+            val state = if (wanted(Store(context))) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            if (context.packageManager.getComponentEnabledSetting(name) != state)
+                context.packageManager.setComponentEnabledSetting(name, state, PackageManager.DONT_KILL_APP)
+        }
+    }
 }
 
 /**

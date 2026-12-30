@@ -48,6 +48,9 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
   eingeschaltet, die CI prüft das. Eine zweite App gibt es dafür nicht (Wunsch des Besitzers: höchstens MGMT RIMPERIO und MDM RIMPERIO).
 - **Das Handy bleibt kühl.** Die Sicherung läuft mit niedrigem Vorrang und macht Pause, solange der Akku 40 °C oder mehr hat oder Android
   drosselt. Die Richtlinie wird nur neu angewendet, wenn sich an ihr etwas geändert hat; was ein Gerät ablehnt, versucht die App stündlich.
+- **Läuft nur bei Bedarf** (ab 1.17.0): Alle 15 Minuten meldet sich die App kurz, dazwischen darf Android sie beenden. Dauerhaft läuft sie nur,
+  solange es etwas zu bewachen gibt: offene Verbindung (Vorgabe am Server, ab Werk aus), Kindersicherung, Verloren-Modus, auf verwalteten
+  Geräten auch festgehaltene Einstellungen und App-Regeln. Einen Push-Dienst gibt es nicht, der bräuchte Google.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 
@@ -70,7 +73,7 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 | `Sms.kt`, [`sms/`](src/main/kotlin/de/phytech/rimperio/mdm/sms) | SMS lesen und wieder eintragen, siehe [SMS](#sms) |
 | `Transfer.kt` | alles von einem anderen Handy holen, auch nach einer Unterbrechung weiter |
 | `Kiosk.kt` | Kiosk und Verloren-Modus |
-| `Schedule.kt` | regelmäßiger Abgleich und offene Verbindung |
+| `Schedule.kt` | regelmäßiger Abgleich; Dienste nur bei Bedarf (`Live`, `Stay`) |
 | `Notify.kt` | Benachrichtigungen, auch die zum Eintragen des Kopplungscodes |
 | `Info.kt` | Bestand und Sicherheitslage |
 | `Details.kt` | alle Gerätedaten, die Android herausgibt – ohne Zugangsdaten |

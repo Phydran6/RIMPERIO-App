@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/ControlsTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2026.12.29.22.30.00
  * Beschreibung: Prüfungen zum Steuern der Einstellungen: einmal umstellen, festhalten, fehlende Freigaben, verbotene Werte, Meldung.
  */
 package de.phytech.rimperio.mdm
@@ -208,5 +208,50 @@ class ControlsTest {
         store.kind = "app"
         store.token = ""
         assertFalse(Stay.wanted(context))
+    }
+
+    /** Auf verwalteten Geräten hält Android die App nur im Speicher, solange es etwas zu bewachen gibt. */
+    @Test fun managedDevicesRestToo() {
+        shadowOf(context.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(Admin.component(context))
+        store.kind = "owner"
+        val live = android.content.ComponentName(context, Live::class.java)
+        fun off(): Boolean {
+            Schedule.services(context)
+            return context.packageManager.getComponentEnabledSetting(live) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        fun policy(instant: Boolean = false) = JSONObject().put("report", JSONObject().put("instant", instant))
+        store.policy = policy(instant = true)
+        assertFalse(off())
+        store.policy = policy()
+        assertTrue(off())
+        store.policy = policy().put("family", JSONObject())
+        assertFalse("Kindersicherung", off())
+        store.policy = policy().put("app_rules", JSONObject())
+        assertFalse("Neue Apps sperren", off())
+        store.policy = policy()
+        store.lost = JSONObject().put("on", true)
+        assertFalse("Verloren: Befehle sollen sofort ankommen", off())
+        assertTrue(Loop.instant(store))
+        store.lost = JSONObject()
+        store.putJson(Loop.LOCK_TEXT, JSONObject().put("on", true))
+        assertFalse("Text auf dem Sperrbildschirm wieder wegnehmen", off())
+        store.putJson(Loop.LOCK_TEXT, JSONObject())
+        assertTrue(off())
+    }
+
+    /** Kindergerät: Bei ausgeschaltetem Bildschirm keine offene Verbindung. */
+    @Test fun childDeviceConnectsOnlyWhileInUse() {
+        val loop = Loop(Robolectric.buildService(Stay::class.java).get(), thrifty = false)
+        val power = shadowOf(context.getSystemService(android.os.PowerManager::class.java))
+        store.policy = JSONObject().put("report", JSONObject().put("instant", true).put("awake", true))
+        power.turnScreenOn(true)
+        assertTrue(loop.affordable())
+        power.turnScreenOn(false)
+        assertFalse(loop.affordable())
+        store.lost = JSONObject().put("on", true)
+        assertTrue(loop.affordable())
+        store.lost = JSONObject()
+        store.policy = JSONObject().put("report", JSONObject().put("instant", true))
+        assertTrue("Ausdrücklich gewünscht", loop.affordable())
     }
 }

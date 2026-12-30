@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2026.12.29.22.30.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -145,6 +145,8 @@ object Engine {
     }
 
     private const val CORE = "applied_core"
+    /** Danach muss die App womöglich wach bleiben oder darf wieder ruhen. */
+    private val WATCHED = setOf("lock", "lost_on", "lost_off")
     private const val RETRY = 60 * 60_000L
     /** Diese Teile des Soll-Zustands gehen die Richtlinie nichts an. Die Minuten der Kindersicherung etwa ändern sich dauernd. */
     private val ASIDE = setOf("token", "again", "tls_ca", "family", "controls", "app_backup", "transfer", "agent", "sms", "obsolete")
@@ -177,8 +179,8 @@ object Engine {
             store.putJson(CORE, JSONObject().put("sum", core(policy)).put("at", System.currentTimeMillis()))
         }
         steer(context, store)
+        Schedule.services(context)
         Loop.plan()
-        Stay.plan(context)
         Schedule.backup(context, policy.has("app_backup"))
         Notify.saves(context, Saves(context, store).missing())
         Notify.transfer(context, policy.optJSONObject("transfer"))
@@ -211,6 +213,7 @@ object Engine {
         }
         val outcome = Commands(context, store).run(kind, values)
         note(store, uuid, outcome)
+        if (kind in WATCHED) Schedule.services(context)
         return outcome.after
     }
 
