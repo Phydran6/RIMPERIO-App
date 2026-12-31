@@ -2,7 +2,7 @@
 // Datei:        lib/screens/fritzbox_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.17.50.43
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: FRITZ!Box über einen RIMPERIO-Agent im selben Netz (Sonde) —
 //               Zustand, Internet, WLAN, Geräte im Heimnetz, FRITZ!OS-Update.
@@ -23,6 +23,7 @@ import 'system_access.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'fritzbox_tools.dart';
+import 'live_page.dart';
 import 'nas_page.dart' show fmtBytes;
 
 String _statusLevel(String? s) => switch (s) {
@@ -248,6 +249,7 @@ class _FritzBoxDetailPageState extends State<FritzBoxDetailPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.all(12), children: [
+              LiveStrip(about: 'fritz:${widget.id}'),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: SeverityDot(_statusLevel(d['status'] as String?)),

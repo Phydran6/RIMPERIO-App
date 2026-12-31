@@ -2,7 +2,7 @@
 // Datei:        lib/screens/containers_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.12.22.22
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Zusatzdienste des RIMPERIO-Servers selbst aktualisieren –
 //               Open WebUI, n8n, Portainer, Caddy, PostgreSQL & Co. Je Dienst
@@ -29,6 +29,7 @@ import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'container_config_page.dart';
+import 'live_page.dart';
 
 /// Lesbare Namen der bekannten Dienste.
 const _labels = {
@@ -296,7 +297,7 @@ class _ContainersPageState extends State<ContainersPage> {
           ? (_error != null ? ErrorState(error: _error, onRetry: _load) : const Center(child: CircularProgressIndicator()))
           : RefreshIndicator(
               onRefresh: () => _load(force: true),
-              child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: _content(d)),
+              child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [const LiveStrip(area: 'container'), ..._content(d)]),
             ),
     );
   }

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/BackupTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.23.55.00
+ * Version:      2026.12.31.12.00.00
  * Beschreibung: Prüfungen der Sicherung von Apps, Bildern und Dateien: was hochgeht, was zurückkommt und was dabei nicht passieren darf.
  */
 package de.phytech.rimperio.mdm
@@ -72,6 +72,7 @@ class BackupTest {
     private val temp = File(context.cacheDir, "test").apply { mkdirs() }
 
     @Before fun owner() {
+        Watch.reset()
         shadowOf(context.getSystemService(DevicePolicyManager::class.java)).setDeviceOwner(Admin.component(context))
         fileAccess(true)
         network(ConnectivityManager.TYPE_WIFI)
@@ -149,6 +150,39 @@ class BackupTest {
         file("Android/media/$WA/WhatsApp/Databases/msgstore.db.crypt15", "neue chats")
         assertEquals(1, Backup(context).run().apps)
         assertEquals("Die App selbst liegt schon dort", 4, blobs.size)
+    }
+
+    /** Was der Server zum Zusehen bekam, bis zur Abschlussmeldung. */
+    private fun watched(fake: FakeServer) = fake.calls.filter { it.path == Watch.PATH }.map { it.body }
+
+    @Test fun tellsTheServerWhatItIsDoing() {
+        val fake = pictures("""{"files":true,"self":true,"folders":{},"media":["DCIM"]}""")
+        app(WA)
+        file("Android/media/$WA/WhatsApp/Databases/msgstore.db.crypt15", "chats")
+        file("DCIM/Camera/a.jpg")
+        Watch.every = 5
+        try { Backup(context).run() } finally { Watch.every = 2000 }
+        val told = watched(fake)
+        assertTrue(told.isNotEmpty() && told.all { it.getString("what") == "backup" })
+        val lines = told.flatMap { it.optJSONArray("lines").objects() }.map { it.getString("text") }
+        assertTrue("$lines", lines.any { it.endsWith("1 Dateien werden gepackt (0 MB)") })
+        assertTrue("$lines", "Dateien: 1 gefunden, davon 1 neu oder geändert." in lines)
+        val end = fake.calls.indexOfLast { it.path.endsWith("/report") }
+        assertTrue("Danach kommt nichts mehr", fake.calls.indexOfLast { it.path == Watch.PATH } < end)
+
+        fake.calls.clear()
+        Backup(context).run()
+        assertTrue(watched(fake).flatMap { it.optJSONArray("lines").objects() }.any { it.getString("text") == "Apps: 1 von 1 sind unverändert." })
+    }
+
+    @Test fun oldServerIsAskedOnce() {
+        val fake = enrolled()
+        val before = fake.special
+        fake.special = { if (it.path == Watch.PATH) 404 to "{}".toByteArray() else before(it) }
+        app(WA)
+        assertEquals(1, Backup(context).run().apps)
+        Backup(context).run()
+        assertEquals(1, watched(fake).size)
     }
 
     @Test fun staysOffMobileData() {
@@ -331,7 +365,7 @@ class BackupTest {
     /** Ohne Dateizugriff sieht jeder Ordner leer aus – das darf auf dem Server nichts als gelöscht markieren. */
     @Test fun missingAccessIsNotDeletion() {
         val fake = pictures()
-        file("DCIM/a.jpg").let { Backup(context).run(); it.delete() }
+        file("DCIM/Camera/a.jpg").let { Backup(context).run(); it.delete() }
         fileAccess(false)
         Backup(context).run()
         assertTrue(shots.none { it.has("deleted_at") })
@@ -341,7 +375,7 @@ class BackupTest {
 
     @Test fun fullServerStopsAndSaysSo() {
         val fake = pictures()
-        file("DCIM/a.jpg"); file("DCIM/b.jpg")
+        file("DCIM/Camera/a.jpg"); file("DCIM/b.jpg")
         val normal = fake.special
         fake.special = { if (it.path == Media.PATH) 507 to """{"error":"Der Platz für Bilder ist voll (1 GB)."}""".toByteArray() else normal(it) }
         try { Backup(context).run(); fail() } catch (error: Problem) { assertTrue(error.message!!.contains("voll")) }
@@ -388,7 +422,7 @@ class BackupTest {
     /** Ohne Zustimmung geht kein Bild hinaus – auch nicht, wenn der Dateizugriff schon eingeschaltet ist. */
     @Test fun picturesNeedConsent() {
         val fake = enrolled("""{"files":true,"self":true,"media":["DCIM"]}""")
-        file("DCIM/a.jpg")
+        file("DCIM/Camera/a.jpg")
         Backup(context).run()
         assertTrue(fake.calls.none { it.path.startsWith(Media.PATH) })
         assertFalse(fake.calls.last { it.path.endsWith("/report") }.body.has("media"))

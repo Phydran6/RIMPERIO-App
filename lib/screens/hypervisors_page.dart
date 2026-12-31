@@ -2,7 +2,7 @@
 // Datei:        lib/screens/hypervisors_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.18.12.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Hypervisor-Überwachung (Proxmox VE, VMware, Hyper-V): Liste aller
 //               Hypervisoren mit Knoten, Gästen und offenen Problemen; je
@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'live_page.dart';
 import 'system_access.dart';
 
 const guestStateLabel = <String, String>{
@@ -327,6 +328,7 @@ class _HypervisorDetailPageState extends State<HypervisorDetailPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+              const LiveStrip(area: 'proxmox', margin: EdgeInsets.fromLTRB(16, 8, 16, 8)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Text(

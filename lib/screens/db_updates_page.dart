@@ -2,7 +2,7 @@
 // Datei:        lib/screens/db_updates_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.12.22.22
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Datenbank-Updates mit Probelauf — Datenbank-Container der
 //               Rechner sehen, Analyse + Sicherung + Probelauf starten, den
@@ -19,6 +19,7 @@ import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'live_page.dart';
 
 const _active = {
   'analyzing', 'backing_up', 'dryrun', 'snapshotting', 'final_backup', 'archiving', 'updating',
@@ -78,6 +79,7 @@ class _DbUpdatesPageState extends State<DbUpdatesPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(children: [
+              const LiveStrip(area: 'database', margin: EdgeInsets.fromLTRB(16, 8, 16, 8)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
                 child: Text(
@@ -209,6 +211,7 @@ class _DbUpdateDetailPageState extends State<DbUpdateDetailPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: const EdgeInsets.all(16), children: [
+          LiveStrip(about: 'dbupdate:${widget.id}', margin: const EdgeInsets.only(bottom: 12)),
           Card(
             child: ListTile(
               leading: Icon(Icons.storage_rounded, color: _statusColor(m['status'] as String?, cs)),

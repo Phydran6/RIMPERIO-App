@@ -2,13 +2,13 @@
 // Datei:        lib/screens/more_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.29.19.40.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Weitere Bereiche und Einstellungen — Familie, Mobilgeräte, Analyse-Chat, KI verbinden (Admin), Logs (eigener Bereich),
 //               Updates, Proxmox, DB-Updates, NAS, FRITZ!Box, Backup, RIMPERIO-Server, SNMP,
 //               Zusatzdienste (eigener Abschnitt),
 //               Dienste-Status, Agent-Update, Alarme & RAID, Hypervisoren, Schwachstellen,
-//               Biometrie, Benachrichtigungen, App-Update, Verbindung,
+//               Live (Admin), Biometrie, Benachrichtigungen, App-Update, Verbindung,
 //               Abmelden. Bereiche ausgeschalteter Module (RMM, MDM, LogM)
 //               werden nicht gezeigt.
 // ---------------------------------------------------------------------------
@@ -32,6 +32,7 @@ import 'db_updates_page.dart';
 import 'family_page.dart';
 import 'fritzbox_page.dart';
 import 'hypervisors_page.dart';
+import 'live_page.dart';
 import 'log_hub_page.dart';
 import 'mdm_page.dart';
 import 'nas_page.dart';
@@ -234,6 +235,12 @@ class _MorePageState extends State<MorePage> {
           ),
         ],
         const SectionHeader('Bereiche'),
+        if (s.isAdmin)
+          _area(caps, 'live',
+              icon: Icons.sensors_rounded,
+              title: 'Live',
+              subtitle: 'Zusehen, was gerade läuft: Handy-Sicherungen, Backups, Updates',
+              onTap: () => LivePage.open(context)),
         if (s.hasModule(const ['mdm']))
           _area(caps, 'family',
               icon: Icons.family_restroom_rounded,

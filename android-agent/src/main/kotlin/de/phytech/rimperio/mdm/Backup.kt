@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.19.40.00
+ * Version:      2026.12.31.12.00.00
  * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -57,6 +57,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         val (fresh, data) = records()
         if (!all) {
             store.putJson("backup_last", store.json("backup_last").put("data", data))
+            Watch.end(store)
             Api(store).post("$PATH/report", JSONObject().put("partial", true).put("data", data))
             return Run(0, 0, fresh)
         }
@@ -67,12 +68,16 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         try {
             val marks = JSONObject(Api(store).get("$PATH/marks"))
             var broken = 0
-            for (app in candidates()) {
+            val apps = candidates()
+            var same = 0
+            for ((index, app) in apps.withIndex()) {
                 Calm.cool(context)
                 val name = label(app)
+                Watch.step(store, Watch.BACKUP, "App ${index + 1} von ${apps.size} wird geprüft: $name", index, apps.size)
                 try {
                     // Je App eine Sperre: Eine Wiederherstellung kommt so dazwischen.
-                    val note = ONE.withLock { save(app, name, files, marks) } ?: continue
+                    val note = ONE.withLock { save(app, name, files, marks) }
+                    if (note == null) { same++; continue }
                     saved++
                     broken = 0
                     if (note.isNotEmpty()) failed.put(failure(app.packageName, name, note))
@@ -84,6 +89,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                     failed.put(failure(app.packageName, name, error.message ?: "Übertragung abgebrochen"))
                 }
             }
+            if (same > 0) Watch.line(store, Watch.BACKUP, "Apps: $same von ${apps.size} sind unverändert.")
         } catch (error: Exception) {
             trouble = Engine.explain(error)
             store.log("Sicherung: $error")
@@ -104,6 +110,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         if ((files || rules.optJSONArray("media").strings().isNotEmpty()) && Build.VERSION.SDK_INT >= 30) report.put("access", access())
         store.putJson("backup_last", JSONObject(report.toString()).put("at", System.currentTimeMillis()))
         store.log("Sicherung: $saved Apps und $pictures $title neu, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
+        Watch.end(store)
         runCatching { Api(store).post("$PATH/report", report) }.onFailure { store.log("Sicherung melden: ${it.message}") }
         if (trouble.isNotEmpty()) throw Problem(trouble)
         return Run(saved, pictures, fresh)
@@ -122,6 +129,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             }
             if (saves.state(record.key) != Saves.OK) continue
             val row = JSONObject()
+            Watch.step(store, Watch.BACKUP, "${record.label}: wird gelesen")
             try {
                 val found = Records(context, store).save(record)
                 if (found.fresh) fresh += record.label
@@ -170,6 +178,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                 size > LIMIT -> note = "Die Dateien sind zu groß (${size / 1_000_000} MB). Gesichert sind nur App und Rechte."
                 context.cacheDir.usableSpace < size + SPARE -> note = "Für die Dateien ist am Gerät zu wenig Speicher frei. Gesichert sind nur App und Rechte."
                 else -> {
+                    Watch.line(store, Watch.BACKUP, "$name: ${found.size} Dateien werden gepackt (${size / 1_000_000} MB)")
                     val count = pack(found, zip)
                     val sum = sum(zip)
                     sums[sum] = zip
@@ -220,7 +229,9 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             val apks = if (app) found.getJSONArray("apks").objects() else emptyList()
             val needed = 2 * (apks.sumOf { it.getLong("size") } + (data?.optLong("size") ?: 0)) + SPARE
             if (folder.usableSpace < needed) throw Problem("Am Gerät ist zu wenig Speicher frei (${needed / 1_000_000} MB nötig)")
+            val title = found.optString("name").ifEmpty { name }
             val parts = apks.mapIndexed { index, part ->
+                Watch.step(store, Watch.RESTORE, "$title wird geladen, Teil ${index + 1} von ${apks.size}", index, apks.size)
                 val file = File(folder, "$index.apk")
                 Api(store).download("$PATH/$id/files/${part.getString("sha256")}", file, part.getString("sha256"))
                 part.getString("name") to file
@@ -228,6 +239,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
             parts.firstOrNull { it.first == "base.apk" }?.let { (_, base) ->
                 if (manager.getPackageArchiveInfo(base.path, 0)?.packageName != name) throw Problem("Die gesicherte App-Datei ist unbrauchbar")
             }
+            if (data != null) Watch.step(store, Watch.RESTORE, "$title: Dateien werden geladen")
             val zip = data?.let { File(folder, "dateien.zip").also { file -> Api(store).download("$PATH/$id/files/${it.getString("sha256")}", file, it.getString("sha256")) } }
             val work = { put(name, parts, newer, if (permissions) found.optJSONArray("permissions").strings() else emptyList(), zip, data?.optJSONArray("roots").strings(), keep) }
             // Ohne volle Verwaltung wartet Android auf die Person, bis zu fünf Minuten. So lange darf der Abgleich nicht stehen.
@@ -241,11 +253,13 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         val done = mutableListOf<String>()
         val apps = Apps(context, store)
         if (parts.isNotEmpty()) {
+            Watch.step(store, Watch.RESTORE, "$name wird installiert")
             if (newer) apps.remove(name)
             apps.place(name, parts)
             done += "App installiert"
         }
         if (zip != null) {
+            Watch.step(store, Watch.RESTORE, "$name: Dateien werden zurückgelegt")
             // Solange die Dateien zurückkommen, soll die App nicht mitschreiben.
             val open = runCatching { !dpm.isPackageSuspended(admin, name) }.getOrDefault(false)
             if (open) dpm.setPackagesSuspended(admin, arrayOf(name), true)
@@ -308,6 +322,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                     store.log("$kind: $error")
                     Outcome(error = Engine.explain(error))
                 }
+                Watch.end(store)
                 Engine.finish(context, uuid, outcome)
                 running.remove(uuid)
                 runCatching { Engine.sync(context) }

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/patches_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.15.14.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Patchmanagement unterwegs — offene Freigaben samt
 //               KI-Einschätzung, Stufe (Grundpatch/Wichtig/Kritisch) und
@@ -22,6 +22,7 @@ import 'package:flutter/services.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'live_page.dart';
 import 'patch_snapshots_page.dart';
 import 'systems_page.dart';
 
@@ -590,6 +591,7 @@ class _InstallState extends State<_Install> {
             child: RefreshIndicator(
               onRefresh: reload,
               child: ListView(padding: const EdgeInsets.only(bottom: 16), children: [
+                const LiveStrip(area: 'patch', margin: EdgeInsets.fromLTRB(16, 8, 16, 8)),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(

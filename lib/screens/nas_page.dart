@@ -2,7 +2,7 @@
 // Datei:        lib/screens/nas_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.09.17.50.43
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: NAS (Synology DSM, TrueNAS) per HTTPS — Zustand, Speicher,
 //               Platten, Probleme; DSM- und Paket-Updates anstoßen (DSM nur mit
@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import 'agent_shell_page.dart';
+import 'live_page.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'system_access.dart';
@@ -392,6 +393,7 @@ class _NasDetailPageState extends State<NasDetailPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+              LiveStrip(about: 'nas:${widget.id}', margin: const EdgeInsets.fromLTRB(16, 8, 16, 8)),
               ListTile(
                 leading: SeverityDot(_statusLevel(d['status'] as String?)),
                 title: Text('${d['name']}', style: Theme.of(context).textTheme.titleLarge),

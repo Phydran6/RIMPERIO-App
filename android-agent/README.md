@@ -51,6 +51,8 @@ Bedienung und Einrichtung: [Mobilgeräte (MDM)](https://github.com/Phydran6/RIMP
 - **Läuft nur bei Bedarf** (ab 1.17.0): Alle 15 Minuten meldet sich die App kurz, dazwischen darf Android sie beenden. Dauerhaft läuft sie nur,
   solange es etwas zu bewachen gibt: offene Verbindung (Vorgabe am Server, ab Werk aus), Kindersicherung, Verloren-Modus, auf verwalteten
   Geräten auch festgehaltene Einstellungen und App-Regeln. Einen Push-Dienst gibt es nicht, der bräuchte Google.
+- **Zum Zusehen** (ab 1.18.0, Server ab 0.98.0): Beim Sichern, Zurückholen und Umziehen meldet die App höchstens alle zwei Sekunden, was sie gerade
+  tut (`Watch.kt`, `POST /api/mdm/android/live`). Kennt der Server das nicht oder klappt es nicht, läuft die Arbeit ungestört weiter.
 - **Nur Android-Bordmittel**, keine fremden Bibliotheken, keine Google-Dienste. Ab Android 9.
 - **Nur HTTPS.** Mit einer eigenen Zertifizierungsstelle gilt genau das Zertifikat, dessen Fingerabdruck in der Einladung steht.
 

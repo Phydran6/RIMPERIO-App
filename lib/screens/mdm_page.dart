@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.19.01.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Mobilgeräte (MDM) — Liste mit Suche und Verstößen, Gerät mit
 //               Zustand, Regeln, Richtlinien, Apps, Verlauf und Fernbefehlen
@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import 'live_page.dart';
 import 'mdm_backup_page.dart';
 import 'mdm_controls_page.dart';
 import 'mdm_invite_page.dart';
@@ -101,6 +102,7 @@ class _MdmPageState extends State<MdmPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
+              const LiveStrip(area: 'phone'),
               for (final c in data.approvals) _Approval(c, onDone: reload),
               if (data.invites.isNotEmpty)
                 ListTile(
@@ -243,6 +245,7 @@ class MdmDevicePage extends StatelessWidget {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.all(12), children: [
+              LiveStrip(about: 'mdm:$id'),
               ListTile(
                   leading: Icon(_icon(d), size: 32),
                   title: Text('${d['display_name']}', style: Theme.of(context).textTheme.titleLarge),
