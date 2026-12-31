@@ -185,6 +185,25 @@ class BackupTest {
         assertEquals(1, watched(fake).size)
     }
 
+    /** Der Sender läuft nach einem Auftrag noch kurz weiter. Was dann kommt, geht an den Server, für den es gedacht ist. */
+    @Test fun liveGoesToTheRightServer() {
+        val other = Store(object : android.content.ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("other_$name", mode)
+        }).apply { server = "https://127.0.0.1:1"; token = "alt" }
+        val fake = enrolled()
+        Watch.every = 200
+        try {
+            Watch.line(other, Watch.BACKUP, "alt")
+            Thread.sleep(100)
+            Watch.reset()
+            Watch.line(store, Watch.BACKUP, "neu")
+            val until = System.currentTimeMillis() + 5_000
+            while (watched(fake).isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+        } finally { Watch.every = 2000 }
+        assertEquals(listOf("neu"), watched(fake).flatMap { it.optJSONArray("lines").objects() }.map { it.getString("text") })
+        assertEquals("Bearer geheim", fake.calls.last { it.path == Watch.PATH }.auth)
+    }
+
     @Test fun staysOffMobileData() {
         val fake = enrolled()
         app(WA)

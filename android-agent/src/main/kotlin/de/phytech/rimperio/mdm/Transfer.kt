@@ -126,7 +126,7 @@ object Transfer {
                 trouble = Engine.explain(error)
                 Watch.line(store, Watch.RESTORE, "Unterbrochen: $trouble", "warning")
             }
-            Watch.end(store)
+            Watch.end()
             running = false
             page?.invoke()
         }
@@ -184,7 +184,7 @@ object Transfer {
         val total = plan.optJSONObject("files")?.optInt("count") ?: 0
         if (total > 0) files(context, store, uuid, progress, total)
         progress.complete(true)
-        Watch.end(store)
+        Watch.end()
         // Fehlt noch etwas, bleibt der Auftrag offen, bis die Person „Fertig“ antippt: Nur solange gibt der Server etwas heraus.
         if (!progress.open) finish(context, progress, true)
         else runCatching { Api(store).post(PATH, JSONObject().put("state", "running").put("text", progress.said())) }
