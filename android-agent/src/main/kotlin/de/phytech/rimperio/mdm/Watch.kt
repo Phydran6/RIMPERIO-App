@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Watch.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.31.12.00.00
+ * Version:      2026.12.31.12.30.00
  * Beschreibung: Sagt dem Server, was hier gerade passiert, damit man beim Sichern, Zurückholen und Umziehen live zusehen kann.
  */
 package de.phytech.rimperio.mdm
@@ -26,6 +26,8 @@ object Watch {
 
     private val sending = Any()
     private var next: JSONObject? = null
+    /** Wohin [next] gehört. Der Sender überlebt einen Auftrag kurz und darf sich darum nicht den ersten merken. */
+    private var target: Store? = null
     private var lines = JSONArray()
     private var worker: Thread? = null
     /** Zuletzt Gemeldetes: Zweimal dasselbe braucht niemand. */
@@ -49,26 +51,29 @@ object Watch {
     private fun put(store: Store, what: String, change: (JSONObject) -> Unit) {
         if (System.currentTimeMillis() < quiet) return
         synchronized(this) {
+            target = store
             change(next?.takeIf { it.optString("what") == what } ?: JSONObject().put("what", what).also { next = it })
-            if (worker == null) worker = thread(name = "live", isDaemon = true) { work(store) }
+            if (worker == null) worker = thread(name = "live", isDaemon = true) { work() }
         }
     }
 
-    private fun work(store: Store) {
+    private fun work() {
         var idle = 0
         while (true) {
-            if (send(store)) idle = 0 else idle++
+            if (send()) idle = 0 else idle++
             synchronized(this) { if (next == null && idle > 5) { worker = null; return } }
             Thread.sleep(every)
         }
     }
 
-    private fun send(store: Store): Boolean = synchronized(sending) {
-        val body = synchronized(this) {
+    private fun send(): Boolean = synchronized(sending) {
+        val (store, body) = synchronized(this) {
             val found = next ?: return false
             next = null
+            // Kam dazu, während die letzte Meldung abgelehnt wurde
+            if (System.currentTimeMillis() < quiet) { lines = JSONArray(); return false }
             if (lines.length() > 0) { found.put("lines", lines); lines = JSONArray() }
-            found
+            target!! to found
         }
         try {
             Api(store).post(PATH, body, 5_000)
@@ -79,8 +84,8 @@ object Watch {
     }
 
     /** Vor der Abschlussmeldung: schickt den Rest. Danach kommt nichts mehr nach, was den Lauf beim Server wieder öffnen würde. */
-    fun end(store: Store) {
-        send(store)
+    fun end() {
+        send()
         synchronized(this) { said = "" }
     }
 

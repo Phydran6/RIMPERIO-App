@@ -57,7 +57,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         val (fresh, data) = records()
         if (!all) {
             store.putJson("backup_last", store.json("backup_last").put("data", data))
-            Watch.end(store)
+            Watch.end()
             Api(store).post("$PATH/report", JSONObject().put("partial", true).put("data", data))
             return Run(0, 0, fresh)
         }
@@ -110,7 +110,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
         if ((files || rules.optJSONArray("media").strings().isNotEmpty()) && Build.VERSION.SDK_INT >= 30) report.put("access", access())
         store.putJson("backup_last", JSONObject(report.toString()).put("at", System.currentTimeMillis()))
         store.log("Sicherung: $saved Apps und $pictures $title neu, ${failed.length()} mit Hinweis${if (trouble.isEmpty()) "" else ", $trouble"}")
-        Watch.end(store)
+        Watch.end()
         runCatching { Api(store).post("$PATH/report", report) }.onFailure { store.log("Sicherung melden: ${it.message}") }
         if (trouble.isNotEmpty()) throw Problem(trouble)
         return Run(saved, pictures, fresh)
@@ -322,7 +322,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
                     store.log("$kind: $error")
                     Outcome(error = Engine.explain(error))
                 }
-                Watch.end(store)
+                Watch.end()
                 Engine.finish(context, uuid, outcome)
                 running.remove(uuid)
                 runCatching { Engine.sync(context) }
