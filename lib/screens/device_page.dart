@@ -2,7 +2,7 @@
 // Datei:        lib/screens/device_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.13.20.30.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Ein Rechner mit RIMPERIO-Agent (GET /api/rmm/agents/{uid}):
 //               Zustand, Last, Agent-Version – und alles, was man von Hand
@@ -28,6 +28,7 @@ import 'chat_page.dart';
 import 'hardware_page.dart';
 import 'security_page.dart';
 import 'console_page.dart';
+import 'live_page.dart';
 import 'logs_page.dart';
 import 'patches_page.dart';
 import 'rdp_page.dart';
@@ -95,6 +96,7 @@ class _DevicePageState extends State<DevicePage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(children: [
+              LiveStrip(about: 'agent:${widget.uid}', margin: const EdgeInsets.fromLTRB(16, 8, 16, 8)),
               ListTile(
                 leading: Icon(windows ? Icons.computer_rounded : Icons.dns_rounded,
                     color: online ? context.cs.primary : context.cs.outline),

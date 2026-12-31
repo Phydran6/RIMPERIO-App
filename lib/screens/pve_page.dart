@@ -2,7 +2,7 @@
 // Datei:        lib/screens/pve_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.12.22.22
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Proxmox in der App — ab Server 0.26.0 („pve-manage“) mit
 //               Übersicht, Gästen, Knoten, Tasks und Hosts komplett
@@ -23,6 +23,7 @@ import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'console_page.dart';
+import 'live_page.dart';
 import 'pve_manage.dart';
 
 class PvePage extends StatelessWidget {
@@ -214,6 +215,7 @@ class _PatchingState extends State<_Patching> {
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+            const LiveStrip(area: 'proxmox'),
             if (hosts.isEmpty)
               const EmptyState(
                   icon: Icons.dns_outlined, title: 'Kein Proxmox verbunden', text: 'Einrichten in der Weboberfläche unter Geräte → Proxmox VE.'),
@@ -609,6 +611,7 @@ class _NodesState extends State<_Nodes> {
             return reload();
           },
           child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+            const LiveStrip(area: 'proxmox'),
             if (hosts.isEmpty)
               EmptyState(
                   icon: Icons.dns_outlined,
@@ -793,6 +796,7 @@ class _Guests extends StatelessWidget {
       builder: (context, hosts, reload) => RefreshIndicator(
         onRefresh: reload,
         child: ListView(children: [
+          const LiveStrip(area: 'proxmox', margin: EdgeInsets.fromLTRB(16, 8, 16, 8)),
           for (final h in hosts) ...[
             SectionHeader('${h['name']}'),
             for (final g in ((h['guests'] as List?) ?? const []).cast<Map<String, dynamic>>())

@@ -2,7 +2,7 @@
 // Datei:        lib/screens/backups_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.28.06.48.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Backup-Bereich — Aufträge (was, wohin, wann, letzter Lauf,
 //               überfällig), „Jetzt sichern“, Verlauf mit Ort, Größe und
@@ -34,6 +34,7 @@ import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'backup_job_edit_page.dart';
 import 'backup_job_new_page.dart';
+import 'live_page.dart';
 import 'nas_page.dart' show fmtBytes;
 
 Color _runColor(String? s, ColorScheme cs) => switch (s) {
@@ -192,6 +193,7 @@ class _BackupsPageState extends State<BackupsPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: EdgeInsets.only(bottom: editable ? 96 : 24), children: [
+              const LiveStrip(area: 'backup,phone', margin: EdgeInsets.fromLTRB(16, 4, 16, 8)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                 child: StatGrid(children: [

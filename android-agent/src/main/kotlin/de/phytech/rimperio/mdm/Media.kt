@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Media.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.19.40.00
+ * Version:      2026.12.31.12.00.00
  * Beschreibung: Bilder, Videos und andere Dateien (nur Family, nur wenn eingeschaltet und erlaubt): zum Server sichern, Gelöschtes zurückholen.
  */
 package de.phytech.rimperio.mdm
@@ -24,6 +24,7 @@ class Media(private val context: Context, private val store: Store = Store(conte
 
     // --- Sichern ---------------------------------------------------------------------------
     fun save(folders: List<String>): Result {
+        Watch.step(store, Watch.BACKUP, "Dateien am Handy werden verglichen")
         val known = JSONArray(Api(store).get("$PATH/state")).let { rows ->
             (0 until rows.length()).associate { index -> rows.getJSONArray(index).let { it.getString(0) to (it.getLong(1) to it.getLong(2)) } }
         }
@@ -31,8 +32,12 @@ class Media(private val context: Context, private val store: Store = Store(conte
         var failed = 0
         var note = ""
         var broken = 0
-        for ((path, file) in list(folders, base, covered())) {
-            if (known[path] == file.length() to file.lastModified()) continue
+        val found = list(folders, base, covered())
+        val fresh = found.filter { (path, file) -> known[path] != file.length() to file.lastModified() }
+        Watch.line(store, Watch.BACKUP, "Dateien: ${found.size} gefunden, davon ${fresh.size} neu oder geändert.")
+        for ((index, entry) in fresh.withIndex()) {
+            val (path, file) = entry
+            Watch.step(store, Watch.BACKUP, "Datei ${index + 1} von ${fresh.size}", index, fresh.size)
             Calm.cool(context)
             try {
                 send(path, file)
@@ -77,7 +82,8 @@ class Media(private val context: Context, private val store: Store = Store(conte
         var done = 0
         var there = 0
         val trouble = mutableListOf<String>()
-        for (id in ids) {
+        for ((index, id) in ids.withIndex()) {
+            Watch.step(store, Watch.RESTORE, "Datei ${index + 1} von ${ids.size} wird geholt", index, ids.size)
             try {
                 if (fetch(JSONObject(Api(store).get("$PATH/$id")))) done++ else there++
             } catch (error: Exception) {

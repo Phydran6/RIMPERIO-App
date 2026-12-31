@@ -2,7 +2,7 @@
 // Datei:        lib/screens/mdm_backup_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.29.19.40.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Sicherungen der Android-Handys einer Familie: was gesichert ist
 //               und was noch fehlt, jetzt sichern, „Alles sichern“ oder einzeln
@@ -22,6 +22,7 @@ import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'backup_job_edit_page.dart';
+import 'live_page.dart';
 import 'mdm_files_page.dart';
 import 'mdm_restore_page.dart';
 import 'nas_page.dart' show fmtBytes;
@@ -200,6 +201,7 @@ class _MdmBackupsPageState extends State<MdmBackupsPage> {
           builder: (context, saves, reload) => RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 32), children: [
+              const LiveStrip(area: 'phone'),
               if (!saves.home)
                 const EmptyState(
                     icon: Icons.settings_backup_restore_rounded, title: 'Nur für Familien', text: 'Sicherungen der Handys gibt es im Family-Betrieb, nicht bei Enterprise.')
@@ -414,6 +416,7 @@ class _MdmBackupPageState extends State<MdmBackupPage> {
           };
     final has = apps + present + deleted > 0 || data.values.any((k) => '${k['text'] ?? ''}'.isNotEmpty);
     return ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 32), children: [
+      LiveStrip(about: 'mdm:${widget.id}'),
       _head(row),
       if (on && trouble.consent.isNotEmpty)
         NoteCard(Icons.back_hand_outlined, _amber, 'Am Handy noch erlauben',

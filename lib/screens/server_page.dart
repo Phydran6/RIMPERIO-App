@@ -2,7 +2,7 @@
 // Datei:        lib/screens/server_page.dart
 // Projekt:      RIMPERIO-App
 // Autor:        Phydran6
-// Version:      2026.12.25.12.22.22
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: RIMPERIO selbst aktualisieren — installierter und
 //               verfügbarer Stand, Update starten (vorher Sicherung) und das
@@ -21,6 +21,7 @@ import '../ui/polling.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'live_page.dart';
 
 const _serverReleases = 'https://github.com/Phydran6/RIMPERIO-Server/releases';
 
@@ -162,6 +163,7 @@ class _ServerPageState extends State<ServerPage> {
       body: st == null
           ? (_error != null ? ErrorState(error: _error, onRetry: _load) : const Center(child: CircularProgressIndicator()))
           : ListView(padding: const EdgeInsets.all(16), children: [
+              const LiveStrip(about: 'rimperio', margin: EdgeInsets.only(bottom: 12)),
               Row(children: [
                 Expanded(child: StatTile(icon: Icons.dns_rounded, label: 'Installiert', value: '${st['installed'] ?? '–'}')),
                 const SizedBox(width: 12),
