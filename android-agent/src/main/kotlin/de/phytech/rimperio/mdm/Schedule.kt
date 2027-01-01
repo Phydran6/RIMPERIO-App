@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Schedule.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.22.30.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Wann sich das Gerät meldet: kurz alle 15 Minuten. Dauerhaft läuft die App nur, wenn eine Vorgabe es verlangt (offene Verbindung, Kindersicherung, festgehaltene Einstellungen).
  */
 package de.phytech.rimperio.mdm
@@ -38,12 +38,19 @@ import kotlin.concurrent.thread
 object Schedule {
     private const val JOB = 1
     private const val BACKUP = 2
+    const val SOON = 3
 
     fun start(context: Context) {
         val job = JobInfo.Builder(JOB, ComponentName(context, SyncJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15 * 60_000L).build()
         context.getSystemService(JobScheduler::class.java).schedule(job)
         services(context)
+    }
+
+    /** Einmal melden, sobald Netz da ist. Nach dem Einschalten fehlt es meist noch; klappt es nicht, versucht Android es von selbst wieder. */
+    fun soon(context: Context) {
+        context.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(SOON, ComponentName(context, SyncJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
     }
 
     /** Dauerhaft laufende Dienste nur, solange es etwas zu bewachen gibt. Sonst beendet Android die App zwischen zwei Meldungen. */
@@ -75,7 +82,7 @@ class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
             // Hält der Dienst die Verbindung und war gerade erst dran, gibt es nichts Neues zu sagen.
-            val done = Loop.fresh(applicationContext) || runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
+            val done = params.jobId != Schedule.SOON && Loop.fresh(applicationContext) || runCatching { Engine.sync(applicationContext) }.onFailure { Store(applicationContext).log("Melden: $it") }.getOrDefault(false)
             Schedule.services(applicationContext)
             jobFinished(params, !done)
         }
@@ -111,6 +118,7 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
     private val clock = Semaphore(0)
     @Volatile private var counting = false
     private val checking = AtomicBoolean()
+    private val arriving = AtomicBoolean()
     @Volatile private var holding = false
     private var watching = false
     private val restored = mutableListOf<Long>()
@@ -128,14 +136,26 @@ class Loop(private val service: Service, private val thrifty: Boolean) {
                 }
                 // Neue App: Sperren und Rechte gelten auch für sie, und der Server soll davon erfahren.
                 Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED ->
-                    if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) background("Neue App") {
-                        val store = Store(context)
+                    if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
                         Family.forget()
                         clock.release()                 // neue Apps warten auf die Eltern
-                        if (store.policy.has("app_rules") || store.policy.has("apps")) Engine.apply(context, store)
-                        Engine.sync(context)
+                        arrived()
                     }
             }
+        }
+    }
+
+    /** Zehn Apps auf einmal (neues Handy, Google Play) sind ein Anlass, nicht zehn: Sonst stellte das Handy zehnmal hintereinander alles neu ein. */
+    internal fun arrived() {
+        if (!arriving.compareAndSet(false, true)) return
+        background("Neue App") {
+            Thread.sleep(2_000)
+            Engine.exclusive {                          // läuft gerade ein Abgleich, sammelt sich bis zu seinem Ende weiter an
+                arriving.set(false)
+                val store = Store(service)
+                if (store.policy.has("app_rules") || store.policy.has("apps")) Engine.apply(service, store)
+            }
+            Engine.sync(service)
         }
     }
 

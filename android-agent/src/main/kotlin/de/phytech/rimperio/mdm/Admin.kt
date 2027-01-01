@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Admin.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.30.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Einstiegspunkte des Systems: Geräteverwaltung, Neustart, Update, Einrichtung.
  */
 package de.phytech.rimperio.mdm
@@ -76,13 +76,13 @@ class Restart : BroadcastReceiver() {
         }
         store.log(if (intent.action == Intent.ACTION_BOOT_COMPLETED) "Gerät gestartet" else "Neue Fassung ${BuildInfo.version(context)} läuft")
         Schedule.start(context)
+        Schedule.soon(context)                      // als Auftrag: Ein Empfänger darf nur Sekunden laufen, sonst beendet Android die App
         // Das Handy wurde ausgeschaltet, während Apps ruhten: Der Wecker ist weg, das kann nur noch die Person.
         Pause.warning(context)?.let { Notify.message(context, "Apps sind noch pausiert", it.replace(Regex(" Das Handy weckt.*? Falls nicht:"), " Bitte wieder einschalten:")) }
         val pending = goAsync()
         thread {
             try {
-                Kiosk.resume(context)
-                Engine.sync(context)
+                runCatching { Kiosk.resume(context) }.onFailure { store.log("Kiosk: $it") }
             } finally {
                 pending.finish()
             }

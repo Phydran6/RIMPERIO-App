@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/test/kotlin/de/phytech/rimperio/mdm/AgentTest.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.19.00.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Prüfungen der Verwaltungs-App ohne Gerät: Soll-Zustand, Anmeldung über HTTPS, Befehle, Abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -213,6 +213,65 @@ class AgentTest {
         assertFalse(store.enrolled)
         assertFalse(dpm.getCameraDisabled(Admin.component(context)))
         assertNull(store.resetToken)
+    }
+
+    /** Ein Proxy oder die Anmeldeseite eines WLANs antwortet mit einer Webseite. */
+    @Test fun foreignAnswerCountsAsUnreachable() {
+        val fake = enrolled()
+        fake.answers += "<html>Bitte anmelden</html>"
+        assertFalse(Engine.sync(context))
+        assertEquals("Keine Verbindung zum Server", store.error)
+        assertTrue(Engine.sync(context))
+        assertEquals("", store.error)
+    }
+
+    @Test fun brokenConnectionRetriesSoonButNotForever() {
+        val apps = Apps(context, store)
+        var loads = 0
+        fun load(error: Exception) = runCatching { apps.attempt("de.app", 5) { loads++; throw error } }
+        repeat(10) { load(java.io.IOException("abgerissen")) }
+        assertEquals("Einmal und drei Wiederholungen, dann Pause", 4, loads)
+        store.putJson("tries", JSONObject())
+        repeat(5) { load(Problem("Die App passt nicht zu diesem Gerät")) }
+        assertEquals("Passt sie nicht, hilft Wiederholen nicht", 5, loads)
+        store.putJson("tries", JSONObject())
+        repeat(5) { load(Refused(404, "Gibt es nicht")) }
+        assertEquals(6, loads)
+    }
+
+    /** Auch auf verwalteten Geräten: Ein Update, das sich nicht installieren lässt, wird nicht bei jeder Meldung neu geladen. */
+    @Test fun failedSelfUpdateIsNotLoadedEveryTime() {
+        val fake = enrolled()
+        fake.special = { if (it.path.endsWith("/agent.apk")) 404 to ByteArray(0) else null }
+        val agent = JSONObject().put("version", "99.0.0").put("version_code", 99_000_000).put("sha256", "00".repeat(32))
+        repeat(4) { Apps(context, store).updateSelf(agent) }
+        assertEquals(1, fake.calls.count { it.path.endsWith("/agent.apk") })
+    }
+
+    @Test fun manyNewAppsAreOneReport() {
+        val fake = enrolled()
+        val loop = Loop(org.robolectric.Robolectric.buildService(Stay::class.java).get(), thrifty = false)
+        repeat(20) { loop.arrived() }
+        val end = System.currentTimeMillis() + 15_000
+        while (fake.checkins().isEmpty() && System.currentTimeMillis() < end) Thread.sleep(50)
+        Thread.sleep(1_000)
+        assertEquals(1, fake.checkins().size)
+    }
+
+    /** Beim Einschalten fehlt das Netz meist noch. Dann wartet Android darauf, statt dass die Meldung ausfällt. */
+    @Test fun restartReportsOnceThereIsANetwork() {
+        enrolled()
+        context.registerReceiver(Restart(), android.content.IntentFilter(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val job = context.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(Schedule.SOON)!!
+        assertFalse(job.isPeriodic)
+        assertEquals(android.app.job.JobInfo.NETWORK_TYPE_ANY, job.networkType)
+    }
+
+    @Test fun betaUntilTwo() {
+        assertTrue(BuildInfo.beta("1.19.0"))
+        assertFalse(BuildInfo.beta("2.0.0"))
     }
 
     @Test fun damagedDownloadIsRefused() {

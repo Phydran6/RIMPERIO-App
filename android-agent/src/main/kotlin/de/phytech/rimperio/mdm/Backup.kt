@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Backup.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.31.12.00.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Sicherung (nur Family): der tägliche Lauf und die Apps mit Rechten und abgelegten Dateien. Kontakte und Ähnliches: Records.kt, Bilder und Dateien: Media.kt.
  */
 package de.phytech.rimperio.mdm
@@ -199,9 +199,7 @@ class Backup(private val context: Context, private val store: Store = Store(cont
     private fun roots(name: String) = listOf("Android/media/$name") + rules?.optJSONObject("folders")?.optJSONArray(name).strings()
 
     private fun granted(app: PackageInfo): List<String> = app.requestedPermissions.orEmpty().filterIndexed { index, name ->
-        (app.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && runCatching {
-            manager.getPermissionInfo(name, 0).protection == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS
-        }.getOrDefault(false)
+        (app.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && Apps.dangerous(manager, name)
     }.sorted()
 
     // --- Zurückholen -----------------------------------------------------------------------

@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Ui.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.22.05.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Bausteine der Oberfläche: Seite, Karten, Zeilen, Knöpfe – ohne fremde Bibliothek, hell und dunkel.
  */
 package de.phytech.rimperio.mdm
@@ -178,6 +178,6 @@ class Page(activity: Activity, name: String = "") : Box(activity, LinearLayout(a
     /** Name und Fassung der App (Semantic Versioning, agent.properties) – am Fuß jeder Hauptseite, auch vor der Anmeldung. */
     fun version(): TextView {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        return text("${info.applicationInfo?.loadLabel(context.packageManager)} · Version ${info.versionName}", size = 13f, top = 20).apply { gravity = Gravity.CENTER }
+        return text("${info.applicationInfo?.loadLabel(context.packageManager)} · Version ${info.versionName}${if (BuildInfo.beta(info.versionName.orEmpty())) " · Beta" else ""}", size = 13f, top = 20).apply { gravity = Gravity.CENTER }
     }
 }

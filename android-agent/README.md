@@ -121,7 +121,7 @@ Updates mit demselben Schlüssel an** – ein Schlüsselwechsel heißt: Gerät n
 ## Version
 
 [Semantic Versioning](https://semver.org/lang/de/), unabhängig von MGMT RIMPERIO: `version=MAJOR.MINOR.PATCH` in
-[`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, Unverträgliches: MAJOR.
+[`agent.properties`](agent.properties). Neue Funktion: MINOR, Fehlerbehebung: PATCH, MAJOR gibt nur der Besitzer frei (`.github/hauptversionen`). Bis 2.0.0 ist die App eine Beta.
 Bei jeder Änderung anheben – die CI prüft das, und der Bau bricht bei einer anderen Schreibweise ab.
 Der Versionscode entsteht daraus (1.12.0 → 1012000). Zu sehen ist die Version unten in der App, im Dateinamen am Release und auf dem
 Server beim Gerät.
