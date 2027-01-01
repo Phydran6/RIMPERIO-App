@@ -1,0 +1,5 @@
+# Höchste erlaubte Hauptversion (MAJOR) je App. Ist eine Version höher, wird die CI rot.
+# Ändert nur, wer den ausdrücklichen Auftrag des Besitzers dafür hat (CLAUDE.md, „Hauptversion“).
+# mgmt: pubspec.yaml, mdm: android-agent/agent.properties
+mgmt=0
+mdm=1

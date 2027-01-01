@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Engine.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.22.30.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Der Ablauf: registrieren, melden, Soll-Zustand anwenden, Befehle ausführen, abmelden.
  */
 package de.phytech.rimperio.mdm
@@ -134,6 +134,10 @@ object Engine {
         } catch (error: IOException) {
             store.error = "Keine Verbindung zum Server"
             store.log("Verbindung: ${error.message}")
+            false
+        } catch (error: Exception) {                // sonst stünde „Verbunden“ da, obwohl seitdem nichts mehr ankommt
+            store.error = explain(error)
+            store.log("Abgleich: $error")
             false
         }
     }

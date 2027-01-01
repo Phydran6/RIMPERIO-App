@@ -38,10 +38,25 @@ weitere (Zusatz-App „RIMPERIO SMS“: abgelehnt und wieder entfernt).
 Nie ändern: Paketnamen (`de.phytech.rimperio_app`, `de.phytech.rimperio.mdm`), Signaturschlüssel, der
 Dateiname `rimperio-mdm-*.apk`. Sonst gibt es keine Updates mehr.
 
+## Hauptversion: nur der Besitzer
+
+Die erste stabile Fassung heißt: **Alles, was drin ist, funktioniert.**
+
+| App | Jetzt | Stabil ab | Wann |
+|---|---|---|---|
+| MGMT RIMPERIO | `0.y.z` | `1.0.0` | zusammen mit dem Server 1.0.0 |
+| MDM RIMPERIO | `1.y.z` (Beta) | `2.0.0` | sobald dort alles geht |
+
+- Der Besitzer gibt eine Hauptversion ausdrücklich und je App frei. Claude hebt `MAJOR` nie von sich aus an, auch nicht bei
+  Inkompatiblem oder nach `0.99` (dann kommt `0.100`). Im Zweifel fragen.
+- MDM nie zurück auf `0.x` oder `1.0.0`: Android und Server nehmen nur höhere Versionen an, und der Server schaltet Funktionen ab
+  bestimmten 1.x-Nummern frei.
+- Sperre: `.github/hauptversionen`, geprüft von `scripts/check_major.sh` (auch in der CI). Nur mit Freigabe ändern, im selben PR.
+
 ## Version
 
 `version:` in `pubspec.yaml` (MAJOR.MINOR.PATCH, ohne `+Code`). Neue Funktion:
-MINOR anheben. Gibt es das Tag schon, zählt die CI PATCH selbst hoch.
+MINOR anheben, auch für Inkompatibles. Gibt es das Tag schon, zählt die CI PATCH selbst hoch.
 Braucht eine Funktion einen neueren Server, fragt die App die Fähigkeit
 (`capabilities` aus `/api/app/bootstrap`) ab und zeigt sonst den Hinweis auf
 ein Server-Update.
@@ -49,6 +64,7 @@ ein Server-Update.
 ## Vor dem Push prüfen
 
 ```bash
+bash scripts/check_major.sh
 flutter analyze
 flutter test
 ```

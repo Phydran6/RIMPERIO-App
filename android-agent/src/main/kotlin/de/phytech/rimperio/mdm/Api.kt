@@ -2,12 +2,13 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Api.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Verbindung zum RIMPERIO-Server – nur HTTPS, auf Wunsch mit eigener Zertifizierungsstelle (Homelab).
  */
 package de.phytech.rimperio.mdm
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -33,7 +34,10 @@ class Api(private val store: Store) {
     fun post(path: String, body: JSONObject, timeout: Int = 60_000): String = call("POST", path, body, timeout)
     fun get(path: String): String = call("GET", path, null, 60_000)
 
-    fun json(path: String, body: JSONObject, timeout: Int = 60_000) = JSONObject(post(path, body, timeout))
+    /** Kein JSON heißt: Es antwortet jemand anderes, etwa ein Proxy oder die Anmeldeseite eines WLANs. Das zählt wie „nicht erreichbar“. */
+    fun json(path: String, body: JSONObject, timeout: Int = 60_000): JSONObject = post(path, body, timeout).let { text ->
+        try { JSONObject(text) } catch (_: JSONException) { throw IOException("Die Antwort kommt nicht vom RIMPERIO-Server") }
+    }
     fun list(path: String) = JSONArray(get(path))
 
     private fun call(method: String, path: String, body: JSONObject?, timeout: Int): String {
@@ -194,6 +198,9 @@ class Api(private val store: Store) {
 object BuildInfo {
     fun version(context: android.content.Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
+
+    /** Bis 2.0.0 gilt die App als Beta. Dieselbe Grenze kennt die Oberfläche des Servers (utils/mdmBeta.js). */
+    fun beta(version: String): Boolean = (version.substringBefore('.').toIntOrNull() ?: 0) < 2
 
     fun code(context: android.content.Context): Long = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
 }

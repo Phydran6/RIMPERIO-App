@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Apps.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.29.19.40.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Apps verteilen, entfernen und auflisten – eigene Apps still, Apps aus Google Play über den Store.
  */
 package de.phytech.rimperio.mdm
@@ -25,6 +25,7 @@ import android.os.UserManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -98,9 +99,7 @@ class Apps(private val context: Context, private val store: Store) {
         if (entry.getString("kind") == "enterprise") {
             val wanted = entry.getLong("version_code")
             if (current == null || current.longVersionCode < wanted) {
-                attempt(name, wanted)
-                begin()
-                fetch(entry, name)
+                attempt(name, wanted) { begin(); fetch(entry, name) }
             }
         } else if (current == null) {
             // Ohne Google-Vertrag darf niemand still aus dem Play Store installieren – die Person tippt einmal.
@@ -129,9 +128,7 @@ class Apps(private val context: Context, private val store: Store) {
         val wanted = if (entry.getString("kind") == "enterprise") entry.getLong("version_code") else 0
         if (current != null && current.longVersionCode < wanted && Build.VERSION.SDK_INT >= 31 && origin(name) == context.packageName) {
             try {
-                attempt(name, wanted)
-                begin()
-                fetch(entry, name)
+                attempt(name, wanted) { begin(); fetch(entry, name) }
             } catch (error: Problem) {
                 store.log("$name: ${error.message}")
             }
@@ -162,13 +159,24 @@ class Apps(private val context: Context, private val store: Store) {
         runCatching { if (Build.VERSION.SDK_INT >= 30) manager.getInstallSourceInfo(name).installingPackageName else manager.getInstallerPackageName(name) }.getOrNull()
     }
 
-    /** Eine App, die sich nicht installieren lässt, nicht alle 15 Minuten neu laden. „Jetzt abgleichen“ versucht es sofort. */
-    private fun attempt(name: String, version: Long) {
-        val tries = store.json("tries")
-        val before = tries.optJSONObject(name)
-        if (before != null && before.optLong("version") == version && System.currentTimeMillis() - before.optLong("at") < 6 * 3_600_000)
+    /**
+     * Eine App, die sich nicht installieren lässt, nicht alle 15 Minuten neu laden. „Jetzt abgleichen“ versucht es sofort.
+     * Riss nur die Verbindung ab, geht es gleich beim nächsten Abgleich weiter – höchstens [BREAKS] Mal, dann gilt auch dafür die Pause.
+     */
+    internal fun attempt(name: String, version: Long, work: () -> Unit) {
+        val before = store.json("tries").optJSONObject(name)
+        val same = before != null && before.optLong("version") == version
+        if (same && System.currentTimeMillis() - before!!.optLong("at") < 6 * 3_600_000)
             throw Problem(store.json("failures").optString(name).ifEmpty { "Installation fehlgeschlagen" })
-        store.putJson("tries", tries.put(name, JSONObject().put("version", version).put("at", System.currentTimeMillis())))
+        val breaks = if (same) before!!.optInt("breaks") else 0
+        fun note(at: Long, breaks: Int) = store.putJson("tries", store.json("tries").put(name, JSONObject().put("version", version).put("at", at).put("breaks", breaks)))
+        note(System.currentTimeMillis(), 0)
+        try {
+            work()
+        } catch (error: IOException) {
+            if (error !is Refused && breaks < BREAKS) note(0, breaks + 1)
+            throw error
+        }
     }
 
     /** Diese Einschränkungen gelten auch für die Verwaltung selbst – für den Moment aufheben. */
@@ -237,10 +245,13 @@ class Apps(private val context: Context, private val store: Store) {
     /** Neue Fassung dieser App. Danach startet Android sie neu ([Restart]). */
     fun updateSelf(agent: JSONObject?, byHand: Boolean = false) {
         if (agent == null || agent.optLong("version_code") <= BuildInfo.code(context)) return
-        if (!managed && !byHand) {
-            // Klappt es nicht still, steht in der App ein Knopf dafür. Nicht alle 15 Minuten neu laden.
-            if (Build.VERSION.SDK_INT < 31 || runCatching { attempt(context.packageName, agent.optLong("version_code")) }.isFailure) return
-        }
+        if (byHand) return renew(agent)
+        // Klappt es nicht still, steht in der App ein Knopf dafür.
+        if (!managed && Build.VERSION.SDK_INT < 31) return
+        runCatching { attempt(context.packageName, agent.optLong("version_code")) { renew(agent) } }
+    }
+
+    private fun renew(agent: JSONObject) {
         val file = File(context.cacheDir, "agent.apk")
         try {
             Api(store).download("/api/mdm/android/agent.apk", file, agent.getString("sha256"))
@@ -248,7 +259,7 @@ class Apps(private val context: Context, private val store: Store) {
             free(UserManager.DISALLOW_INSTALL_APPS) { install(context.packageName, file) }
         } catch (error: Exception) {
             store.log("Update der Verwaltung: ${error.message}")
-            if (byHand) throw error
+            throw error
         } finally {
             file.delete()
         }
@@ -272,16 +283,12 @@ class Apps(private val context: Context, private val store: Store) {
         return out
     }
 
-    private val dangerous = HashMap<String, Boolean>()
-
     /** Woher eine App kommt, seit wann sie da ist und was sie darf. */
     @Suppress("DEPRECATION")
     private fun details(manager: PackageManager, entry: PackageInfo, app: ApplicationInfo): JSONObject {
         val installer = origin(entry.packageName)
         val granted = entry.requestedPermissions.orEmpty().filterIndexed { index, name ->
-            (entry.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && dangerous.getOrPut(name) {
-                runCatching { manager.getPermissionInfo(name, 0).protection == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS }.getOrDefault(false)
-            }
+            (entry.requestedPermissionsFlags?.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 && dangerous(manager, name)
         }
         return JSONObject().put("installer", installer.orEmpty()).put("installed_at", moment(entry.firstInstallTime))
             .put("updated_at", moment(entry.lastUpdateTime)).put("target_sdk", app.targetSdkVersion).put("enabled", app.enabled)
@@ -294,6 +301,12 @@ class Apps(private val context: Context, private val store: Store) {
     companion object {
         val waiting = ConcurrentHashMap<String, CountDownLatch>()
         val results = ConcurrentHashMap<String, String>()
+        private val dangers = ConcurrentHashMap<String, Boolean>()
+
+        /** Fragt die App die Person danach? Hunderte Apps wollen dieselben paar Rechte; jedes Mal Android zu fragen, kostet Sekunden. */
+        fun dangerous(manager: PackageManager, permission: String): Boolean = dangers.getOrPut(permission) {
+            runCatching { manager.getPermissionInfo(permission, 0).protection == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS }.getOrDefault(false)
+        }
 
         fun info(context: Context, name: String): PackageInfo? =
             try { context.packageManager.getPackageInfo(name, 0) } catch (_: PackageManager.NameNotFoundException) { null }
@@ -309,6 +322,7 @@ class Apps(private val context: Context, private val store: Store) {
 
         fun store(name: String): Intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$name")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+        private const val BREAKS = 3
         const val PROTECT = "Google Play Protect lässt die Installation nicht zu"
 
         fun explain(status: Int, message: String?): String {

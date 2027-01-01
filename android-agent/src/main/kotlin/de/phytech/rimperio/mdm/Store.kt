@@ -2,7 +2,7 @@
  * Datei:        android-agent/src/main/kotlin/de/phytech/rimperio/mdm/Store.kt
  * Projekt:      RIMPERIO-App
  * Autor:        Phydran6
- * Version:      2026.12.28.21.00.00
+ * Version:      2027.01.01.22.30.00
  * Beschreibung: Was sich die App merkt: Server, Geräteschlüssel, Soll-Zustand, Protokoll.
  */
 package de.phytech.rimperio.mdm
@@ -48,7 +48,7 @@ class Store(val context: Context) {
     var org: String get() = text("org"); set(v) { put("org", v) }
     var ident: String get() = text("ident"); set(v) { put("ident", v) }
     var error: String get() = text("error"); set(v) { put("error", v) }
-    var lastContact: Long get() = prefs.getLong("contact", 0); set(v) { prefs.edit().putLong("contact", v).apply() }
+    var lastContact: Long get() = busy.getLong("contact", prefs.getLong("contact", 0)); set(v) { busy.edit().putLong("contact", v).apply() }
 
     val enrolled: Boolean get() = token.isNotEmpty()
 

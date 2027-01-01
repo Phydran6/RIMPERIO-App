@@ -130,9 +130,9 @@ Servern gibt es weiter den **direkten** Weg (gleiches Netz oder VPN).
   | Versionscode | 100 + fortlaufende CI-Laufnummer — steigt immer | `142` |
 
   Fehlerbehebungen brauchen nichts in `pubspec.yaml`. Für eine neue Funktion `MINOR` anheben
-  (`version: 0.2.0+1`), für Inkompatibles `MAJOR`. Der `+Code` gilt nur für lokale Builds.
+  (`version: 0.2.0+1`), `MAJOR` gibt nur der Besitzer frei (`.github/hauptversionen`). Der `+Code` gilt nur für lokale Builds.
 - **MDM RIMPERIO** hat eigene Releases (`mdm-v<Version>`). Herunterladen muss man
-  sie nicht: Der Server holt und verteilt sie. Dieselbe Datei hängt auch an jedem Release der App.
+  sie nicht: Der Server holt und verteilt sie. Bis Version 2.0.0 ist die App eine **Beta**. Dieselbe Datei hängt auch an jedem Release der App.
 - **Jeder Stand:** jeder [CI-Lauf](https://github.com/Phydran6/RIMPERIO-App/actions/workflows/ci.yml)
   hat 30 Tage lang die Artefakte `android-apk` und `android-aab` (Anmeldung bei GitHub nötig).
 - **Flutter:** ab 3.47 (Dart 3.13) – das verlangt `flutter_web_auth_2` 6.x.

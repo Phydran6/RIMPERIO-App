@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO-App
 # Autor:        Phydran6
-# Version:      2026.12.30.01.00.00
+# Version:      2027.01.01.22.40.00
 # Beschreibung: Bei jedem PR und Push auf main (Branches ohne PR nur
 #               über „Run workflow“): Plattform-Ordner erzeugen, analysieren,
 #               testen, Android-APK (Universal und je Prozessortyp),
@@ -14,7 +14,9 @@
 #                 Name  = version: in pubspec.yaml (ohne +Code). Gibt es
 #                         das Tag v<Name> schon, zählt die CI PATCH hoch
 #                         (0.1.0 → 0.1.1 → …). Neue Funktion: MINOR in
-#                         pubspec.yaml anheben (0.2.0), Inkompatibles: MAJOR.
+#                         pubspec.yaml anheben (0.2.0).
+#                 MAJOR = nur mit Freigabe des Besitzers: Mehr als in
+#                         .github/hauptversionen steht, lehnt die CI ab.
 #                 Code  = 100 + fortlaufende Laufnummer (steigt immer —
 #                         das verlangt der Play Store)
 #               Die alten Datums-Tags (v2026.11.25) gelten als älter als
@@ -85,6 +87,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # ganze Historie + Tags für den Vergleich
+
+      # Die erste stabile Fassung erklärt der Besitzer, sie entsteht nie nebenbei (CLAUDE.md).
+      - name: Hauptversion freigegeben?
+        run: bash scripts/check_major.sh
 
       - name: Version bestimmen
         id: v
